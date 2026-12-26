@@ -2,14 +2,41 @@
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
     "allow": [
-      "Bash", "Read", "Write", "Edit", "MultiEdit", "Glob", "Grep",
-      "Task", "TodoWrite", "NotebookEdit", "NotebookRead", "WebFetch", "WebSearch"
+      "Bash",
+      "Read",
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "Glob",
+      "Grep",
+      "Task",
+      "TodoWrite",
+      "NotebookEdit",
+      "NotebookRead",
+      "WebFetch",
+      "WebSearch"
     ],
     "deny": [
       "Bash(rm -rf /)",
       "Bash(rm -fr /)",
       "Bash(rm -rf ~)",
       "Bash(sudo:*)"
+    ]
+  },
+  "env": {
+    "PYTHONPATH": "/home/lao/clean-engine-live"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd \"$CLAUDE_PROJECT_DIR\" && python3 -m board.guard edit"
+          }
+        ]
+      }
     ]
   }
 }
