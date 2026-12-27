@@ -31,9 +31,9 @@ TEXTS: dict[str, str] = {
     "oauth.error.unsupported_grant_type": "unsupported_grant_type",
     "oauth.token_type.bearer": "Bearer",
     "oauth.challenge.invalid_token": ' error="invalid_token",',
-    # WebAuthn Level 3: назва rp — Showcase Network, як `site.title` у pages/words.py (тимчасова, картка 10c);
+    # WebAuthn Level 3: назва rp — Connect by Interests, як `site.title` у pages/words.py (картка 10d);
     # значення параметрів створення passkey.
-    "webauthn.rp.name": "Showcase Network",
+    "webauthn.rp.name": "Connect by Interests",
     "webauthn.type.public_key": "public-key",
     "webauthn.required": "required",
     "webauthn.attestation.none": "none",
@@ -56,15 +56,15 @@ TEXTS: dict[str, str] = {
     "mcp.method.initialized": "notifications/initialized",
     "mcp.method.tools_list": "tools/list",
     "mcp.method.tools_call": "tools/call",
-    "mcp.server.name": "vitryny",
-    "mcp.server.title": "Showcase Network",
+    "mcp.server.name": "connectbyinterests",
+    "mcp.server.title": "Connect by Interests",
     "mcp.content.text": "text",
     # JSON Schema: типи в inputSchema.
     "schema.type.object": "object",
     "schema.type.integer": "integer",
     "schema.type.string": "string",
     # Tools: назва й опис за Docs/architecture.md, «Tools для agents»; опис — англійською (картка 10c), учасник —
-    # member, «showcase(s)» — лише тематичні вітрини; назви полів відповіді — коди, не перекладаються.
+    # member, «point(s) of interest» — лише тематичні вітрини; назви полів відповіді — коди, не перекладаються.
     "tool.about.name": "about",
     "tool.about.description": "Server and vocabulary versions. Takes no input and works without a token.",
     "tool.me.name": "me",

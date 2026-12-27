@@ -1,7 +1,7 @@
 """Створення вітрини passkey-ем (Docs/flow.md, «Що роблять програми», кроки 4–5).
 
 `options` (`POST /passkey/new/options`, форма з `flow`): параметри WebAuthn для телефона з
-`generate_registration_options` — rp id — хост `BASE_URL`, rp name «Showcase Network», `user.name` і
+`generate_registration_options` — rp id — хост `BASE_URL`, rp name «Connect by Interests», `user.name` і
 `user.display_name` — номер вітрини a-…, виданий тут, а записаний лише після перевірки; resident key і user
 verification required, ES256 і RS256, attestation none; `user.id` — 32 випадкові байти. Challenge, номер,
 `user.id` (`user`) і sha256 печатки `flow` лягають у печатку `ceremony` (`auth/flow.py: seal_payload`, 10 хвилин) —

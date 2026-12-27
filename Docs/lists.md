@@ -74,7 +74,7 @@ English (пропозиція): `Idea #{number}: {lever phrase with the number},
 | `v.inbox_newcomers` | до {n} запиту/запитів/запитів на день від новачків в одну скриньку | up to {n} request/requests a day from newcomers into one inbox |
 | `v.request_days` | запит живе {n} день/дні/днів | a request lasts {n} day/days |
 | `v.refusal_days` | після відмови пара карток закрита на {n} день/дні/днів | after a refusal, a pair of cards is closed for {n} day/days |
-| `v.type_showcases` | окрема колекція для типу з {n} вітрини/вітрин/вітрин | a separate collection for a type with {n} showcase/showcases |
+| `v.type_showcases` | окрема колекція для типу з {n} вітрини/вітрин/вітрин | a separate collection for a type with {n} point of interest/points of interest |
 | `v.type_agents` | окрема колекція для типу від {n} різного/різних/різних agents | a separate collection for a type from {n} different agent/agents |
 | `v.idea_points` | {n} мільйонна/мільйонні/мільйонних бала внеску за ідею, що запрацювала | {n} millionth/millionths of a point of contribution for an idea that worked |
 | `v.match_similarity` | збіг із постійним запитом від схожості {n} | a match with a standing request from similarity {n} |

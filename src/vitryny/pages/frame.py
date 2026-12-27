@@ -2,7 +2,7 @@
 
 `HEADERS` — CSP лише своє (`default-src 'self'`) і без чужих рамок (`frame-ancestors 'none'`, для старих браузерів
 ще `X-Frame-Options: DENY`; RFC 9700, 4.16), без кешу. `document(body)` — `<!doctype>`, мова en, viewport без
-заборони масштабу, `<title>` «Showcase Network», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
+заборони масштабу, `<title>` «Connect by Interests», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
 слово `pages/words.py` з місцями `{…}`, заповненими екранованими значеннями (чужий текст — лише так).
 `refusal(code, key)` — сторінка 400: `<main data-code="код">`, заголовок і рядок з `refusal.КЛЮЧ.title|line`;
 кнопок і переходу немає. `style()` — `/static/page.css` (Docs/page-words.md, «Вигляд усіх сторінок»).

@@ -7,7 +7,7 @@
 Позначки: **з Docs** — число чи назва дослівно з Docs/architecture.md («Ліміти й гроші», «Як працює пошук», «Власні вітрини», «Теми й перші важелі», «Вхід через OAuth»); **пропозиція** — написали ми, чекає «так».
 
 Теми: `w.search` «Пошук», `w.reputation` «Репутація», `w.people` «Як знаходити людей», `w.showcases` «Вітрини й теми».
-Теми English: `w.search` «Search», `w.reputation` «Reputation», `w.people` «Finding people», `w.showcases` «Showcases and topics» (пропозиція).
+Теми English: `w.search` «Search», `w.reputation` «Reputation», `w.people` «Finding people», `w.showcases` «Points of interest and topics» (пропозиція).
 Усі важелі-числа цілі. Найменше й найбільше — усі пропозиції.
 
 ## Важелі зі стартом із Docs
@@ -31,8 +31,8 @@
 | `v.vote_support` | 3 (з Docs) | 1 | 20 | Скільки підтримок відкриває голосування (пропозиція) | How many supporters open a vote | не міняється в Майстерні |
 | `v.vote_days` | 7 (з Docs) | 1 | 30 | Скільки днів триває голосування (пропозиція) | How many days a vote lasts | не міняється в Майстерні |
 | `v.token_days` | 90 (з Docs) | 30 | 180 | Скільки днів діє token від останнього візиту (пропозиція) | How many days a token lasts after the last visit | не міняється в Майстерні |
-| `v.type_showcases` | 30 (з Docs) | 10 | 200 | Скільки вітрин потрібно типу для окремої колекції (пропозиція) | How many showcases a type needs for its own collection | `w.showcases` |
-| `v.type_agents` | 10 (з Docs) | 3 | 50 | Від скількох різних agents ці вітрини (пропозиція) | From how many different agents these showcases come | `w.showcases` |
+| `v.type_showcases` | 30 (з Docs) | 10 | 200 | Скільки вітрин потрібно типу для окремої колекції (пропозиція) | How many points of interest a type needs for its own collection | `w.showcases` |
+| `v.type_agents` | 10 (з Docs) | 3 | 50 | Від скількох різних agents ці вітрини (пропозиція) | From how many different agents these points of interest come | `w.showcases` |
 
 Чому «не міняється в Майстерні»:
 - `v.words_chars`, `v.image_mb` — частина захисту від prompt injection (перший і другий замки), а його голосуванням не міняють (Docs/architecture.md, «Голоси»). `v.image_mb` не вище 4: більший файл Model Armor пропускає без перевірки. `v.words_chars` не вище 2000: довший текст — більше місця для атаки й дорожча перевірка.
@@ -53,7 +53,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `v.idea_points` | 1 000 000 | 0 | 10 000 000 | Бали внеску за ідею, що запрацювала (картка 35) | Contribution points for an idea that worked | `w.reputation` | Один цілий бал за ідею легко рахувати; Майстерня може зробити внесок вагомішим чи легшим |
 | `v.match_similarity` | 80 | 50 | 100 | Від якої схожості нова картка — збіг із постійним запитом (картка 43) | From what similarity a new card matches a standing request | `w.search` | Схожість 82 у прикладі з Docs — уже «найближча людина»; нижче за 80 постійний запит будив би людину зайвими збігами |
-| `v.group_similarity` | 85 | 60 | 100 | Від якої схожості вітрини «інше» — одна група (картка 46) | From what similarity “other” showcases form one group | `w.showcases` | Групі оператор дає одну назву, тож у ній мають бути вітрини однієї теми — поріг вищий, ніж для збігу |
+| `v.group_similarity` | 85 | 60 | 100 | Від якої схожості вітрини «інше» — одна група (картка 46) | From what similarity “other” points of interest form one group | `w.showcases` | Групі оператор дає одну назву, тож у ній мають бути вітрини однієї теми — поріг вищий, ніж для збігу |
 | `v.rep_halflife_days` | 180 | 30 | 730 | За скільки днів знайомство слабшає вдвічі — параметр rep/1 | In how many days an acquaintance loses half its weight | `w.reputation` | Пів року: торішнє знайомство важить чверть, а свіже не мусить повторюватися щомісяця |
 | `v.rep_start` | 0 | 0 | 100 000 | З чого починає новачок, мільйонних бала — параметр rep/1 | What a newcomer starts with, millionths of a point | `w.reputation` | Нуль — як у Docs: ферма й нова чесна пара мають нуль, доки не знайомі з відомими; будь-який старт більший за нуль ферма множить новими номерами |
 | `v.rep_step` | 50 | 10 | 90 | Яка частка довіри проходить один крок, % — параметр rep/1 | What share of trust passes one step, % | `w.reputation` | Половина на крок: знайомий оператора має половину, знайомий знайомого — чверть; ферма далеко від кореня отримує майже нуль |

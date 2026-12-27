@@ -3,24 +3,24 @@
 Розділи Docs/page-words.md «Слова для всіх сторінок», «Сторінка входу (OAuth)» і «Сторінки відмов входу» —
 дослівно, за дорученням власника 2026-12-27 (Docs/answers.md; картки 10a і 10b): «Ту то логін. Візьми почитай
 гайди по ux і зроби простий мінімум кнопок». Слова — англійською, колонка English тих самих розділів (картка 10c,
-власник 2026-12-27: «на серваку воно має бути англійською для людей»); назва мережі — Showcase Network (тимчасова,
-поки власник не назве іншу), вона ж `<title>` сторінок. Лапки навколо `{name}` — “ ”: `shown_name` прибирає й їх
-з назви програми. `{name}` і `{host}` —
-місця, які заповнює сервер (`pages/frame.py: word`, значення екрановані; `{host}` у `login.address` і
-`login.returns` міняє на жирний хост `pages/login.py: _host`).
+власник 2026-12-27: «на серваку воно має бути англійською для людей»); назва мережі — Connect by Interests (власник
+2026-12-27, картка 10d), вона ж `<title>` сторінок; вітрина — point of interest (у множині points of interest).
+Лапки навколо `{name}` — “ ”: `shown_name` прибирає й їх з назви програми. `{name}` і `{host}` — місця, які заповнює
+сервер (`pages/frame.py: word`, значення екрановані; `{host}` у `login.address` і `login.returns` міняє на жирний
+хост `pages/login.py: _host`).
 """
 
 WORDS: dict[str, str] = {
-    "site.title": "Showcase Network",
-    "login.title": "“{name}” is connecting to Showcase Network",
-    "login.title_nameless": "An app is connecting to Showcase Network",
+    "site.title": "Connect by Interests",
+    "login.title": "“{name}” wants access to Connect by Interests",
+    "login.title_nameless": "An app wants access to Connect by Interests",
     "login.address": "App address: {host}",
     "login.returns": "Returns to: {host}",
     "login.this_device": "this device",
     "login.sentence": (
-        "The app will be able to search for people, manage your showcases, suggest ideas and vote for or against them"
-        " on your behalf. It will ask to introduce you to someone only after you say yes. Access lasts until you turn"
-        " it off."
+        "The app will be able to search for people, manage your points of interest, suggest ideas and vote for or"
+        " against them on your behalf. It will ask to introduce you to someone only after you say yes. Access lasts"
+        " until you turn it off."
     ),
     "login.create": "Create a passkey",
     "login.how": "Your phone or computer will ask for your face, fingerprint or screen lock — no password needed.",

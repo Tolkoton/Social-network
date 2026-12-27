@@ -58,6 +58,7 @@ _GONE = (
     "вибери телефон",
     "Мережа вітрин",
     "Створити ключ доступу",
+    "Showcase Network",
 )
 # Хост на сторінці входу — жирним (pages/login.py: _host); тега через board try не передати, тож vn шукає сам:
 # «App address: <strong>» — шматок `login.address` до `{host}`, як його екранує `pages/frame.py: word`.
