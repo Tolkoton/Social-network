@@ -1,6 +1,7 @@
 """Типи значень виходу. Кожен тримає лише те, що склав сервер."""
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import Enum
@@ -18,7 +19,7 @@ _CODE = re.compile(r"[a-z0-9_.-]{1,64}")
 
 @dataclass(frozen=True)
 class Code:
-    """Код: латиниця малими, цифри, `_`, `.`, `-`, 1–64 знаки. Згодом коди словника видаватиме `vocab`.
+    """Код: латиниця малими, цифри, `_`, `.`, `-`, 1–64 знаки. Коди словника видає `vocab`.
 
     Не рядок — TypeError, не той рядок — ValueError, обидва без значення.
     """
@@ -30,6 +31,23 @@ class Code:
             raise TypeError("Code: не рядок")
         if _CODE.fullmatch(self.value) is None:
             raise ValueError("Code: не [a-z0-9_.-] чи довший за 64")
+
+
+@dataclass(frozen=True)
+class Label:
+    """Наша назва коду (чи фраза для речення): непорожній рядок без керівних знаків (категорія Unicode `C…`).
+
+    Пишемо її ми — у `vocab/data` (коди) чи `settings` (теми й важелі); видає лише `vocab` і `settings`.
+    Не рядок — TypeError, порожній чи з керівним знаком — ValueError, обидва без значення.
+    """
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str):
+            raise TypeError("Label: не рядок")
+        if not self.value.strip() or any(unicodedata.category(char).startswith("C") for char in self.value):
+            raise ValueError("Label: порожня чи з керівним знаком")
 
 
 @dataclass(frozen=True)

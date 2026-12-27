@@ -11,3 +11,4 @@ class EventType(StrEnum):
     TOKEN_ISSUED = "token.issued"  # код обміняно на access і refresh token; showcase: a-; refs: a-, k-
     TOKEN_REFRESHED = "token.refreshed"  # refresh token обміняно на нову пару, старий відкликано; showcase: a-; refs: a-, k-
     OPS_BACKDATED = "ops.backdated"  # vn local backdate token зсунув last_seen token програми vn; refs: a-, k-; nums: days
+    VOCAB_LOADED = "vocab.loaded"  # vn vocab load записав нові й змінені коди словника; codes: вони; nums: version

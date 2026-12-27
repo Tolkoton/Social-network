@@ -4,7 +4,7 @@
 з `Echo`, `Fixed` і `Secret`. Параметри створення passkey для телефона — теж запис `out`: challenge і `user.id` —
 `Secret`, rp id — `Host`, печатка церемонії — `Sealed`.
 
-`Code`, `Day`, `Moment` уже є в `out/values.py`, а `Label` ще немає (Docs/conventions.md, «Вихід»);
+`Code`, `Label`, `Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»);
 у `Value` вони стануть з першою tool, яка їх віддасть. `Id` віддає реєстрація програми (`client_id`).
 """
 

@@ -22,7 +22,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import canary, cimd, passkey, ready, replay
+from ops import canary, cimd, passkey, ready, replay, vocab
 from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -30,6 +30,8 @@ from vitryny.log.verify import verify
 from vitryny.out.values import Id, Num
 from vitryny.pages.words import WORDS
 from vitryny.store import db, migrate
+from vitryny.vocab import DATA as VOCAB_DATA
+from vitryny.vocab import version as vocab_version
 from vitryny.web.app import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -159,8 +161,29 @@ def main() -> None:
     database_commands.add_parser(
         "migrate",
         parents=[at],
-        help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated",
+        help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated;"
+        " далі завантажити словник з src/vitryny/vocab/data, як vn vocab load",
     )
+    words = commands.add_parser("vocab", help="словник: load чи show")
+    words_commands = words.add_subparsers(dest="vocab_command", required=True)
+    words_load = words_commands.add_parser(
+        "load",
+        parents=[at],
+        help="коди з *.toml у таблицю code: версія словника і скільки кодів нових, змінених, без змін;"
+        " код із бази, якого немає у файлах, — відмова, нічого не записано",
+    )
+    words_load.add_argument(
+        "--from",
+        dest="folder",
+        type=Path,
+        default=None,
+        metavar="ТЕКА",
+        help="тека з *.toml (типово src/vitryny/vocab/data)",
+    )
+    words_show = words_commands.add_parser(
+        "show", parents=[at], help="коди групи: код, назва, фраза, версія; спершу версія словника"
+    )
+    words_show.add_argument("group", metavar="ГРУПА", help="група словника: interests, manners, times, …")
     log = commands.add_parser("log", help="журнал подій: tail, verify чи replay")
     log_commands = log.add_subparsers(dest="log_command", required=True)
     tail = log_commands.add_parser(
@@ -232,6 +255,8 @@ def main() -> None:
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
         sys.exit(_db(args.db_command))
+    if args.command == "vocab":
+        sys.exit(_vocab(args.vocab_command, getattr(args, "folder", None), getattr(args, "group", "")))
     if args.command == "log":
         sys.exit(_log(args.log_command, getattr(args, "count", 0)))
 
@@ -404,9 +429,34 @@ def _db(command: str) -> int:
 
 
 def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+    """Нові міграції, далі словник з типової теки (засіву налаштувань ще немає); відмова словника — код 1."""
     new = migrate.apply(conn, then=_migrated)
     print(f"застосовано: {_versions(new)}" if new else "нового немає")
+    return _vocab_load(conn, VOCAB_DATA)
+
+
+def _vocab(command: str, folder: Path | None, group: str) -> int:
+    """vn vocab load [--from ТЕКА] | show ГРУПА."""
+    if command == "show":
+        return _with_db("vn vocab show", lambda conn: _print_lines(vocab.show(conn, group)))
+    return _with_db("vn vocab load", lambda conn: _vocab_load(conn, folder or VOCAB_DATA))
+
+
+def _print_lines(lines: list[str]) -> int:
+    for line in lines:
+        print(line)
     return 0
+
+
+def _vocab_load(conn: psycopg.Connection[tuple[object, ...]], folder: Path) -> int:
+    """Завантаження словника з folder і підсумок; відмова — у stderr, версія словника та сама, код 1."""
+    try:
+        loaded = vocab.load(conn, folder)
+    except vocab.VocabRefused as refused:
+        print(f"словник: відмова — {refused}", file=sys.stderr)
+        print(f"версія словника: {vocab_version(conn)}")
+        return 1
+    return _print_lines(loaded.lines())
 
 
 def _log(command: str, count: int) -> int:
@@ -483,6 +533,7 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"вітрин: {len(state.showcases)}")
     print(f"програм: {len(state.clients)}")
     print(f"підключених пар: {sum(state.pairs.values())}")
+    print(f"кодів словника: {len(state.codes)}")
     return 0
 
 

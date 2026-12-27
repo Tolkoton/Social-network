@@ -65,6 +65,7 @@ class State:
     showcases: dict[str, Showcase] = field(default_factory=dict)
     clients: dict[str, Client] = field(default_factory=dict)
     pairs: dict[tuple[str, str], bool] = field(default_factory=dict)  # (a-, k-) → підключена
+    codes: dict[str, int] = field(default_factory=dict)  # код словника → version (назви — з vocab/data у git)
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -126,6 +127,16 @@ def _backdated(state: State, event: Event) -> None:
     found.created_at -= timedelta(days=days)
 
 
+def _vocab_loaded(state: State, event: Event) -> None:
+    """Нові й змінені коди словника дістають version події; назви не відтворюються — їхнє джерело vocab/data."""
+    version = event.nums.get("version")
+    if not event.codes or not isinstance(version, int) or isinstance(version, bool):
+        _bad(state, event, "без codes чи version")
+        return
+    for code in event.codes:
+        state.codes[code] = version
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -134,6 +145,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TOKEN_ISSUED: _connected,
     EventType.TOKEN_REFRESHED: _nothing,  # пара вже підключена token.issued; нова пара token — та сама пара
     EventType.OPS_BACKDATED: _backdated,
+    EventType.VOCAB_LOADED: _vocab_loaded,
 }
 
 
@@ -216,7 +228,17 @@ def _pairs(conn: Connection, state: State) -> list[Diff]:
     return _presence("пара", known, live)
 
 
-TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (_showcases, _clients, _pairs)
+def _codes(conn: Connection, state: State) -> list[Diff]:
+    """Словник: які коди є і version кожного; назви не порівнюються."""
+    live = {str(row[0]): row[1] for row in conn.execute("SELECT code, version FROM code").fetchall()}
+    diffs = _presence("code", set(state.codes), set(live))
+    for code, version in sorted(state.codes.items()):
+        if code in live and live[code] != version:
+            diffs.append(Diff("code", code, "version"))
+    return diffs
+
+
+TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (_showcases, _clients, _pairs, _codes)
 
 
 def compare(conn: Connection, state: State) -> list[Diff]:

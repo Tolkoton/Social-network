@@ -1,0 +1,11 @@
+# Коди з Docs (architecture.md, «Що бачать agents»; flow.md, «Пошук: від кодів до переказу»).
+# Код не перейменовується: ним підписані чужі картки. Змінити можна лише label і phrase.
+
+[interests]
+"i.robot_hobby" = { label = "робототехніка як хобі" }
+
+[manners]
+"m.build_together" = { label = "будувати разом" }
+
+[times]
+"t.evenings" = { label = "вечорами" }
