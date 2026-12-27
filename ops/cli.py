@@ -1,4 +1,4 @@
-"""`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml і .env з кореня йдуть у змінні середовища, [ops] ops_account — у IMPERSONATE_SA."""
+"""`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml (local — поверх dev) і .env з кореня йдуть у змінні середовища, [ops] ops_account — у IMPERSONATE_SA."""
 
 import argparse
 import base64
@@ -22,7 +22,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import canary, cimd, passkey, ready, replay, vocab
+from ops import armor, canary, cimd, passkey, ready, replay, vocab
 from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -206,6 +206,18 @@ def main() -> None:
     canary_command.add_argument(
         "--no-exceptions", action="store_true", help="зняти винятки Echo (id, redirect_uris, state, адреса в Location)"
     )
+    armor_command = commands.add_parser("armor", help="Model Armor (замок 2): text чи probe; текстів не друкує")
+    armor_commands = armor_command.add_subparsers(dest="armor_command", required=True)
+    armor_text = armor_commands.add_parser(
+        "text", parents=[at], help="вердикт на один текст: «пройшло» чи «не пройшло» і коди фільтрів"
+    )
+    armor_text.add_argument("text", metavar="ТЕКСТ", help="текст, як його надіслав би учасник")
+    armor_commands.add_parser(
+        "probe",
+        parents=[at],
+        help="набір ops/probes/armor_uk.toml справжнім Model Armor: номер, мова, вид, спіймано чи ні;"
+        " по мовах — частка спійманих атак, хибних тривог і скільки skipped",
+    )
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
     backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token")
@@ -251,6 +263,8 @@ def main() -> None:
         )
     if args.command == "canary":
         sys.exit(canary.run(args.at, not args.no_exceptions))
+    if args.command == "armor":
+        sys.exit(armor.text(args.text) if args.armor_command == "text" else armor.probe())
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -291,31 +305,51 @@ def _strings(profile: str, table: object, section: str) -> dict[str, str]:
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
 
-def _apply_profile(profile: str) -> dict[str, str]:
-    """[env] з deploy/ПРОФІЛЬ.toml і рядки .env з кореня — у os.environ; DATABASE_URL — лише з .env (немає — порожньо).
-
-    [ops] ops_account — у IMPERSONATE_SA. Повертає [secrets]: змінна → назва секрету (без значень).
-    Та сама назва з різним значенням у профілі й .env — відмова: пріоритету немає, щоб розбіжність не сховалася.
-    """
+def _profile_file(profile: str) -> dict[str, object]:
+    """Розібраний deploy/ПРОФІЛЬ.toml; немає файлу чи [env] — ProfileRefused."""
     path = ROOT / "deploy" / f"{profile}.toml"
     if not path.is_file():
         raise ProfileRefused(f"немає профілю deploy/{profile}.toml")
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data.get("env"), dict):
         raise ProfileRefused(f"у deploy/{profile}.toml немає [env]")
-    env = _strings(profile, data["env"], "env")
-    secrets = _strings(profile, data.get("secrets"), "secrets")
-    ops_account = _strings(profile, data.get("ops"), "ops").get("ops_account", "")
-    if "IMPERSONATE_SA" in env:
-        raise ProfileRefused("IMPERSONATE_SA — лише з [ops] ops_account")
-    if ops_account:
-        env["IMPERSONATE_SA"] = ops_account
-    if "DATABASE_URL" in env:
-        raise ProfileRefused("DATABASE_URL — лише в .env")
+    return data
+
+
+# Профіль local — сервер на цій машині, а база й сервіси Google ті самі, що в dev: [env] і [ops] — з dev.
+_BASED_ON = {"local": "dev"}
+
+
+def _apply_profile(profile: str) -> dict[str, str]:
+    """[env] з deploy/ПРОФІЛЬ.toml і рядки .env з кореня — у os.environ; DATABASE_URL — лише з .env (немає — порожньо).
+
+    Профіль local спершу бере [env] і [ops] з deploy/dev.toml, а поверх — [env] з deploy/local.toml (`BASE_URL`).
+    [ops] ops_account — у IMPERSONATE_SA. Повертає [secrets] самого профілю: змінна → назва секрету (без значень).
+    Та сама назва з різним значенням у профілі й .env — відмова з назвою файла, звідки значення профілю:
+    пріоритету немає, щоб розбіжність не сховалася.
+    """
+    layers = [name for name in (_BASED_ON.get(profile), profile) if name is not None]
+    env: dict[str, str] = {}
+    source: dict[str, str] = {}
+    secrets: dict[str, str] = {}
+    for layer in layers:
+        data = _profile_file(layer)
+        own = _strings(layer, data["env"], "env")
+        if "IMPERSONATE_SA" in own:
+            raise ProfileRefused("IMPERSONATE_SA — лише з [ops] ops_account")
+        if "DATABASE_URL" in own:
+            raise ProfileRefused("DATABASE_URL — лише в .env")
+        env.update(own)
+        source.update(dict.fromkeys(own, f"deploy/{layer}.toml"))
+        account = _strings(layer, data.get("ops"), "ops").get("ops_account", "")
+        if account:
+            env["IMPERSONATE_SA"] = account
+            source["IMPERSONATE_SA"] = f"deploy/{layer}.toml [ops]"
+        secrets = _strings(layer, data.get("secrets"), "secrets")
     dotenv = _read_dotenv(ROOT / ".env")
     for name, value in dotenv.items():
         if name in env and env[name] != value:
-            raise ProfileRefused(f"{name} різна в .env і deploy/{profile}.toml")
+            raise ProfileRefused(f"{name} різна в .env і {source[name]}")
     os.environ.update(env)
     os.environ.update(dotenv)
     os.environ["DATABASE_URL"] = dotenv.get("DATABASE_URL", "")

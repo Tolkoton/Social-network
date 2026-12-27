@@ -12,8 +12,8 @@ QUARANTINE_BUCKET = "vitryny-dev-481925-vitryny-dev-quarantine"
 ORIGINALS_BUCKET = "vitryny-dev-481925-vitryny-dev-originals"
 ARMOR_TEMPLATE = "vitryny-dev"
 COLLECTION_PREFIX = "vitryny-dev"
-EMBEDDING_MODEL = ""  # поверне Сонько за deploy/002, запише картка 04
-EMBEDDING_DIM = ""  # поверне Сонько за deploy/002, запише картка 04
+EMBEDDING_MODEL = "gemini-embedding-001"  # Gemini Embedding 2 у europe-west3 ще немає (Docs/answers.md, запит 002)
+EMBEDDING_DIM = "3072"
 
 # Змінна середовища → назва секрету в Secret Manager. Значень тут немає.
 [secrets]

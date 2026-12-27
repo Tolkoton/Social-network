@@ -1,5 +1,5 @@
-# Профіль local для `vn --at local`. DATABASE_URL тут не лежить: vn бере його з .env у корені (кладе Сонько);
-# база одна на local і dev.
+# Профіль local для `vn --at local`: спершу [env] і [ops] з deploy/dev.toml, поверх — [env] звідси.
+# Сервер локальний, а база й сервіси Google — справжні, ті самі, що в dev. DATABASE_URL — лише з .env у корені.
 [env]
 BASE_URL = "http://localhost:8765"
 REGION = "europe-west3"
