@@ -1,24 +1,28 @@
 """`/mcp` — streamable HTTP без сесій: лише POST з одним запитом JSON-RPC, відповідь `application/json`.
 
-Без token відповідає лише `tools/call` для tool з `without_token` (`about`); решта — 401 з `WWW-Authenticate`, де
-адреса метаданих ресурсу. Token видає й перевіряє картка 12; доти будь-який інший виклик — 401.
+Без заголовка `Authorization` відповідає лише `tools/call` для tool з `without_token` (`about`); решта — 401 з
+`WWW-Authenticate`, де адреса метаданих ресурсу. Із заголовком — `auth/token.py: bearer`: живий access token дає
+`Access` (вітрина й програма) і всі методи; поганий token — 401 з `error="invalid_token"` і тією самою адресою.
+Номер вітрини tool бере лише з `Access`, не з аргументів.
 
 На кожен виклик у stdout — один рядок JSON через `encode`: метод і tool із нашого переліку (інакше null),
-`program` (`k-` програми, коли буде token), HTTP-код. Аргументів і `id` рядок не має.
+`program` (`k-` програми з token, інакше null), HTTP-код. Аргументів і `id` рядок не має.
 """
 
 import sys
 from collections.abc import Mapping
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
 
+from vitryny.auth.token import Access, bearer
 from vitryny.mcp import registry, rpc
 from vitryny.mcp.rpc import RpcError
 from vitryny.out.encode import Value, encode, json_response
 from vitryny.out.errors import ErrorCode, Refusal, refusal_record
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, Link, Num
+from vitryny.out.values import Echo, Id, Link, Num
 
 # Версії MCP, які сервер знає; перша — його власна.
 _VERSIONS: dict[str, str] = {
@@ -39,6 +43,13 @@ _CHALLENGE = (
     Link("/.well-known/oauth-protected-resource/mcp"),
     Fixed("oauth.challenge.close"),
 )
+_INVALID_TOKEN = (
+    Fixed("oauth.scheme.bearer"),
+    Fixed("oauth.challenge.invalid_token"),
+    Fixed("oauth.challenge.resource_metadata"),
+    Link("/.well-known/oauth-protected-resource/mcp"),
+    Fixed("oauth.challenge.close"),
+)
 
 
 class _Trace:
@@ -46,6 +57,7 @@ class _Trace:
 
     method: Fixed | None = None
     tool: Fixed | None = None
+    program: Id | None = None
 
 
 async def endpoint(request: Request) -> Response:
@@ -72,16 +84,27 @@ async def _answer(request: Request, trace: _Trace) -> Response:
     trace.method = None if method_key is None else Fixed(method_key)
     tool = _tool(call) if method_key == "mcp.method.tools_call" else None
     trace.tool = None if tool is None else tool.name
-    if tool is None or not tool.without_token:
+    header = request.headers.get("authorization")
+    access: Access | None = None
+    if header is not None:
+        access = await run_in_threadpool(bearer, header)
+        if access is None:
+            return json_response(refusal_record(Refusal(ErrorCode.TOKEN)), 401, {"WWW-Authenticate": _INVALID_TOKEN})
+        trace.program = access.client
+    elif tool is None or not tool.without_token:
         return json_response(refusal_record(Refusal(ErrorCode.TOKEN)), 401, {"WWW-Authenticate": _CHALLENGE})
     if call.id is None:
         # Повідомлення: JSON-RPC не відповідає на нього тілом.
         return Response(status_code=202)
-    return json_response(_dispatch(call.id, method_key, call.params, tool))
+    return json_response(await run_in_threadpool(_dispatch, call.id, method_key, call.params, tool, access))
 
 
 def _dispatch(
-    request_id: Echo, method_key: str | None, params: Mapping[str, object], tool: registry.Tool | None
+    request_id: Echo,
+    method_key: str | None,
+    params: Mapping[str, object],
+    tool: registry.Tool | None,
+    access: Access | None,
 ) -> Value:
     if method_key == "mcp.method.initialize":
         return rpc.result(request_id, _initialize(params))
@@ -91,7 +114,7 @@ def _dispatch(
         arguments = params.get("arguments", {})
         if tool is None or not isinstance(arguments, dict):
             return rpc.error(request_id, RpcError.INVALID_PARAMS)
-        return rpc.result(request_id, registry.call(tool, arguments))
+        return rpc.result(request_id, registry.call(tool, access, arguments))
     return rpc.error(request_id, RpcError.METHOD_NOT_FOUND)
 
 
@@ -112,6 +135,11 @@ def _tool(call: rpc.Call) -> registry.Tool | None:
 
 
 def _log(trace: _Trace, status: int) -> None:
-    line: Value = {"method": trace.method, "tool": trace.tool, "program": None, "status": Num(status, 100, 599)}
+    line: Value = {
+        "method": trace.method,
+        "tool": trace.tool,
+        "program": trace.program,
+        "status": Num(status, 100, 599),
+    }
     sys.stdout.buffer.write(encode(line) + b"\n")
     sys.stdout.flush()

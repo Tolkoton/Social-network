@@ -5,7 +5,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
-from vitryny.auth import metadata, passkey
+from vitryny.auth import metadata, passkey, token
 from vitryny.auth.authorize import Refusal, check
 from vitryny.auth.register import register as register_client
 from vitryny.mcp.server import endpoint as mcp_endpoint
@@ -36,6 +36,12 @@ async def register(request: Request) -> Response:
     """Реєстрація програми agent, RFC 7591; база — у потоці, щоб не тримати цикл подій."""
     answer = await run_in_threadpool(register_client, await request.body())
     return json_response(answer.record, answer.status)
+
+
+async def token_endpoint(request: Request) -> Response:
+    """Обмін коду чи refresh token на пару token, RFC 6749; відповідь і відмова — з `Cache-Control: no-store`."""
+    answer = await run_in_threadpool(token.exchange, await request.body())
+    return json_response(answer.record, answer.status, {"Cache-Control": Fixed("http.cache.no_store")})
 
 
 async def authorize(request: Request) -> Response:
@@ -82,6 +88,7 @@ ROUTES: list[BaseRoute] = [
     Route("/.well-known/oauth-authorization-server", authorization_server, methods=["GET"]),
     Route("/register", register, methods=["POST"]),
     Route("/authorize", authorize, methods=["GET"]),
+    Route("/token", token_endpoint, methods=["POST"]),
     Route("/passkey/new/options", passkey_options, methods=["POST"]),
     Route("/passkey/new", passkey_new, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),

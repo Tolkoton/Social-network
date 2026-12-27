@@ -27,7 +27,7 @@ from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
 from vitryny.log.verify import verify
-from vitryny.out.values import Num
+from vitryny.out.values import Id, Num
 from vitryny.pages.words import WORDS
 from vitryny.store import db, migrate
 from vitryny.web.app import create_app
@@ -41,6 +41,8 @@ _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 BAD_ORIGIN = "https://zq7mark.invalid"
+_SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
+BACKDATE_DAYS_HI = 3650
 
 
 def main() -> None:
@@ -84,20 +86,34 @@ def main() -> None:
     oauth_register.add_argument(
         "--redirect", default=DEFAULT_REDIRECT, metavar="АДРЕСА", help=f"адреса повернення (типово {DEFAULT_REDIRECT})"
     )
-    login = commands.add_parser("login", help="вхід програми agent від реєстрації: new")
+    login = commands.add_parser("login", help="вхід програми agent: new (від реєстрації до token) чи refresh")
     login_commands = login.add_subparsers(dest="login_command", required=True)
     login_new = login_commands.add_parser(
         "new",
         parents=[at],
         help="реєстрація (як oauth register), PKCE і GET /authorize: код, Location, «знайдено» чи «немає» для слів сторінок;"
-        " з --until code далі програмний passkey: номер a-… і «код отримано»",
+        " далі програмний passkey (номер a-…, «код отримано») і POST /token: «token отримано»; --until зупиняє раніше",
     )
     login_new.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я програми: [a-z0-9_-], до 64 знаків")
     login_new.add_argument(
         "--until",
-        required=True,
         choices=("page", "code"),
-        help="до якого кроку йти: page — сторінка входу, code — passkey і одноразовий код",
+        help="де зупинитися: page — сторінка входу, code — passkey і одноразовий код (типово — до token)",
+    )
+    login_new.add_argument(
+        "--bad-verifier", action="store_true", help="без --until: у POST /token чужий code_verifier (успіх — invalid_grant)"
+    )
+    login_new.add_argument(
+        "--resource", metavar="АДРЕСА", help="без --until: інший resource лише в POST /token (успіх — invalid_target)"
+    )
+    login_refresh = login_commands.add_parser(
+        "refresh",
+        parents=[at],
+        help="POST /token з refresh token програми: нова пара в .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json",
+    )
+    login_refresh.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
+    login_refresh.add_argument(
+        "--old", action="store_true", help="ще раз попереднім refresh token (успіх — invalid_grant)"
     )
     login_new.add_argument(
         "--bad-origin", action="store_true", help=f"з --until code: clientData з чужим origin ({BAD_ORIGIN})"
@@ -125,6 +141,17 @@ def main() -> None:
     log_commands.add_parser(
         "verify", parents=[at], help="ланцюжок hash цілий чи перший зламаний seq; чи відкидає база UPDATE журналу"
     )
+    local = commands.add_parser("local", help="лише профіль local: backdate")
+    local_commands = local.add_subparsers(dest="local_command", required=True)
+    backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token")
+    backdate_commands = backdate.add_subparsers(dest="backdate_command", required=True)
+    backdate_token = backdate_commands.add_parser(
+        "token",
+        parents=[at],
+        help="зсунути last_seen token програми vn з .cache/vn/local/agents/ на D днів назад; подія ops.backdated",
+    )
+    backdate_token.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
+    backdate_token.add_argument("--days", required=True, type=_positive, metavar="D", help="на скільки днів назад")
     args = parser.parse_args()
     try:
         secrets = _apply_profile(args.at)
@@ -141,8 +168,21 @@ def main() -> None:
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
     if args.command == "oauth":
         sys.exit(_oauth_register(args.at, args.name, args.redirect))
+    if args.command == "login" and args.login_command == "refresh":
+        sys.exit(_login_refresh(args.at, args.agent, args.old))
     if args.command == "login":
-        sys.exit(_login_new(args.at, args.name, args.pkce, args.redirect, args.until, args.bad_origin))
+        sys.exit(
+            _login_new(
+                args.at,
+                args.name,
+                args.pkce,
+                args.redirect,
+                args.until,
+                _Bad(args.bad_origin, args.bad_verifier, args.resource),
+            )
+        )
+    if args.command == "local":
+        sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
         sys.exit(_db(args.db_command))
     if args.command == "log":
@@ -600,11 +640,32 @@ def _registered(command: str, profile: str, name: str, redirect: str, response: 
     if not isinstance(client_id, str) or not client_id.startswith("k-"):
         print(f"{command}: у відповіді немає client_id", file=sys.stderr)
         return 1
-    path = _agent_path(profile, name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"client_id": client_id, "redirect_uri": redirect}) + "\n", encoding="utf-8")
+    _save_agent(_agent_path(profile, name), {"client_id": client_id, "redirect_uri": redirect})
     print(f"збережено: .cache/vn/{profile}/agents/{name}.json")
     return client_id
+
+
+def _save_agent(path: Path, data: dict[str, object]) -> None:
+    """Файл програми наново, з правами 600 (у ньому token і refresh token)."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        file.write(json.dumps(data) + "\n")
+
+
+def _agent_file(profile: str, name: str) -> dict[str, object]:
+    """Поля .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json; немає чи не розбирається — AgentMissing."""
+    path = _agent_path(profile, name)
+    if not path.is_file():
+        raise AgentMissing(f"немає .cache/vn/{profile}/agents/{name}.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise AgentMissing(f".cache/vn/{profile}/agents/{name}.json не розбирається")
+    return data
 
 
 def _oauth_register(profile: str, name: str, redirect: str) -> int:
@@ -699,14 +760,24 @@ def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_o
     return 0 if got and states == [state] and base == DEFAULT_REDIRECT and not bad_origin else 1
 
 
-def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: str, bad_origin: bool) -> int:
+@dataclass(frozen=True)
+class _Bad:
+    """Що зіпсувати в login new: origin у clientData, code_verifier чи resource у POST /token."""
+
+    origin: bool = False
+    verifier: bool = False
+    resource: str | None = None
+
+
+def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: str | None, bad: _Bad) -> int:
     """Реєстрація як vn oauth register, далі GET /authorize з PKCE і state: код, Location і слова сторінок.
 
     PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
     `--redirect` — адреса в запиті authorize, інша за зареєстровану. Слова — кожен рядок `pages/words.py`:
-    «знайдено» чи «немає» в тілі відповіді. `--until code` — далі options, програмний passkey
-    (`ops/passkey.py`) і `POST /passkey/new`: номер a-… і «код отримано»; `--bad-origin` — clientData з чужим
-    origin, успіх — відмова `rejection` і вітрини немає.
+    «знайдено» чи «немає» в тілі відповіді. Далі options, програмний passkey (`ops/passkey.py`) і
+    `POST /passkey/new`: номер a-… і «код отримано»; `--bad-origin` — clientData з чужим origin, успіх — відмова
+    `rejection` і вітрини немає. Без `--until` — ще `POST /token`: «token отримано», token і refresh — у файл
+    програми (600), самі token не друкуються; `--bad-verifier` — чужий verifier, `--resource` — інший resource.
     """
     command = "vn login new"
     try:
@@ -714,8 +785,11 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     except AgentMissing as missing:
         print(f"{command}: {missing}", file=sys.stderr)
         return 2
-    if bad_origin and until != "code":
+    if bad.origin and until != "code":
         print(f"{command}: --bad-origin — лише з --until code", file=sys.stderr)
+        return 2
+    if (bad.verifier or bad.resource is not None) and until is not None:
+        print(f"{command}: --bad-verifier і --resource — лише без --until", file=sys.stderr)
         return 2
     verifier = random.token_urlsafe(32)
     challenge = (
@@ -725,13 +799,15 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     )
     state = random.token_urlsafe(16)
 
-    def send(base_url: str) -> tuple[httpx.Response, httpx.Response | None, _Ceremony | None]:
+    def send(
+        base_url: str,
+    ) -> tuple[httpx.Response, httpx.Response | None, _Ceremony | None, httpx.Response | None]:
         with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
             registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
             body = registration.json() if registration.status_code == 201 else None
             client_id = body.get("client_id") if isinstance(body, dict) else None
             if not isinstance(client_id, str):
-                return registration, None, None
+                return registration, None, None, None
             params = {
                 "response_type": "code",
                 "client_id": client_id,
@@ -742,14 +818,26 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
                 "state": state,
             }
             page = client.get("/authorize", params=params)
-            if until != "code" or page.status_code != 200:
-                return registration, page, None
-            return registration, page, _ceremony(client, base_url, page.text, bad_origin)
+            if until == "page" or page.status_code != 200:
+                return registration, page, None, None
+            steps = _ceremony(client, base_url, page.text, bad.origin)
+            code = _code(steps)
+            if until == "code" or code is None:
+                return registration, page, steps, None
+            form = {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": DEFAULT_REDIRECT,
+                "client_id": client_id,
+                "code_verifier": random.token_urlsafe(32) if bad.verifier else verifier,
+                "resource": bad.resource if bad.resource is not None else base_url + "/mcp",
+            }
+            return registration, page, steps, client.post("/token", data=form)
 
     answers = _reach(profile, command, send)
     if isinstance(answers, int):
         return answers
-    registration, page, steps = answers
+    registration, page, steps, issued = answers
     print("реєстрація:")
     done = _registered(command, profile, name, DEFAULT_REDIRECT, registration)
     if isinstance(done, int):
@@ -764,12 +852,186 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     text = page.text
     for word in WORDS.values():
         print(f"{word}: {'знайдено' if word in text else 'немає'}")
-    if until != "code":
+    if until == "page":
         return 0
     if steps is None:
         print(f"{command}: сторінки входу немає", file=sys.stderr)
         return 1
-    return _print_ceremony(profile, name, state, steps, bad_origin)
+    code = _print_ceremony(profile, name, state, steps, bad.origin)
+    if until == "code" or code != 0:
+        return code
+    if issued is None or steps.made is None:
+        print(f"{command}: до /token не дійшло", file=sys.stderr)
+        return 1
+    # Успіх із поганим verifier — invalid_grant, з іншим resource — invalid_target; інакше — пара token.
+    expected = "invalid_grant" if bad.verifier else "invalid_target" if bad.resource is not None else None
+    print("token:")
+    tokens = _print_tokens(issued)
+    if tokens is None:
+        return 0 if expected is not None and _error(issued) == expected else 1
+    _save_agent(
+        _agent_path(profile, name),
+        {
+            "client_id": done,
+            "redirect_uri": DEFAULT_REDIRECT,
+            "showcase": steps.made.showcase,
+            "token": tokens[0],
+            "refresh_token": tokens[1],
+        },
+    )
+    print("token отримано")
+    print(f"програма: {done}")
+    print(f"вітрина: {steps.made.showcase}")
+    print(f"збережено: .cache/vn/{profile}/agents/{name}.json (права 600)")
+    return 0 if expected is None else 1
+
+
+def _code(steps: _Ceremony) -> str | None:
+    """Одноразовий код з Location після /passkey/new (303); немає — None."""
+    if steps.created is None or steps.created.status_code != 303:
+        return None
+    _, _, query = steps.created.headers.get("location", "").partition("?")
+    codes = parse_qs(query, keep_blank_values=True).get("code", [])
+    return codes[0] if len(codes) == 1 and _CODE.fullmatch(codes[0]) is not None else None
+
+
+def _error(response: httpx.Response) -> str | None:
+    """Код `error` відповіді /token; немає — None."""
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    error = body.get("error") if isinstance(body, dict) else None
+    return error if isinstance(error, str) else None
+
+
+def _print_tokens(response: httpx.Response) -> tuple[str, str] | None:
+    """Друкує код, Cache-Control і поля відповіді /token без самих token; на 200 повертає (access, refresh)."""
+    print(f"/token: код {response.status_code}")
+    print(f"Cache-Control: {response.headers.get('cache-control', 'немає')}")
+    if response.status_code != 200:
+        print(f"тіло: {response.text if _error(response) is not None else 'не JSON з error'}")
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        print("тіло: не JSON")
+        return None
+    access, refresh = body.get("access_token"), body.get("refresh_token")
+    print(f"token_type: {body.get('token_type')}")
+    print(f"expires_in: {body.get('expires_in')}")
+    print(f"поля: {', '.join(sorted(body))}")
+    if not isinstance(access, str) or not isinstance(refresh, str):
+        print("token немає")
+        return None
+    if _SECRET.fullmatch(access) is None or _SECRET.fullmatch(refresh) is None or access == refresh:
+        print("token не 32 байти base64url")
+        return None
+    return access, refresh
+
+
+def _login_refresh(profile: str, name: str, old: bool) -> int:
+    """POST /token з refresh token програми ІМ'Я: нова пара — у файл, попередній refresh — у old_refresh_token.
+
+    `--old` — ще раз попереднім refresh; успіх — 400 invalid_grant, файл не міняється. Token не друкуються.
+    """
+    command = "vn login refresh"
+    try:
+        data = _agent_file(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    client_id, refresh = data.get("client_id"), data.get("old_refresh_token" if old else "refresh_token")
+    if not isinstance(client_id, str) or not isinstance(refresh, str):
+        print(f"{command}: у файлі програми немає {'попереднього ' if old else ''}refresh token", file=sys.stderr)
+        return 2
+
+    def send(base_url: str) -> httpx.Response:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            form = {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh,
+                "client_id": client_id,
+                "resource": base_url + "/mcp",
+            }
+            return client.post("/token", data=form)
+
+    response = _reach(profile, command, send)
+    if isinstance(response, int):
+        return response
+    print(f"програма: {client_id}")
+    print(f"refresh: {'попередній' if old else 'чинний'}")
+    tokens = _print_tokens(response)
+    if tokens is None:
+        return 0 if old and _error(response) == "invalid_grant" else 1
+    if old:
+        print("старий refresh ще годиться")
+        return 1
+    print(f"access: {'новий' if tokens[0] != data.get('token') else 'той самий'}")
+    print(f"refresh: {'новий' if tokens[1] != refresh else 'той самий'}")
+    _save_agent(
+        _agent_path(profile, name),
+        {**data, "token": tokens[0], "refresh_token": tokens[1], "old_refresh_token": refresh},
+    )
+    print("token оновлено")
+    print(f"збережено: .cache/vn/{profile}/agents/{name}.json (права 600)")
+    return 0
+
+
+def _backdate_token(profile: str, name: str, days: int) -> int:
+    """Лише local: зсуває last_seen access і refresh token програми vn ІМ'Я на D днів назад; подія ops.backdated.
+
+    Програма — лише з .cache/vn/local/agents/ (client_id із файлу): справжніх agents не чіпає. Зсув лягає в
+    єдину базу мережі, тож тільки для програм перевірок.
+    """
+    command = "vn local backdate token"
+    if profile != "local":
+        print(f"{command}: лише з профілю local", file=sys.stderr)
+        return 2
+    if days > BACKDATE_DAYS_HI:
+        print(f"{command}: D — до {BACKDATE_DAYS_HI}", file=sys.stderr)
+        return 2
+    try:
+        client_id = _agent_file(profile, name).get("client_id")
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    try:
+        program = Id("k", str(client_id))
+    except ValueError:
+        print(f"{command}: у файлі програми немає client_id", file=sys.stderr)
+        return 2
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        with db.transaction(conn) as tx:
+            rows = tx.execute(
+                "UPDATE token SET last_seen = last_seen - make_interval(days => %s)"
+                " WHERE client = %s AND kind IN ('access', 'refresh') AND last_seen IS NOT NULL RETURNING showcase",
+                (days, program.value),
+            ).fetchall()
+            showcases = {str(row[0]) for row in rows}
+            if len(showcases) != 1:
+                print(f"{command}: token програми {program.value} немає", file=sys.stderr)
+                raise psycopg.Rollback()
+            showcase = Id("a", next(iter(showcases)))
+            append(
+                tx,
+                EventType.OPS_BACKDATED,
+                showcase=showcase,
+                refs=(showcase, program),
+                nums={"days": Num(days, 1, BACKDATE_DAYS_HI)},
+            )
+        if len(showcases) != 1:
+            return 1
+        print(f"програма: {program.value}")
+        print(f"вітрина: {showcase.value}")
+        print(f"зсунуто рядків token: {len(rows)} на {days} дн. назад")
+        print("подія: ops.backdated")
+        return 0
+
+    return _with_db(command, run)
 
 
 def _agent_token(profile: str, name: str) -> str:

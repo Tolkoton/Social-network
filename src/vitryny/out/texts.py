@@ -26,6 +26,11 @@ TEXTS: dict[str, str] = {
     "oauth.error.invalid_request": "invalid_request",
     "oauth.error.unsupported_response_type": "unsupported_response_type",
     "oauth.error.invalid_target": "invalid_target",
+    # RFC 6749, розділи 5.1–5.2: відповідь і коди відмови `/token` (без опису); RFC 6750, розділ 3.1: поганий token.
+    "oauth.error.invalid_grant": "invalid_grant",
+    "oauth.error.unsupported_grant_type": "unsupported_grant_type",
+    "oauth.token_type.bearer": "Bearer",
+    "oauth.challenge.invalid_token": ' error="invalid_token",',
     # WebAuthn Level 3: назва rp (як `site.title` у pages/words.py), значення параметрів створення passkey.
     "webauthn.rp.name": "Мережа вітрин",
     "webauthn.type.public_key": "public-key",
@@ -33,6 +38,8 @@ TEXTS: dict[str, str] = {
     "webauthn.attestation.none": "none",
     # RFC 9110, заголовок Allow для 405.
     "http.method.post": "POST",
+    # RFC 6749, розділ 5.1: відповідь `/token` не кешується.
+    "http.cache.no_store": "no-store",
     # JSON-RPC 2.0: версія і повідомлення помилок (розділ 5.1).
     "jsonrpc.version": "2.0",
     "jsonrpc.error.parse": "Parse error",
@@ -56,6 +63,8 @@ TEXTS: dict[str, str] = {
     # Tools: назва й опис за Docs/architecture.md, «Tools для agents».
     "tool.about.name": "about",
     "tool.about.description": "Версії сервера й словника. Нічого не передає, працює без token.",
+    "tool.me.name": "me",
+    "tool.me.description": "Свій номер вітрини, її вік у днях, рівень репутації і свої картки. Нічого не передає.",
 }
 
 
