@@ -14,10 +14,12 @@ from typing import Self
 from urllib.parse import urlsplit
 
 import httpx
+import psycopg
 import uvicorn
 
 from ops import ready
 from vitryny.base import config
+from vitryny.store import db, migrate
 from vitryny.web.app import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,6 +54,12 @@ def main() -> None:
     mcp.add_argument("payload", nargs="?", metavar="JSON", help="аргументи tool чи params методу, об'єкт JSON")
     mcp.add_argument("--method", metavar="М", help="будь-який метод JSON-RPC із params із JSON")
     mcp.add_argument("--as", dest="agent", metavar="ІМ'Я", help="token з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json")
+    database = commands.add_parser("db", help="база: status чи migrate")
+    database_commands = database.add_subparsers(dest="db_command", required=True)
+    database_commands.add_parser(
+        "status", parents=[at], help="версія PostgreSQL, база, ХОСТ:ПОРТ/БАЗА, застосовані, нові й змінені міграції"
+    )
+    database_commands.add_parser("migrate", parents=[at], help="застосувати нові міграції: номери або «нового немає»")
     args = parser.parse_args()
     try:
         secrets = _apply_profile(args.at)
@@ -66,6 +74,8 @@ def main() -> None:
         sys.exit(_call(args.at, args.method, args.path, args.param, args.find))
     if args.command == "mcp":
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
+    if args.command == "db":
+        sys.exit(_db(args.db_command))
 
 
 class ProfileRefused(Exception):
@@ -183,17 +193,47 @@ def _about(profile: str, secrets: dict[str, str], check_ready: bool) -> int:
 
 def _database(url: str) -> str:
     """ХОСТ:ПОРТ/БАЗА без користувача й пароля, або «адреси ще немає»."""
-    if not url:
-        return "адреси ще немає"
+    return db.address(url)
+
+
+def _versions(versions: list[int]) -> str:
+    return ", ".join(f"{version:04d}" for version in versions) or "немає"
+
+
+def _db(command: str) -> int:
+    """vn db status | migrate. Помилку бази друкує лише класом і SQLSTATE: текст psycopg може нести рядок з'єднання."""
+    name = f"vn db {command}"
     try:
-        parts = urlsplit(url)
-        host, port = parts.hostname, parts.port
-    except ValueError:
-        return "адреса не розбирається"
-    name = parts.path.lstrip("/")
-    if not host or not port or not name:
-        return "адреса неповна"
-    return f"{host}:{port}/{name}"
+        with db.connect() as conn:
+            if command == "status":
+                return _db_status(conn)
+            new = migrate.apply(conn)
+            print(f"застосовано: {_versions(new)}" if new else "нового немає")
+            return 0
+    except config.ConfigRefused as refused:
+        print(f"{name}: {refused}", file=sys.stderr)
+        return 2
+    except (db.DatabaseUnreachable, migrate.MigrationRefused) as refused:
+        print(f"{name}: {refused}", file=sys.stderr)
+        return 1
+    except psycopg.Error as error:
+        print(f"{name}: помилка бази {type(error).__name__} {error.sqlstate or ''}".rstrip(), file=sys.stderr)
+        return 1
+
+
+def _db_status(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+    """Друкує версію PostgreSQL, базу, адресу, застосовані, нові й змінені міграції; код 1, якщо є змінені."""
+    row = conn.execute("SELECT current_setting('server_version'), current_database()").fetchone()
+    version, name = row if row is not None else ("невідомо", "невідомо")
+    done = migrate.applied(conn)
+    broken = migrate.changed(conn)
+    print(f"PostgreSQL: {version}")
+    print(f"база: {name}")
+    print(f"адреса: {_database(config.load().database_url)}")
+    print(f"застосовані: {_versions(done)}")
+    print(f"нові: {_versions([m.version for m in migrate.known() if m.version not in done])}")
+    print(f"змінені після застосування: {_versions(broken)}")
+    return 1 if broken else 0
 
 
 class Unservable(Exception):
