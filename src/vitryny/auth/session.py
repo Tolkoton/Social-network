@@ -10,6 +10,10 @@ cookie людини (`pages/session.py`). `showcase(secret)` — вітрина 
 чи key; назва з реєстрації чи документа CIMD (чужий текст — лише для сторінки), адреса документа CIMD чи перша
 адреса повернення (з неї сторінка бере хост, коли назви немає) і останній `last_seen` її token. `keys(showcase)` —
 `credential_id` passkey вітрини й чи синхронізується хоч один.
+
+`disconnect(showcase, client)` — вимкнути програму вітрини (картка 19): в одній транзакції `revoked_at` усім
+невідкликаним token kind access, refresh і key цієї програми для цієї вітрини й подія `client.disconnected`
+(showcase і refs a-, k-). Таких token немає — нічого не записано, False. Token інших програм і сесії сторінок живі.
 """
 
 import re
@@ -19,6 +23,8 @@ from datetime import UTC, datetime, timedelta
 import psycopg
 
 from vitryny.base import ids
+from vitryny.log.append import append
+from vitryny.log.types import EventType
 from vitryny.out.values import Id
 from vitryny.settings.start import PAGE_SESSION_MINUTES
 from vitryny.store import db
@@ -111,3 +117,18 @@ def keys(owner: Id) -> Keys:
             (owner.value,),
         ).fetchall()
     return Keys(tuple(str(row[0]) for row in rows), any(row[1] is True for row in rows))
+
+
+def disconnect(owner: Id, client: Id) -> bool:
+    """Відкликати token kind access, refresh і key програми `client` для вітрини `owner` і записати
+    `client.disconnected` — одна транзакція; невідкликаних таких token немає — False, нічого не записано."""
+    with db.connect() as conn, db.transaction(conn) as tx:
+        revoked = tx.execute(
+            "UPDATE token SET revoked_at = %s WHERE showcase = %s AND client = %s AND kind = ANY(%s)"
+            " AND revoked_at IS NULL",
+            (datetime.now(UTC), owner.value, client.value, list(_APP_KINDS)),
+        ).rowcount
+        if revoked < 1:
+            raise psycopg.Rollback()
+        append(tx, EventType.CLIENT_DISCONNECTED, showcase=owner, refs=(owner, client))
+    return revoked > 0

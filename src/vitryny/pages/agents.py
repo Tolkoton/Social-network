@@ -14,8 +14,19 @@ kind access, refresh чи key), рядок — два рядки: назва (з
 `POST /passkey/add` — лише із сесією (без неї — 302 на вхід): `auth/passkey.py: add`; добре — 303 на `/agents`,
 ні — та сама сторінка 400 з `data-code="rejection"` (скрипт: «Passkey not created. Please try again.»).
 
-Кнопок «Disconnect» і посилання «Remove me from Connect by Interests» тут ще немає: вимкнення й видалення будують
-свої картки (слова вже в `pages/words.py`).
+Вимкнення (картка 19): у кожному рядку — форма `POST /agents/off` з полями `client` (k-…) і `form` (печатка
+`SIGNING_KEY` з номером вітрини сесії й часом, `auth/flow.py: seal_payload`, діє `FORM_LIFETIME` — годину; проти
+чужих сайтів) і обведена кнопка «Disconnect» з aria-label «Disconnect {name}». Під нею схований блок підтвердження в
+рамці: «Disconnect “{name}”? …», головна кнопка «Disconnect» і `.link` «Cancel»; схований рядок «“{name}” has been
+disconnected.». Скрипт (`static/apps.js`) відкриває підтвердження в рядку й шле форму сам; без скрипту кнопка рядка
+шле форму одразу. `#status` — одразу під заголовком (банер згори).
+
+`POST /agents/off` — форма рівно `client` і `form` (`auth/passkey.py: form_fields`). Без живої сесії, з чужою,
+підробленою чи старою печаткою чи з іншими полями — сторінка входу `/signin?next=/agents` з `data-code="token"`
+(400; «Time’s up. Sign in again.»), нічого не змінено. `client` не номер k- чи в цієї вітрини немає невідкликаного
+token цієї програми — сторінка відмови 400 `absence` («This page no longer exists»). Інакше — `auth/session.py:
+disconnect` (token access, refresh і key програми для цієї вітрини відкликано, подія `client.disconnected`) і 303 на
+`/agents`. Посилання «Remove me from Connect by Interests» тут ще немає: видалення будує своя картка.
 """
 
 from datetime import datetime
@@ -27,14 +38,18 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from vitryny.auth import passkey
 from vitryny.auth import session as sessions
-from vitryny.auth.flow import LIFETIME
+from vitryny.auth.flow import LIFETIME, seal_payload, unseal_payload
 from vitryny.out.errors import ErrorCode
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Id, Link
 from vitryny.pages import frame
 from vitryny.pages.login import shown_host, shown_name
-from vitryny.pages.session import HOME, needed, session
+from vitryny.pages.session import HOME, needed, session, stale
+from vitryny.pages.words import WORDS
 
+FORM_LIFETIME = 3600  # секунд: скільки діє печатка `form` кнопки «Disconnect»
+
+_FORM = frozenset({"owner", "issued_at"})
 _SCRIPT = (Path(__file__).parent / "static" / "apps.js").read_bytes()
 _MONTHS = (
     "January",
@@ -71,6 +86,24 @@ def add(request: Request, body: bytes) -> Response:
     return _page(number, ErrorCode.REJECTION.value, 400)
 
 
+def off(request: Request, body: bytes) -> Response:
+    """`POST /agents/off`: вимкнути програму `client` вітрини сесії; 303 на `/agents`, `token` чи `absence`."""
+    owner = session(request)
+    fields = passkey.form_fields(body, ("client", "form"))
+    if owner is None or fields is None:
+        return stale(HOME)
+    sealed = unseal_payload(fields["form"], _FORM, FORM_LIFETIME)
+    if sealed is None or sealed["owner"] != owner:
+        return stale(HOME)
+    try:
+        client = Id("k", fields["client"])
+    except ValueError:
+        return frame.refusal(ErrorCode.ABSENCE.value, "absence")
+    if not sessions.disconnect(Id("a", owner), client):
+        return frame.refusal(ErrorCode.ABSENCE.value, "absence")
+    return RedirectResponse(Link(HOME).url, status_code=303, headers=frame.HEADERS)
+
+
 def script() -> Response:
     """`/static/apps.js` сторінки «Your apps»."""
     return Response(_SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
@@ -84,22 +117,19 @@ def day(moment: datetime | None) -> str:
 
 
 def _page(owner: Id, code: str | None, status: int) -> HTMLResponse:
-    lines = [f"<h1>{frame.word('apps.title')}</h1>"]
+    lines = [f"<h1>{frame.word('apps.title')}</h1>", '<p id="status" role="status" tabindex="-1"></p>']
     found = sessions.apps(owner)
     if found:
+        sealed = _attr(seal_payload({"owner": owner.value}).value)
         lines.append('<ul class="apps">')
         for app in found:
-            lines.append(f"<li><p><strong>{_name(app)}</strong></p>")
-            if app.last_seen is not None:
-                lines.append(f"<p>{frame.word('apps.last_active', date=day(app.last_seen))}</p>")
-            lines.append("</li>")
+            lines += _row(app, sealed)
         lines.append("</ul>")
     else:
         lines.append(f"<p>{frame.word('apps.empty')}</p>")
     keys = sessions.keys(owner)
     if not keys.backed_up:
         lines.append(f"<p>{frame.word('apps.one_device')}</p>")
-    lines.append('<p id="status" role="status" tabindex="-1"></p>')
     adding = passkey.add_ceremony(owner, keys.ids)
     if adding is not None:
         ceremony = adding.ceremony
@@ -119,19 +149,46 @@ def _page(owner: Id, code: str | None, status: int) -> HTMLResponse:
             f'<input type="hidden" name="ceremony" value="{_attr(ceremony.sealed)}">',
             '<input type="hidden" name="credential" value="">',
             "</form>",
-            '<script src="/static/apps.js"></script>',
         ]
+    if found or adding is not None:
+        lines.append('<script src="/static/apps.js"></script>')
     main = "<main>" if code is None else f'<main data-code="{_attr(code)}">'
     return HTMLResponse(frame.document("\n".join(lines) + "\n", main), status_code=status, headers=frame.HEADERS)
 
 
+def _row(app: sessions.App, sealed: str) -> list[str]:
+    """Рядок програми: назва, «Last active», форма вимкнення з кнопкою, схованим підтвердженням і рядком «вимкнено»."""
+    name = _name(app)
+    lines = [f"<li><p><strong>{_attr(name)}</strong></p>"]
+    if app.last_seen is not None:
+        lines.append(f"<p>{frame.word('apps.last_active', date=day(app.last_seen))}</p>")
+    lines += [
+        f'<form class="off" method="post" action="/agents/off" data-lifetime="{FORM_LIFETIME}">',
+        f'<input type="hidden" name="client" value="{_attr(app.client.value)}">',
+        f'<input type="hidden" name="form" value="{sealed}">',
+        (
+            f'<p><button type="submit" class="secondary" data-off aria-label="{frame.word("apps.off_label", name=name)}">'
+            f"{frame.word('apps.off')}</button></p>"
+        ),
+        '<div class="confirm" data-confirm hidden>',
+        f'<p tabindex="-1" data-ask>{frame.word("apps.off_ask", name=name)}</p>',
+        f'<p><button type="submit" class="primary" data-yes>{frame.word("apps.off")}</button></p>',
+        f'<p class="alone"><button type="button" class="link" data-cancel>{frame.word("apps.cancel")}</button></p>',
+        "</div>",
+        f"<p hidden data-done>{frame.word('apps.off_done', name=name)}</p>",
+        "</form>",
+        "</li>",
+    ]
+    return lines
+
+
 def _name(app: sessions.App) -> str:
-    """Назва програми для рядка: очищена й екранована; назви немає — хост її адреси (чи «this device»)."""
+    """Назва програми для рядка (не екранована): очищена; назви немає — хост її адреси (чи «this device»)."""
     name = shown_name(app.name)
     if name is not None:
-        return escape(name, quote=True)
+        return name
     host = shown_host(app.address or "")
-    return frame.word("login.this_device") if host is None else escape(host, quote=True)
+    return WORDS["login.this_device"] if host is None else host
 
 
 def _attr(value: str) -> str:

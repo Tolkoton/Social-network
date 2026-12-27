@@ -107,7 +107,7 @@ def main() -> None:
     call.add_argument(
         "--page", metavar="ІМ'Я", help="cookie сесії з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json (vn page signin)"
     )
-    page = commands.add_parser("page", help="сторінки під ключем для людей: signin")
+    page = commands.add_parser("page", help="сторінки під ключем для людей: signin, off")
     page_commands = page.add_subparsers(dest="page_command", required=True)
     page_signin = page_commands.add_parser(
         "signin",
@@ -117,6 +117,14 @@ def main() -> None:
     )
     page_signin.add_argument("--passkey", required=True, metavar="ІМ'Я", help="passkey з vn login new")
     page_signin.add_argument("--next", default="/agents", metavar="ШЛЯХ", help="куди повернутися (типово /agents)")
+    page_off = page_commands.add_parser(
+        "off",
+        parents=[at],
+        help="GET /agents під сесією ІМ'Я (vn page signin), форма «Disconnect» програми k-… і POST /agents/off:"
+        " коди, Location і код сторінки",
+    )
+    page_off.add_argument("--page", required=True, metavar="ІМ'Я", help="сесія з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json")
+    page_off.add_argument("--client", required=True, metavar="k-НОМЕР", help="програма, яку вимкнути")
     mcp = commands.add_parser(
         "mcp",
         parents=[at],
@@ -338,6 +346,8 @@ def main() -> None:
         sys.exit(_serve())
     if args.command == "call":
         sys.exit(_call(args.at, args.method, args.path, args.param, args.find, args.before, args.page))
+    if args.command == "page" and args.page_command == "off":
+        sys.exit(_page_off(args.at, args.page, args.client))
     if args.command == "page":
         sys.exit(_page_signin(args.at, args.passkey, args.next))
     if args.command == "mcp":
@@ -898,6 +908,50 @@ def _page_cookie(profile: str, name: str) -> str:
 
 _SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
 _CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
+
+
+_OFF_FORM = re.compile(r'<form class="off" method="post" action="/agents/off"[^>]*>(.*?)</form>', re.DOTALL)
+_HIDDEN = re.compile(r'<input type="hidden" name="(client|form)" value="([^"]*)">')
+
+
+def _page_off(profile: str, name: str, client: str) -> int:
+    """Вимкнути програму `client` зі сторінки «Your apps» під сесією ІМ'Я (картка 19): `GET /agents` з cookie
+    `vn page signin`, форма «Disconnect» рядка цієї програми (поля `client` і `form`), `POST /agents/off` з тією
+    самою cookie. Друкує коди, `Location` і код сторінки (`data-code`), коли не 303; код 0 — лише 303 на /agents."""
+    command = "vn page off"
+    try:
+        cookie = _page_cookie(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+
+    def send(base_url: str) -> tuple[httpx.Response, httpx.Response | None]:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as http:
+            shown = http.get("/agents", headers={"Cookie": cookie})
+            for block in _OFF_FORM.findall(shown.text):
+                fields = {key: html.unescape(value) for key, value in _HIDDEN.findall(block)}
+                if fields.get("client") == client and "form" in fields:
+                    return shown, http.post("/agents/off", data=fields, headers={"Cookie": cookie})
+            return shown, None
+
+    steps = _reach(profile, command, send)
+    if isinstance(steps, int):
+        return steps
+    shown, sent = steps
+    print(f"GET /agents: код {shown.status_code}")
+    if shown.status_code != 200:
+        print(f"Location: {shown.headers.get('location', 'немає')}")
+        return 1
+    if sent is None:
+        print(f"{command}: на сторінці немає кнопки «Disconnect» для {client}", file=sys.stderr)
+        return 1
+    print(f"POST /agents/off: код {sent.status_code}")
+    location = sent.headers.get("location", "")
+    print(f"Location: {location or 'немає'}")
+    if sent.status_code != 303:
+        print(f"код сторінки: {_page_code(sent.text) or 'немає'}")
+        return 1
+    return 0 if location == config.load().base_url + "/agents" else 1
 
 
 def _page_signin(profile: str, key_name: str, next_path: str) -> int:

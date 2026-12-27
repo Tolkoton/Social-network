@@ -12,9 +12,11 @@
 `signin.*` і `apps.*` — з канви сторінок Es8R5G56igYjR4UjphBcG6, ряд C (власник 2026-12-27: «Добре, то канву я
 затверджую. Тільки англійською воно має бути.»; Docs/answers.md; картка 18): `signin.title`, `signin.line`,
 `apps.title`, `apps.last_active`, `apps.off`, `apps.off_label`, `apps.one_device`, `apps.add_passkey`,
-`apps.delete`; кнопка входу — `login.existing`. Поза канвою, з English-колонки Docs/page-words.md (у чернетці вони
+`apps.delete`, `apps.off_ask`, `apps.cancel`, `apps.off_done` (картка 19); кнопка входу — `login.existing`.
+Поза канвою, з English-колонки Docs/page-words.md (у чернетці вони
 лишаються пропозицією, картка 18 каже про них при здачі): `signin.expired`, `signin.cancel`, `signin.absence`,
-`apps.empty`, `refusal.ownership.title`, `refusal.ownership.line`. `{date}` — дата словами (`pages/agents.py`).
+`apps.empty`, `refusal.ownership.title`, `refusal.ownership.line`, `refusal.absence.title`, `refusal.absence.line`
+(картка 19: відмова `POST /agents/off`, коли програма вже не підключена). `{date}` — дата словами (`pages/agents.py`).
 """
 
 WORDS: dict[str, str] = {
@@ -76,10 +78,18 @@ WORDS: dict[str, str] = {
     "apps.last_active": "Last active: {date}",
     "apps.off": "Disconnect",
     "apps.off_label": "Disconnect {name}",
+    "apps.off_ask": (
+        "Disconnect “{name}”? It will lose access straight away. Your points of interest and cards will stay, and you"
+        " can connect it again at any time."
+    ),
+    "apps.cancel": "Cancel",
+    "apps.off_done": "“{name}” has been disconnected.",
     "apps.empty": "No apps connected.",
     "apps.one_device": "Your passkey is saved on one device only. Add another so you don’t lose access.",
     "apps.add_passkey": "Add a passkey on another device",
     "apps.delete": "Remove me from Connect by Interests",
     "refusal.ownership.title": "This page is for a different passkey",
     "refusal.ownership.line": "If it’s yours, sign in with a different passkey.",
+    "refusal.absence.title": "This page no longer exists",
+    "refusal.absence.line": "Ask in the chat for a new link.",
 }

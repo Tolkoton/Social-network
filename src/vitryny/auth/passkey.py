@@ -120,7 +120,7 @@ class Inactive:
 
 def options(body: bytes) -> Value | None:
     """Параметри створення passkey і печатка `ceremony`; печатка `flow` не годиться чи програми вже немає — None."""
-    fields = _form(body, ("flow",))
+    fields = form_fields(body, ("flow",))
     if fields is None:
         return None
     flow = _flow(fields["flow"])
@@ -152,7 +152,7 @@ def options(body: bytes) -> Value | None:
 
 def new(body: bytes) -> Created | None:
     """Перевіряє відповідь телефона й створює вітрину, passkey, події й код в одній транзакції; погано — None."""
-    fields = _form(body, ("flow", "ceremony", "credential"))
+    fields = form_fields(body, ("flow", "ceremony", "credential"))
     if fields is None:
         return None
     flow = _flow(fields["flow"])
@@ -211,7 +211,7 @@ def new(body: bytes) -> Created | None:
 
 def existing_options(body: bytes) -> Value | None:
     """Параметри входу passkey-ем і печатка `ceremony`; печатка `flow` не годиться чи програми вже немає — None."""
-    fields = _form(body, ("flow",))
+    fields = form_fields(body, ("flow",))
     if fields is None or _flow(fields["flow"]) is None:
         return None
     challenge = ids.secret()
@@ -227,7 +227,7 @@ def existing_options(body: bytes) -> Value | None:
 
 def known(body: bytes) -> Value | None:
     """`{"known": так|ні}` — чи є рядок passkey з цим `credential_id`; печатка `flow` чи форма не годиться — None."""
-    fields = _form(body, ("flow", "credential"))
+    fields = form_fields(body, ("flow", "credential"))
     if fields is None or _CREDENTIAL_ID.fullmatch(fields["credential"]) is None or _flow(fields["flow"]) is None:
         return None
     with db.connect() as conn:
@@ -238,7 +238,7 @@ def known(body: bytes) -> Value | None:
 def existing(body: bytes) -> Created | Missing | Inactive | None:
     """Перевіряє підпис passkey вітрини, пише `sign_count`, `backed_up` і код; рядка немає — `Missing`, вітрина не
     active — `Inactive`, погано — None."""
-    fields = _form(body, ("flow", "ceremony", "credential"))
+    fields = form_fields(body, ("flow", "ceremony", "credential"))
     if fields is None:
         return None
     flow = _flow(fields["flow"])
@@ -306,7 +306,7 @@ def signin(body: bytes) -> Session | Unsigned:
     транзакції новий `sign_count`, `backed_up` і сесія kind page (`auth/session.py: issue`). Інакше `Unsigned` з
     адресою повернення з печатки (щоб друга спроба повела туди само): рядка passkey немає — `missing`; вітрина не
     active, поганий підпис, печатка чи форма — ні."""
-    fields = _form(body, ("ceremony", "credential"))
+    fields = form_fields(body, ("ceremony", "credential"))
     if fields is None:
         return Unsigned("", False)
     ceremony = unseal_payload(fields["ceremony"], _SIGNIN)
@@ -379,7 +379,7 @@ def add(owner: Id, body: bytes) -> bool:
     """`POST /passkey/add` (форма рівно `ceremony` і `credential`) від сесії вітрини `owner`: печатка цієї самої
     вітрини, `verify_registration_response` як у `new`; добре — в одній транзакції рядок passkey тієї самої вітрини і
     подія `passkey.added`. Інакше (і той самий ключ удруге — `UniqueViolation`) — False, нічого не записано."""
-    fields = _form(body, ("ceremony", "credential"))
+    fields = form_fields(body, ("ceremony", "credential"))
     if fields is None:
         return False
     ceremony = unseal_payload(fields["ceremony"], _ADD)
@@ -510,7 +510,7 @@ def _flow(sealed: str) -> Flow | None:
     return flow
 
 
-def _form(body: bytes, names: tuple[str, ...]) -> dict[str, str] | None:
+def form_fields(body: bytes, names: tuple[str, ...]) -> dict[str, str] | None:
     """Форма `application/x-www-form-urlencoded`: точно поля `names`, кожне раз; інше, повтор чи не ASCII — None."""
     if len(body) > FORM_MAX:
         return None

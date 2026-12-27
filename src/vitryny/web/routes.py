@@ -126,6 +126,12 @@ async def passkey_add(request: Request) -> Response:
     return await run_in_threadpool(agents.add, request, body)
 
 
+async def apps_off(request: Request) -> Response:
+    """Вимкнути програму вітрини сесії: 303 на `/agents`, сторінка входу `token` чи відмова `absence` (400)."""
+    body = await request.body()
+    return await run_in_threadpool(agents.off, request, body)
+
+
 async def signin_script(request: Request) -> Response:
     return page_session.script()
 
@@ -163,6 +169,7 @@ ROUTES: list[BaseRoute] = [
     Route("/signin", signin_page, methods=["GET"]),
     Route("/signin", signin, methods=["POST"]),
     Route("/agents", apps_page, methods=["GET"]),
+    Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/signin.js", signin_script, methods=["GET"]),

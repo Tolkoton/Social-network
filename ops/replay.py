@@ -128,6 +128,15 @@ def _connected(state: State, event: Event) -> None:
     state.pairs[(showcase, client)] = True
 
 
+def _disconnected(state: State, event: Event) -> None:
+    """`client.disconnected` (картка 19): пара a-, k- більше не підключена."""
+    showcase, client = _ref(event, "a"), _ref(event, "k")
+    if showcase is None or client is None:
+        _bad(state, event, "без пари a-, k-")
+        return
+    state.pairs[(showcase, client)] = False
+
+
 def _backdated(state: State, event: Event) -> None:
     """З кодом `backdate.showcase` — зсув created_at вітрини на nums.days назад; без нього (token) — без стану."""
     if _BACKDATE_SHOWCASE not in event.codes:
@@ -191,6 +200,7 @@ def _text_erased(state: State, event: Event) -> None:
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
+    EventType.CLIENT_DISCONNECTED: _disconnected,
     EventType.SHOWCASE_CREATED: _showcase_created,
     EventType.PASSKEY_ADDED: _nothing,
     EventType.TOKEN_ISSUED: _connected,

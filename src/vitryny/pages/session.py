@@ -16,6 +16,8 @@ SameSite=Lax, Path=/, без строку (сесія браузера; стро
 `signalUnknownCredential`), поганий підпис, печатка чи вітрина не active — 400 з `data-code="rejection"` («You
 weren’t signed in…»). Обидві — з кнопкою, щоб спробувати ще раз (нова печатка на ту саму адресу повернення).
 
+`stale(path)` — та сама сторінка 400 з `data-code="token"` для дії без живої сесії (картка 19, `POST /agents/off`).
+
 `session(request)` — номер вітрини живої сесії з cookie (і пересуває `last_seen`) або None. `needed(path)` — 302 на
 `/signin?next=ШЛЯХ` для сторінки без сесії.
 """
@@ -60,6 +62,12 @@ def session(request: Request) -> str | None:
 def needed(path: str) -> Response:
     """302 на сторінку входу з поверненням на `path` (наш шлях)."""
     return RedirectResponse("/signin?next=" + next_path(path), status_code=302, headers=frame.HEADERS)
+
+
+def stale(path: str) -> Response:
+    """400: сторінка входу з `data-code="token"` і поверненням на `path` — дію без живої сесії чи з печаткою форми,
+    що не годиться, не виконано («Time’s up. Sign in again.»)."""
+    return _page(next_path(path), ErrorCode.TOKEN.value, 400)
 
 
 def next_path(value: str | None) -> str:

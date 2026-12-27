@@ -5,7 +5,7 @@
 `invalid_request` без переходу. Назву програми й те, чи вона ще активна, наступний крок бере з `client` знову.
 
 `seal_payload` і `unseal_payload` — та сама печатка для інших полів (церемонія passkey, `auth/passkey.py`):
-різні набори ключів не переплутати — `unseal_payload` вимагає точно свій набір.
+різні набори ключів не переплутати — `unseal_payload` вимагає точно свій набір; строк — свій (`lifetime`).
 """
 
 import base64
@@ -70,8 +70,9 @@ def seal_payload(payload: dict[str, object]) -> Sealed:
     return Sealed(body + "." + _b64(_sign(body)))
 
 
-def unseal_payload(s: str, keys: frozenset[str]) -> dict[str, object] | None:
-    """Поля печатки (з `issued_at`), якщо підпис збігся, ключі — точно `keys` і минуло не більше 10 хвилин; інакше None."""
+def unseal_payload(s: str, keys: frozenset[str], lifetime: int = LIFETIME) -> dict[str, object] | None:
+    """Поля печатки (з `issued_at`), якщо підпис збігся, ключі — точно `keys` і минуло не більше `lifetime` секунд
+    (типово 10 хвилин); інакше None."""
     body, dot, signature = s.partition(".")
     if not dot:
         return None
@@ -86,7 +87,7 @@ def unseal_payload(s: str, keys: frozenset[str]) -> dict[str, object] | None:
     issued = payload["issued_at"]
     if isinstance(issued, bool) or not isinstance(issued, int):
         return None
-    if not -_SKEW <= int(time.time()) - issued <= LIFETIME:
+    if not -_SKEW <= int(time.time()) - issued <= lifetime:
         return None
     return payload
 

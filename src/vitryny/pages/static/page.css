@@ -168,3 +168,22 @@ input[type="text"] {
 .apps li p {
   margin: 0;
 }
+
+/* Вимкнення програми (картка 19): підтвердження в тому самому рядку — у рамці 3 px, як рядок стану; кнопка рядка
+   обведена (.secondary), головна в рамці — .primary, «Cancel» — .link. */
+.apps form {
+  margin: 0.75rem 0 0;
+}
+
+.apps .confirm {
+  padding: 0.75rem 1rem;
+  border: 3px solid #0b0c0c;
+}
+
+.apps .confirm p {
+  margin: 0 0 0.75rem;
+}
+
+.apps .confirm p:last-child {
+  margin: 0;
+}

@@ -17,7 +17,8 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); тим самим passkey — сторінки під ключем (картка 18):
 `/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
-сесією) і `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ); далі вхід через
+сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
+`/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає); далі вхід через
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
 `redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
 `client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
@@ -108,6 +109,7 @@ _LOGIN_NAMES = {
 _SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
 _CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
 _DATA = re.compile(r'data-([a-z-]+)="([^"]*)"')
+_OFF_FIELD = re.compile(r'<input type="hidden" name="(client|form)" value="([^"]*)">')
 
 
 @dataclass(frozen=True)
@@ -598,7 +600,7 @@ def _signin(state: _Run, path: Path) -> str:
     apps = state.send(target, "GET", "/agents", headers=session)
     if apps.status_code != 200:
         return "/agents із сесією — не 200"
-    return _add(state, apps, session)
+    return _add(state, apps, session) or _off(state, apps, session)
 
 
 def _add(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
@@ -634,6 +636,24 @@ def _add(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
         state.send(target, "POST", "/passkey/add", data={"ceremony": ceremony, "credential": json.dumps(changed)}, headers=session)
     added = state.send(target, "POST", "/passkey/add", data={"ceremony": ceremony, "credential": good}, headers=session)
     return "" if added.status_code == 303 else "/passkey/add не додав ключа"
+
+
+def _off(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
+    """`POST /agents/off` (картка 19): мітки в `client`, `form` і невідомому полі, з сесією й без. Доброго вимкнення
+    немає: програма canary далі йде в `/mcp`."""
+    target = "/agents/off"
+    fields = dict(_OFF_FIELD.findall(apps.text))
+    if "client" not in fields or "form" not in fields:
+        return "на сторінці «Your apps» немає кнопки «Disconnect»"
+    client, form = fields["client"], fields["form"]
+    state.send(target, "POST", "/agents/off", data={"client": state.mark(target, "client"), "form": form}, headers=session)
+    state.send(target, "POST", "/agents/off", data={"client": client, "form": state.mark(target, "form")}, headers=session)
+    unknown = state.mark(target, "невідоме поле (назва)")
+    extra = {"client": client, "form": form, unknown: state.mark(target, "невідоме поле (значення)")}
+    state.send(target, "POST", "/agents/off", data=extra, headers=session)
+    state.send(target, "POST", "/agents/off", data={"client": state.mark(target, "client (без сесії)"), "form": form})
+    state.send(target, "POST", "/agents/off", data={"client": client, "form": state.mark(target, "form (без сесії)")})
+    return ""
 
 
 def _token(state: _Run, client_id: str, redirect: str, code: str, verifier: str) -> _Agent | None:
