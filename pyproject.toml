@@ -1,0 +1,19 @@
+[project]
+name = "vitryny"
+version = "0.1.0"
+description = "Мережа вітрин: сервер для agents і людей"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+vn = "ops.cli:main"
+
+[dependency-groups]
+dev = ["ruff", "mypy", "import-linter"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/vitryny", "ops"]

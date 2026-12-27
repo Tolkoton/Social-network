@@ -1,0 +1,51 @@
+[importlinter]
+root_packages =
+    vitryny
+    ops
+
+[importlinter:contract:layers]
+name = Шари vitryny згори вниз (Docs/conventions.md, «Розклад»)
+type = layers
+containers = vitryny
+layers =
+    web
+    mcp | pages | jobs
+    auth : workshop : cards : search : meet : rep
+    guard : human : retrieval : settings : vocab
+    log
+    out : store
+    base
+
+[importlinter:contract:no-ops]
+name = Продукт vitryny не імпортує оператора ops
+type = forbidden
+source_modules =
+    vitryny
+forbidden_modules =
+    ops
+
+[importlinter:contract:lock-3]
+name = Замок 3: vitryny.human.read прямо імпортують лише pages і human
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    ops
+    vitryny.base
+    vitryny.store
+    vitryny.out
+    vitryny.log
+    vitryny.guard
+    vitryny.retrieval
+    vitryny.settings
+    vitryny.vocab
+    vitryny.auth
+    vitryny.workshop
+    vitryny.cards
+    vitryny.search
+    vitryny.meet
+    vitryny.rep
+    vitryny.mcp
+    vitryny.jobs
+    vitryny.web
+forbidden_modules =
+    vitryny.human.read

@@ -1,0 +1,5 @@
+# Профіль local для `vn --at local`. DATABASE_URL тут не лежить: vn бере його з .cache/vn/local-database-url.
+[env]
+BASE_URL = "http://localhost:8765"
+REGION = "europe-west3"
+ARMOR_IMAGE_LOCATION = "eu"
