@@ -52,12 +52,14 @@ _PROTOCOL_KEYS = frozenset(
         "protocolVersion",
         "serverInfo",
         "structuredContent",
+        "allowCredentials",
         "authenticatorSelection",
         "displayName",
         "excludeCredentials",
         "pubKeyCredParams",
         "requireResidentKey",
         "residentKey",
+        "rpId",
         "userVerification",
     }
 )

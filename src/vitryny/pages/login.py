@@ -4,8 +4,9 @@
 крім `pages/words.py`, немає. Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`).
 Кнопка «Створити вітрину» — `static/passkey.js` (`/static/passkey.js`, без сторонніх бібліотек): бере параметри
 з `POST /passkey/new/options`, викликає `navigator.credentials.create` і надсилає форму на `POST /passkey/new`
-з полями `flow`, `ceremony`, `credential`. «У мене вже є вітрина» ще нічого не робить. Сама сторінка нічого
-не пише ні в базу, ні в журнал. Відмова passkey — сторінка з кодом `rejection` (`rejected`).
+з полями `flow`, `ceremony`, `credential`. «У мене вже є вітрина» — той самий скрипт: `POST /passkey/existing/options`,
+`navigator.credentials.get` і та сама форма на `POST /passkey/existing`. Сама сторінка нічого не пише ні в базу,
+ні в журнал. Відмова passkey — сторінка з кодом `rejection` (`rejected`), невідомий passkey — `absence` (`absent`).
 """
 
 from html import escape
@@ -33,7 +34,7 @@ def page(flow: Flow) -> HTMLResponse:
         '<input type="hidden" name="ceremony" value="">\n'
         '<input type="hidden" name="credential" value="">\n'
         f'<p><button type="button" id="create">{_word("login.create")}</button></p>\n'
-        f'<p><button type="button">{_word("login.existing")}</button></p>\n'
+        f'<p><button type="button" id="existing">{_word("login.existing")}</button></p>\n'
         "</form>\n"
         '<script src="/static/passkey.js"></script>\n'
     )
@@ -48,6 +49,11 @@ def refused(error: Fixed) -> HTMLResponse:
 def rejected() -> HTMLResponse:
     """400: сторінка з кодом `rejection` — passkey не прийнято, нічого не створено."""
     return HTMLResponse(_document(f"<p>{escape(ErrorCode.REJECTION.value)}</p>\n"), status_code=400, headers=_HEADERS)
+
+
+def absent() -> HTMLResponse:
+    """400: сторінка з кодом `absence` — такого passkey немає, нічого не створено."""
+    return HTMLResponse(_document(f"<p>{escape(ErrorCode.ABSENCE.value)}</p>\n"), status_code=400, headers=_HEADERS)
 
 
 def script() -> Response:

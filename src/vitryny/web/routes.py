@@ -76,6 +76,27 @@ async def passkey_new(request: Request) -> Response:
     return redirect_response(created.redirect, query, 303)
 
 
+async def passkey_existing_options(request: Request) -> Response:
+    """Параметри входу passkey-ем до наявної вітрини; печатка `flow` не годиться — 400 `rejection`."""
+    record = await run_in_threadpool(passkey.existing_options, await request.body())
+    if record is None:
+        return json_response(refusal_record(OutRefusal(ErrorCode.REJECTION)), 400)
+    return json_response(record)
+
+
+async def passkey_existing(request: Request) -> Response:
+    """Підпис passkey: 303 з `code` і `state` для тієї самої вітрини; невідомий — `absence`, поганий — `rejection`."""
+    entered = await run_in_threadpool(passkey.existing, await request.body())
+    if entered is None:
+        return login.rejected()
+    if isinstance(entered, passkey.Missing):
+        return login.absent()
+    query: dict[str, Fixed | Echo | Secret] = {"code": entered.code}
+    if entered.state is not None:
+        query["state"] = entered.state
+    return redirect_response(entered.redirect, query, 303)
+
+
 async def passkey_script(request: Request) -> Response:
     return login.script()
 
@@ -91,5 +112,7 @@ ROUTES: list[BaseRoute] = [
     Route("/token", token_endpoint, methods=["POST"]),
     Route("/passkey/new/options", passkey_options, methods=["POST"]),
     Route("/passkey/new", passkey_new, methods=["POST"]),
+    Route("/passkey/existing/options", passkey_existing_options, methods=["POST"]),
+    Route("/passkey/existing", passkey_existing, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
 ]

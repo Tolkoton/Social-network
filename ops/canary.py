@@ -6,7 +6,8 @@
 `BASE_URL` = `http://localhost:ПОРТ` (решта середовища — як у `vn`); canary читає весь його stdout і stderr.
 
 Шлях: новий програмний agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в
-полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; далі `/mcp`: `Authorization`, `id`
+полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
+є вітрина» (`/passkey/existing/options`, `/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі `/mcp`: `Authorization`, `id`
 JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
 кожному рядковому полі, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
 сам; новий ендпойнт картка дописує сюди.
@@ -26,10 +27,12 @@ import secrets
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import IO
 from urllib.parse import parse_qsl, quote, urlencode
 
@@ -199,10 +202,22 @@ def _login(state: _Run) -> _Agent | str:
     flow, auth_state = _authorize(state, client_id, redirect, challenge)
     if flow is None:
         return "сторінки входу немає"
-    code = _passkey(state, flow, auth_state)
-    if code is None:
+    made = _passkey(state, flow, auth_state)
+    if made is None:
         return "passkey не дав коду"
-    return _token(state, client_id, redirect, code, verifier) or "token не видано"
+    code, key, rp_id = made
+    agent = _token(state, client_id, redirect, code, verifier)
+    if agent is None:
+        return "token не видано"
+    again, again_state = _authorize(state, client_id, redirect, challenge)
+    if again is None:
+        return "сторінки входу вдруге немає"
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "canary.json"
+        passkey.save(path, key, rp_id)
+        if not _existing(state, again, again_state, path):
+            return "вхід наявним passkey не дав коду"
+    return agent
 
 
 def _register(state: _Run) -> tuple[str | None, str]:
@@ -267,8 +282,11 @@ def _authorize(state: _Run, client_id: str, redirect: str, challenge: str) -> tu
     return (found.group(1) if found is not None else None), auth_state
 
 
-def _passkey(state: _Run, flow: str, auth_state: str) -> str | None:
-    """`/passkey/new/options` і `/passkey/new`: мітки в `flow`, `ceremony` і полях `credential`; одноразовий код."""
+def _passkey(state: _Run, flow: str, auth_state: str) -> tuple[str, passkey.Made, str] | None:
+    """`/passkey/new/options` і `/passkey/new`: мітки в `flow`, `ceremony` і полях `credential`.
+
+    Повертає одноразовий код, ключ програмного passkey і rp id (для входу наявним passkey) або None.
+    """
     target = "/passkey/new/options"
     state.send(target, "POST", "/passkey/new/options", data={"flow": state.mark(target, "flow")})
     unknown = state.mark(target, "невідоме поле (назва)")
@@ -329,7 +347,74 @@ def _passkey(state: _Run, flow: str, auth_state: str) -> str | None:
     _, _, query = created.headers.get("location", "").partition("?")
     fields = dict(parse_qsl(query, keep_blank_values=True))
     code = fields.get("code", "")
-    return code if _CODE.fullmatch(code) is not None and fields.get("state") == auth_state else None
+    if _CODE.fullmatch(code) is None or fields.get("state") != auth_state:
+        return None
+    options_record = given.get("options")
+    rp = options_record.get("rp") if isinstance(options_record, dict) else None
+    rp_id = rp.get("id") if isinstance(rp, dict) else None
+    return (code, made, rp_id) if isinstance(rp_id, str) else None
+
+
+def _existing(state: _Run, flow: str, auth_state: str, path: Path) -> bool:
+    """`/passkey/existing/options` і `/passkey/existing`: мітки в `flow`, `ceremony` і полях `credential`; чи є код."""
+    target = "/passkey/existing/options"
+    state.send(target, "POST", "/passkey/existing/options", data={"flow": state.mark(target, "flow")})
+    unknown = state.mark(target, "невідоме поле (назва)")
+    state.send(
+        target,
+        "POST",
+        "/passkey/existing/options",
+        data={"flow": flow, unknown: state.mark(target, "невідоме поле (значення)")},
+    )
+    options = state.send(target, "POST", "/passkey/existing/options", data={"flow": flow})
+    try:
+        given = options.json() if options.status_code == 200 else None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+        return False
+    ceremony = given["ceremony"]
+    try:
+        good = passkey.sign(path, given.get("options"), state.base_url).credential
+    except passkey.PasskeyRefused:
+        return False
+    target = "/passkey/existing"
+
+    def post(form_flow: str, form_ceremony: str, credential: object) -> httpx.Response:
+        text = credential if isinstance(credential, str) else json.dumps(credential)
+        return state.send(
+            target, "POST", "/passkey/existing", data={"flow": form_flow, "ceremony": form_ceremony, "credential": text}
+        )
+
+    response = good.get("response")
+    if not isinstance(response, dict):
+        return False
+    client_data = json.loads(_unb64(str(response["clientDataJSON"])))
+    post(state.mark(target, "flow"), ceremony, good)
+    post(flow, state.mark(target, "ceremony"), good)
+    post(flow, ceremony, state.mark(target, "credential"))
+    for name in ("id", "rawId", "type", "authenticatorAttachment"):
+        post(flow, ceremony, {**good, name: state.mark(target, f"credential.{name}")})
+    for name in ("challenge", "type"):
+        changed = {**client_data, name: state.mark(target, f"credential.clientDataJSON.{name}")}
+        post(flow, ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(changed)}})
+    origin = {**client_data, "origin": "https://" + state.mark(target, "credential.clientDataJSON.origin") + ".invalid"}
+    post(flow, ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(origin)}})
+    for name in ("authenticatorData", "signature"):
+        post(flow, ceremony, {**good, "response": {**response, name: state.mark(target, f"credential.{name}")}})
+    # Ці дві py_webauthn може прийняти (303, лічильник використано), тож вони — після відмов.
+    post(flow, ceremony, {**good, "response": {**response, "userHandle": state.mark(target, "userHandle")}})
+    post(flow, ceremony, {**good, state.mark(target, "credential: невідоме поле"): 1})
+    entered = next(
+        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == 303), None
+    )
+    if entered is None:
+        entered = post(flow, ceremony, good)
+    if entered.status_code != 303:
+        return False
+    _, _, query = entered.headers.get("location", "").partition("?")
+    fields = dict(parse_qsl(query, keep_blank_values=True))
+    return _CODE.fullmatch(fields.get("code", "")) is not None and fields.get("state") == auth_state
 
 
 def _token(state: _Run, client_id: str, redirect: str, code: str, verifier: str) -> _Agent | None:

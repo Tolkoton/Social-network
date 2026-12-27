@@ -1,11 +1,15 @@
-"""Програмний passkey оператора: справжній клієнт WebAuthn для `vn login new --until code`.
+"""Програмний passkey оператора: справжній клієнт WebAuthn для `vn login new` і `vn login existing`.
 
 Той самий шлях, що в телефона: параметри з `POST /passkey/new/options`, відповідь у форматі JSON WebAuthn
 Level 3 (`clientDataJSON`, `attestationObject`) і та сама перевірка py_webauthn на сервері. Ключ — ES256
 (P-256) з `cryptography`; attestation none; authenticatorData — rpIdHash, прапорці UP, UV і AT, лічильник 0 і
 attested credential data (AAGUID нулі, credential id 32 випадкові байти, відкритий ключ COSE у CBOR через
-`cbor2`). Ключ лежить у `.cache/vn/ПРОФІЛЬ/passkeys/ІМ'Я.json` з правами 600 — його вхід «У мене вже є
-вітрина» підпише згодом.
+`cbor2`). Ключ лежить у `.cache/vn/ПРОФІЛЬ/passkeys/ІМ'Я.json` з правами 600.
+
+`sign` — `navigator.credentials.get` для «У мене вже є вітрина»: authenticatorData — rpIdHash, прапорці UP і UV,
+лічильник (з файлу плюс один, файл пишеться наново), підпис ES256 (DER) над authenticatorData і sha256
+clientDataJSON. `stranger` — новий ключ, про який сервер не знає (не зареєстрований): так перевіряється відмова
+`absence`.
 """
 
 import base64
@@ -17,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import cbor2
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 ES256 = -7
@@ -97,17 +101,88 @@ def create(options: object, origin: str) -> Made:
 
 def save(path: Path, made: Made, rp_id: str) -> None:
     """Ключ passkey у файл з правами 600 (тека — 700); файл пишеться наново."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    pem = made.private_key.private_bytes(
+    _write(path, _record(made.showcase, rp_id, made.credential_id, 0, made.private_key))
+
+
+@dataclass(frozen=True)
+class Signed:
+    """Відповідь «телефона» на вхід (JSON для поля `credential`) і лічильник, який у ній."""
+
+    credential: dict[str, object]
+    sign_count: int
+    showcase: str | None
+
+
+def stranger(path: Path, rp_id: str) -> None:
+    """Новий ключ P-256 з випадковим credential id, якого сервер не бачив; файл з правами 600."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    _write(path, _record(None, rp_id, _b64(secrets.token_bytes(_CREDENTIAL_ID_BYTES)), 0, key))
+
+
+def sign(path: Path, options: object, origin: str) -> Signed:
+    """`navigator.credentials.get` ключем із файлу для параметрів сервера; лічильник +1 — у файл.
+
+    `origin` — те, що «браузер» пише в clientData. rp id параметрів має збігтися з rp id файлу.
+    """
+    if not isinstance(options, dict):
+        raise PasskeyRefused("параметри — не об'єкт")
+    challenge, rp_id = options.get("challenge"), options.get("rpId")
+    if not isinstance(challenge, str) or not isinstance(rp_id, str):
+        raise PasskeyRefused("немає challenge чи rpId")
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise PasskeyRefused("файл passkey не прочитано") from None
+    if not isinstance(record, dict) or record.get("rp_id") != rp_id:
+        raise PasskeyRefused("rp id сервера — не той, що в passkey")
+    count, identifier, pem = record.get("sign_count"), record.get("credential_id"), record.get("private_key")
+    if not isinstance(count, int) or not isinstance(identifier, str) or not isinstance(pem, str):
+        raise PasskeyRefused("файл passkey без лічильника, credential id чи ключа")
+    key = serialization.load_pem_private_key(pem.encode("ascii"), password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise PasskeyRefused("ключ passkey — не P-256")
+    count += 1
+    auth_data = hashlib.sha256(rp_id.encode("utf-8")).digest() + bytes([_UP | _UV]) + count.to_bytes(4, "big")
+    client_data = json.dumps(
+        {"type": "webauthn.get", "challenge": challenge, "origin": origin, "crossOrigin": False},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    signature = key.sign(auth_data + hashlib.sha256(client_data).digest(), ec.ECDSA(hashes.SHA256()))
+    showcase = record.get("showcase")
+    _write(path, {**record, "sign_count": count})
+    credential: dict[str, object] = {
+        "id": identifier,
+        "rawId": identifier,
+        "type": "public-key",
+        "response": {
+            "clientDataJSON": _b64(client_data),
+            "authenticatorData": _b64(auth_data),
+            "signature": _b64(signature),
+        },
+        "clientExtensionResults": {},
+        "authenticatorAttachment": "platform",
+    }
+    return Signed(credential, count, showcase if isinstance(showcase, str) else None)
+
+
+def _record(
+    showcase: str | None, rp_id: str, credential_id: str, count: int, key: ec.EllipticCurvePrivateKey
+) -> dict[str, object]:
+    pem = key.private_bytes(
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
     ).decode("ascii")
-    record = {
-        "showcase": made.showcase,
+    return {
+        "showcase": showcase,
         "rp_id": rp_id,
-        "credential_id": made.credential_id,
-        "sign_count": 0,
+        "credential_id": credential_id,
+        "sign_count": count,
         "private_key": pem,
     }
+
+
+def _write(path: Path, record: dict[str, object]) -> None:
+    """Файл passkey наново, права 600 (тека — 700)."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as file:

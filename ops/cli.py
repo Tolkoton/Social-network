@@ -86,7 +86,9 @@ def main() -> None:
     oauth_register.add_argument(
         "--redirect", default=DEFAULT_REDIRECT, metavar="АДРЕСА", help=f"адреса повернення (типово {DEFAULT_REDIRECT})"
     )
-    login = commands.add_parser("login", help="вхід програми agent: new (від реєстрації до token) чи refresh")
+    login = commands.add_parser(
+        "login", help="вхід програми agent: new (нова вітрина), existing (вітрина вже є) чи refresh"
+    )
     login_commands = login.add_subparsers(dest="login_command", required=True)
     login_new = login_commands.add_parser(
         "new",
@@ -107,6 +109,19 @@ def main() -> None:
     )
     login_new.add_argument(
         "--resource", metavar="АДРЕСА", help="без --until: інший resource лише в POST /token (успіх — invalid_target)"
+    )
+    login_existing = login_commands.add_parser(
+        "existing",
+        parents=[at],
+        help="реєстрація нової програми, GET /authorize, вхід програмним passkey з .cache/vn/ПРОФІЛЬ/passkeys/"
+        " («У мене вже є вітрина») і POST /token: номер a-…, sign_count до і після, «token отримано»",
+    )
+    login_existing.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я нової програми: [a-z0-9_-]")
+    login_existing.add_argument(
+        "--passkey",
+        required=True,
+        metavar="ІМ'Я_PASSKEY",
+        help="passkey з vn login new; незнайомий vn створює сам, не реєструючи (успіх — відмова absence)",
     )
     login_refresh = login_commands.add_parser(
         "refresh",
@@ -180,6 +195,8 @@ def main() -> None:
         sys.exit(_oauth_register(args.at, args.name, args.redirect))
     if args.command == "login" and args.login_command == "refresh":
         sys.exit(_login_refresh(args.at, args.agent, args.old))
+    if args.command == "login" and args.login_command == "existing":
+        sys.exit(_login_existing(args.at, args.name, args.passkey))
     if args.command == "login":
         sys.exit(
             _login_new(
@@ -896,6 +913,189 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     print(f"вітрина: {steps.made.showcase}")
     print(f"збережено: .cache/vn/{profile}/agents/{name}.json (права 600)")
     return 0 if expected is None else 1
+
+
+def _pkce() -> tuple[str, str]:
+    """PKCE S256: verifier — 32 випадкові байти base64url, challenge — sha256 від нього."""
+    verifier = random.token_urlsafe(32)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+@dataclass(frozen=True)
+class _Entered:
+    """Відповіді сервера на `vn login existing` по кроках; None — до кроку не дійшло."""
+
+    registration: httpx.Response
+    page: httpx.Response | None = None
+    options: httpx.Response | None = None
+    signed: passkey.Signed | None = None
+    entered: httpx.Response | None = None
+    issued: httpx.Response | None = None
+    refused: str = ""
+
+
+def _passkey_state(credential_id: str) -> tuple[str, int] | None:
+    """Вітрина й `sign_count` passkey у базі; немає — None."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT showcase, sign_count FROM passkey WHERE credential_id = %s", (credential_id,)
+        ).fetchone()
+    return None if row is None else (str(row[0]), int(str(row[1])))
+
+
+def _showcases() -> int:
+    """Скільки вітрин у базі."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT count(*) FROM showcase").fetchone()
+    return 0 if row is None else int(str(row[0]))
+
+
+def _login_existing(profile: str, name: str, key_name: str) -> int:
+    """Нова програма ІМ'Я входить до наявної вітрини passkey-ем ІМ'Я_PASSKEY («У мене вже є вітрина»).
+
+    Реєстрація як `vn oauth register`, `GET /authorize` з PKCE S256 і `state`, `POST /passkey/existing/options`,
+    підпис програмним passkey (`ops/passkey.py: sign`, лічильник +1) і `POST /passkey/existing`; на 303 — `POST
+    /token`, token і refresh — у файл програми (600), самі token не друкуються. Друкує номер a-…, `sign_count` у
+    базі до й після, скільки вітрин у базі до й після. Файлу passkey немає — `vn` створює ключ сам, не реєструючи
+    його на сервері (`passkey.stranger`); успіх тоді — 400 `absence` і та сама кількість вітрин.
+    """
+    command = "vn login existing"
+    try:
+        _agent_path(profile, name)
+        _agent_path(profile, key_name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    path = ROOT / ".cache" / "vn" / profile / "passkeys" / f"{key_name}.json"
+    verifier, challenge = _pkce()
+    state = random.token_urlsafe(16)
+    try:
+        showcases_before = _showcases()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: база не прочитана ({type(error).__name__})", file=sys.stderr)
+        return 1
+
+    def send(base_url: str) -> _Entered:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
+            body = registration.json() if registration.status_code == 201 else None
+            client_id = body.get("client_id") if isinstance(body, dict) else None
+            if not isinstance(client_id, str):
+                return _Entered(registration)
+            params = {
+                "response_type": "code",
+                "client_id": client_id,
+                "redirect_uri": DEFAULT_REDIRECT,
+                "code_challenge": challenge,
+                "code_challenge_method": "S256",
+                "resource": base_url + "/mcp",
+                "state": state,
+            }
+            page = client.get("/authorize", params=params)
+            found = _FLOW_FIELD.search(page.text) if page.status_code == 200 else None
+            if found is None:
+                return _Entered(registration, page, refused="на сторінці немає поля flow")
+            flow = found.group(1)
+            options = client.post("/passkey/existing/options", data={"flow": flow})
+            given = options.json() if options.status_code == 200 else None
+            if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+                return _Entered(registration, page, options, refused="у відповіді немає параметрів")
+            given_options = given.get("options")
+            if not path.is_file():
+                rp_id = given_options.get("rpId") if isinstance(given_options, dict) else None
+                passkey.stranger(path, str(rp_id))
+                print(f"passkey {key_name}: файлу не було — створено ключ, на сервері не зареєстрований")
+            try:
+                signed = passkey.sign(path, given_options, base_url)
+            except passkey.PasskeyRefused as refused:
+                return _Entered(registration, page, options, refused=str(refused))
+            form = {"flow": flow, "ceremony": given["ceremony"], "credential": json.dumps(signed.credential)}
+            entered = client.post("/passkey/existing", data=form)
+            code = _code(_Ceremony(options, created=entered))
+            if code is None:
+                return _Entered(registration, page, options, signed, entered)
+            exchange = {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": DEFAULT_REDIRECT,
+                "client_id": client_id,
+                "code_verifier": verifier,
+                "resource": base_url + "/mcp",
+            }
+            return _Entered(registration, page, options, signed, entered, client.post("/token", data=exchange))
+
+    # sign_count у базі до входу: credential id — з файлу passkey, якщо він уже є.
+    before = None
+    if path.is_file():
+        try:
+            known = json.loads(path.read_text(encoding="utf-8")).get("credential_id")
+        except (ValueError, AttributeError):
+            known = None
+        before = _passkey_state(known) if isinstance(known, str) else None
+    steps = _reach(profile, command, send)
+    if isinstance(steps, int):
+        return steps
+    print("реєстрація:")
+    done = _registered(command, profile, name, DEFAULT_REDIRECT, steps.registration)
+    if isinstance(done, int):
+        return done or 1
+    if steps.page is None:
+        return 1
+    print("authorize:")
+    print(f"код: {steps.page.status_code}")
+    print("passkey:")
+    if steps.options is not None:
+        print(f"/passkey/existing/options: код {steps.options.status_code}")
+    if steps.signed is None or steps.entered is None:
+        print(f"{command}: {steps.refused}", file=sys.stderr)
+        return 1
+    signed, entered = steps.signed, steps.entered
+    credential_id = str(signed.credential["id"])
+    after = _passkey_state(credential_id)
+    print(f"вітрина passkey: {signed.showcase or 'немає (сервер про passkey не знає)'}")
+    print(f"sign_count у підписі: {signed.sign_count}")
+    print(f"sign_count у базі: {'немає' if before is None else before[1]} → {'немає' if after is None else after[1]}")
+    print(f"/passkey/existing: код {entered.status_code}")
+    showcases_after = _showcases()
+    print(f"вітрин у базі: {showcases_before} → {showcases_after}")
+    if entered.status_code != 303:
+        absence, rejection = b"absence" in entered.content, b"rejection" in entered.content
+        print(f"absence: {'знайдено' if absence else 'немає'}")
+        print(f"rejection: {'знайдено' if rejection else 'немає'}")
+        stranger = signed.showcase is None
+        return 0 if stranger and absence and showcases_after == showcases_before else 1
+    location = entered.headers.get("location", "")
+    base, _, query = location.partition("?")
+    fields = parse_qs(query, keep_blank_values=True)
+    print(f"адреса програми: {'та сама' if base == DEFAULT_REDIRECT else 'інша'}")
+    print("код отримано" if fields.get("code") else "коду немає")
+    print(f"state: {'збігся' if fields.get('state') == [state] else 'не збігся'}")
+    if steps.issued is None or after is None:
+        print(f"{command}: до /token не дійшло", file=sys.stderr)
+        return 1
+    print("token:")
+    tokens = _print_tokens(steps.issued)
+    if tokens is None:
+        return 1
+    _save_agent(
+        _agent_path(profile, name),
+        {
+            "client_id": done,
+            "redirect_uri": DEFAULT_REDIRECT,
+            "showcase": after[0],
+            "token": tokens[0],
+            "refresh_token": tokens[1],
+        },
+    )
+    print("token отримано")
+    print(f"програма: {done}")
+    print(f"вітрина: {after[0]}")
+    print(f"збережено: .cache/vn/{profile}/agents/{name}.json (права 600)")
+    grew = before is not None and after[1] > before[1]
+    print(f"sign_count: {'виріс' if grew else 'не виріс'}")
+    same = after[0] == signed.showcase and fields.get("state") == [state]
+    return 0 if grew and same and showcases_after == showcases_before else 1
 
 
 def _code(steps: _Ceremony) -> str | None:

@@ -11,6 +11,18 @@ verification required, ES256 і RS256, attestation none. Challenge, номер �
 `sign_count`), події `showcase.created` і `passkey.added` (лише a-), одноразовий код (у `token` — sha256, kind
 code, програма, адреса, `resource`, PKCE challenge із `flow`). Погано — None: сторінка `rejection`, нічого не
 створено. Та сама церемонія вдруге — той самий номер вітрини, тож запис відкидає база (`UniqueViolation`).
+
+Вхід до наявної вітрини (Docs/flow.md, «Інші варіанти»: вітрина вже є):
+`existing_options` (`POST /passkey/existing/options`, форма з `flow`): `generate_authentication_options` — rp id —
+хост `BASE_URL`, `allowCredentials` порожній (passkey сам знає вітрину), user verification required. Challenge і
+sha256 печатки `flow` — у печатці `ceremony` (10 хвилин); у базі нічого.
+
+`existing` (`POST /passkey/existing`, форма з `flow`, `ceremony`, `credential`): passkey за `credential_id`
+активної вітрини → `verify_authentication_response` з його відкритим ключем і `sign_count`, origin `BASE_URL`.
+Добре — в одній транзакції новий `sign_count` (лише якщо в базі ще старий: дві однакові відповіді разом не
+пройдуть) і одноразовий код для тієї самої вітрини й нової програми. Невідомий passkey — `Missing` (сторінка
+`absence`), поганий підпис чи печатка — None (`rejection`); нічого не створено. Подій тут немає: `token.issued`
+пише `/token`.
 """
 
 import base64
@@ -21,13 +33,20 @@ from enum import Enum
 from urllib.parse import parse_qsl
 
 import psycopg
-from webauthn import generate_registration_options, verify_registration_response
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import parse_authentication_credential_json
 from webauthn.helpers.cose import COSEAlgorithmIdentifier
 from webauthn.helpers.exceptions import WebAuthnException
 from webauthn.helpers.structs import (
     AttestationConveyancePreference,
     AuthenticatorSelectionCriteria,
     PublicKeyCredentialCreationOptions,
+    PublicKeyCredentialRequestOptions,
     ResidentKeyRequirement,
     UserVerificationRequirement,
 )
@@ -50,6 +69,7 @@ _ALGS = [COSEAlgorithmIdentifier.ECDSA_SHA_256, COSEAlgorithmIdentifier.RSASSA_P
 _ALG_LIMIT = 65536  # COSE alg — ціле зі знаком; наші −7 і −257
 _TIMEOUT_HI = 600_000  # мілісекунд: довше, ніж живе печатка, телефон чекати не має
 _CEREMONY = frozenset({"challenge", "showcase", "flow", "issued_at"})
+_EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набір: печатку створення сюди не підкласти
 _FIXED = {
     "public-key": "webauthn.type.public_key",
     "required": "webauthn.required",
@@ -65,6 +85,11 @@ class Created:
     code: Secret
     state: Echo | None
     showcase: Id
+
+
+@dataclass(frozen=True)
+class Missing:
+    """Passkey з таким `credential_id` немає (чи вітрина не активна): сторінка `absence`."""
 
 
 def options(body: bytes) -> Value | None:
@@ -137,23 +162,101 @@ def new(body: bytes) -> Created | None:
             )
             append(tx, EventType.SHOWCASE_CREATED, showcase=number)
             append(tx, EventType.PASSKEY_ADDED, showcase=number)
-            tx.execute(
-                "INSERT INTO token (hash, kind, showcase, client, resource, challenge, redirect_uri, created_at,"
-                " last_seen, calls, revoked_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL, 0, NULL)",
-                (
-                    ids.digest(code),
-                    CODE_KIND,
-                    number.value,
-                    flow.client_id,
-                    Link("/mcp").url,
-                    flow.code_challenge,
-                    flow.redirect_uri.value,
-                    now,
-                ),
-            )
+            _code(tx, code, number, flow, now)
     except psycopg.errors.UniqueViolation:
         return None
     return Created(flow.redirect_uri, Secret(code), flow.state, number)
+
+
+def existing_options(body: bytes) -> Value | None:
+    """Параметри входу passkey-ем і печатка `ceremony`; печатка `flow` не годиться чи програми вже немає — None."""
+    fields = _form(body, ("flow",))
+    if fields is None or _flow(fields["flow"]) is None:
+        return None
+    challenge = ids.secret()
+    made = generate_authentication_options(
+        rp_id=Host().name,
+        challenge=_unb64(challenge),
+        allow_credentials=[],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    ceremony = seal_payload({"challenge": challenge, "flow": ids.digest(fields["flow"])})
+    return {"options": _request(made), "ceremony": ceremony}
+
+
+def existing(body: bytes) -> Created | Missing | None:
+    """Перевіряє підпис passkey вітрини, пише `sign_count` і код; невідомий passkey — `Missing`, погано — None."""
+    fields = _form(body, ("flow", "ceremony", "credential"))
+    if fields is None:
+        return None
+    flow = _flow(fields["flow"])
+    ceremony = unseal_payload(fields["ceremony"], _EXISTING)
+    if flow is None or ceremony is None or ceremony["flow"] != ids.digest(fields["flow"]):
+        return None
+    challenge = ceremony["challenge"]
+    if not isinstance(challenge, str):
+        return None
+    try:
+        expected = _unb64(Secret(challenge).value)
+        credential = parse_authentication_credential_json(fields["credential"])
+    except (WebAuthnException, ValueError):
+        return None
+    credential_id = _b64(credential.raw_id)
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT p.showcase, p.public_key, p.sign_count FROM passkey p JOIN showcase s ON s.id = p.showcase"
+            " WHERE p.credential_id = %s AND s.state = %s",
+            (credential_id, _STATE),
+        ).fetchone()
+    if row is None:
+        return Missing()
+    showcase, public_key, count = row
+    if not isinstance(public_key, bytes) or not isinstance(count, int):
+        return None
+    try:
+        verified = verify_authentication_response(
+            credential=credential,
+            expected_challenge=expected,
+            expected_rp_id=Host().name,
+            expected_origin=Link("").url,
+            credential_public_key=public_key,
+            credential_current_sign_count=count,
+            require_user_verification=True,
+        )
+        number = Id(_SHOWCASE, str(showcase))
+    except (WebAuthnException, ValueError):
+        return None
+    code = ids.secret()
+    now = datetime.now(UTC)
+    with db.connect() as conn, db.transaction(conn) as tx:
+        moved = tx.execute(
+            "UPDATE passkey SET sign_count = %s WHERE credential_id = %s AND sign_count = %s",
+            (verified.new_sign_count, credential_id, count),
+        ).rowcount
+        if moved != 1:
+            raise psycopg.Rollback()
+        _code(tx, code, number, flow, now)
+    if moved != 1:
+        return None
+    return Created(flow.redirect_uri, Secret(code), flow.state, number)
+
+
+def _code(tx: psycopg.Connection[tuple[object, ...]], code: str, showcase: Id, flow: Flow, now: datetime) -> None:
+    """Рядок одноразового коду в `token`: sha256, kind code, вітрина, програма, адреса, `resource`, PKCE challenge."""
+    tx.execute(
+        "INSERT INTO token (hash, kind, showcase, client, resource, challenge, redirect_uri, created_at,"
+        " last_seen, calls, revoked_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NULL, 0, NULL)",
+        (
+            ids.digest(code),
+            CODE_KIND,
+            showcase.value,
+            flow.client_id,
+            Link("/mcp").url,
+            flow.code_challenge,
+            flow.redirect_uri.value,
+            now,
+        ),
+    )
 
 
 def _flow(sealed: str) -> Flow | None:
@@ -203,6 +306,19 @@ def _record(made: PublicKeyCredentialCreationOptions) -> Value:
             "userVerification": _fixed(selection.user_verification),
         },
         "attestation": _fixed(made.attestation),
+    }
+
+
+def _request(made: PublicKeyCredentialRequestOptions) -> Value:
+    """Параметри для `navigator.credentials.get` (JSON WebAuthn Level 3): `allowCredentials` порожній."""
+    if made.rp_id is None:
+        raise ValueError("passkey: generate_authentication_options без rp_id")
+    return {
+        "challenge": Secret(_b64(made.challenge)),
+        "timeout": Num(made.timeout or 0, 1, _TIMEOUT_HI),
+        "rpId": Host(),
+        "allowCredentials": (),
+        "userVerification": _fixed(made.user_verification),
     }
 
 
