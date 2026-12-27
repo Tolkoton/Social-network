@@ -12,3 +12,6 @@ class EventType(StrEnum):
     TOKEN_REFRESHED = "token.refreshed"  # refresh token обміняно на нову пару, старий відкликано; showcase: a-; refs: a-, k-
     OPS_BACKDATED = "ops.backdated"  # vn local backdate token зсунув last_seen token програми vn; refs: a-, k-; nums: days
     VOCAB_LOADED = "vocab.loaded"  # vn vocab load записав нові й змінені коди словника; codes: вони; nums: version
+    # слова людини пройшли Model Armor чи ні; showcase: a-; refs: h-; codes: вид (text), стан (accepted, rejected), фільтри
+    TEXT_SCREENED = "text.screened"
+    TEXT_ERASED = "text.erased"  # слова людини стерто з оригіналів; showcase: a-; refs: h-

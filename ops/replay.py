@@ -22,6 +22,9 @@ _CREATED_STATE = "active"  # стан нової вітрини й програ�
 _KINDS = frozenset({"dcr", "cimd", "key"})
 _BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, що зсуває created_at вітрини (картка 25)
 _CONNECTING = ("access", "refresh", "key")  # kind token, з яким пара підключена; code і сесії сторінок — ні
+_HUMAN_KINDS = frozenset({"text", "image"})  # вид слів людини в codes text.screened
+_SCREENED_STATES = frozenset({"accepted", "rejected"})  # стан після Model Armor у codes text.screened
+_ERASED = "erased"
 
 
 @dataclass(frozen=True)
@@ -60,12 +63,21 @@ class Client:
 
 
 @dataclass
+class HumanText:
+    showcase: str | None
+    kind: str
+    state: str
+    at: datetime
+
+
+@dataclass
 class State:
     events: int = 0
     showcases: dict[str, Showcase] = field(default_factory=dict)
     clients: dict[str, Client] = field(default_factory=dict)
     pairs: dict[tuple[str, str], bool] = field(default_factory=dict)  # (a-, k-) → підключена
     codes: dict[str, int] = field(default_factory=dict)  # код словника → version (назви — з vocab/data у git)
+    texts: dict[str, HumanText] = field(default_factory=dict)  # h- → вітрина, вид, стан, час (самих слів немає)
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -137,6 +149,29 @@ def _vocab_loaded(state: State, event: Event) -> None:
         state.codes[code] = version
 
 
+def _text_screened(state: State, event: Event) -> None:
+    """Новий рядок human_text: h- з refs, вид і стан з codes (коди фільтрів не порівнюються — їх несе verdict)."""
+    number = _ref(event, "h")
+    kind = next((code for code in event.codes if code in _HUMAN_KINDS), None)
+    screened = next((code for code in event.codes if code in _SCREENED_STATES), None)
+    if number is None or kind is None or screened is None:
+        _bad(state, event, "без h-, виду чи стану")
+        return
+    if number in state.texts:
+        _bad(state, event, "текст вдруге")
+        return
+    state.texts[number] = HumanText(event.showcase, kind, screened, event.at)
+
+
+def _text_erased(state: State, event: Event) -> None:
+    number = _ref(event, "h")
+    found = state.texts.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "тексту ще немає")
+        return
+    found.state = _ERASED
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -146,6 +181,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TOKEN_REFRESHED: _nothing,  # пара вже підключена token.issued; нова пара token — та сама пара
     EventType.OPS_BACKDATED: _backdated,
     EventType.VOCAB_LOADED: _vocab_loaded,
+    EventType.TEXT_SCREENED: _text_screened,
+    EventType.TEXT_ERASED: _text_erased,
 }
 
 
@@ -238,7 +275,27 @@ def _codes(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
-TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (_showcases, _clients, _pairs, _codes)
+def _texts(conn: Connection, state: State) -> list[Diff]:
+    """Слова людей: id, showcase, kind, state, at; самих слів, назви об'єкта й вердикту не порівнює."""
+    rows = conn.execute("SELECT id, showcase, kind, state, at FROM human_text").fetchall()
+    live = {str(row[0]): row[1:] for row in rows}
+    diffs = _presence("human_text", set(state.texts), set(live))
+    for number, expected in sorted(state.texts.items()):
+        if number not in live:
+            continue
+        showcase, kind, live_state, at = live[number]
+        if showcase != expected.showcase:
+            diffs.append(Diff("human_text", number, "showcase"))
+        if kind != expected.kind:
+            diffs.append(Diff("human_text", number, "kind"))
+        if live_state != expected.state:
+            diffs.append(Diff("human_text", number, "state"))
+        if not isinstance(at, datetime) or abs(at - expected.at) >= TIME_TOLERANCE:
+            diffs.append(Diff("human_text", number, "at"))
+    return diffs
+
+
+TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (_showcases, _clients, _pairs, _codes, _texts)
 
 
 def compare(conn: Connection, state: State) -> list[Diff]:

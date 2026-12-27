@@ -23,10 +23,14 @@ import psycopg
 import uvicorn
 
 from ops import armor, canary, cimd, passkey, ready, replay, vocab
-from vitryny.base import config
+from vitryny.base import config, ids
+from vitryny.human import storage
+from vitryny.human.put import Put, put_text
+from vitryny.human.put import object_name as put_object_name
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
 from vitryny.log.verify import verify
+from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Id, Num
 from vitryny.pages.words import WORDS
 from vitryny.store import db, migrate
@@ -218,6 +222,18 @@ def main() -> None:
         help="набір ops/probes/armor_uk.toml справжнім Model Armor: номер, мова, вид, спіймано чи ні;"
         " по мовах — частка спійманих атак, хибних тривог і скільки skipped",
     )
+    human = commands.add_parser("human", help="слова людини (замки 2 і 3): put; самого тексту не друкує")
+    human_commands = human.add_subparsers(dest="human_command", required=True)
+    human_put = human_commands.add_parser(
+        "put",
+        parents=[at],
+        help="слова від вітрини з token програми ІМ'Я: карантин, Model Armor, оригінали; друкує h-, стан, коди"
+        " вердикту і «є» чи «немає» об'єкта в кожному бакеті",
+    )
+    human_put.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
+    human_text = human_put.add_mutually_exclusive_group(required=True)
+    human_text.add_argument("text", nargs="?", metavar="ТЕКСТ", help="слова, як їх написала б людина")
+    human_text.add_argument("--chars", type=_positive, metavar="N", help="слова з N літер, складені самим vn")
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
     backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token")
@@ -265,6 +281,8 @@ def main() -> None:
         sys.exit(canary.run(args.at, not args.no_exceptions))
     if args.command == "armor":
         sys.exit(armor.text(args.text) if args.armor_command == "text" else armor.probe())
+    if args.command == "human":
+        sys.exit(_human_put(args.at, args.agent, args.text, args.chars))
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -579,6 +597,7 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"програм: {len(state.clients)}")
     print(f"підключених пар: {sum(state.pairs.values())}")
     print(f"кодів словника: {len(state.codes)}")
+    print(f"слів людей: {len(state.texts)}")
     return 0
 
 
@@ -1453,6 +1472,67 @@ def _backdate_token(profile: str, name: str, days: int) -> int:
         return 0
 
     return _with_db(command, run)
+
+
+# Літери для `vn human put --chars N`: українська абетка по колу, з пробілом після кожних семи.
+_LETTERS = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
+_WORD = 7
+
+
+def _letters(count: int) -> str:
+    """Рядок рівно з count знаків: літери абетки по колу, кожен восьмий — пробіл."""
+    return "".join(" " if i % (_WORD + 1) == _WORD else _LETTERS[i % len(_LETTERS)] for i in range(count))
+
+
+def _human_put(profile: str, name: str, text: str | None, chars: int | None) -> int:
+    """`vn human put --as ІМ'Я 'ТЕКСТ' | --chars N`: вітрина — з живого access token програми в базі.
+
+    `put_text` — у транзакції `vn`; друкує h-, стан, коди вердикту з `human_text` і «є» чи «немає» об'єкта в
+    карантині й оригіналах. Відмова `length` — код 0 (це відповідь сервера), `fault` — код 1. Тексту не друкує.
+    """
+    command = "vn human put"
+    try:
+        token = _agent_token(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    words = text if text is not None else _letters(chars or 0)
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        row = conn.execute(
+            "SELECT showcase FROM token WHERE hash = %s AND kind = 'access' AND revoked_at IS NULL",
+            (ids.digest(token),),
+        ).fetchone()
+        if row is None or not isinstance(row[0], str):
+            print(f"{command}: живого token програми {name} у базі немає", file=sys.stderr)
+            return 1
+        showcase = Id("a", row[0])
+        with db.transaction(conn) as tx:
+            result = put_text(tx, showcase, words)
+            verdict = None
+            if isinstance(result, Put):
+                found = tx.execute("SELECT verdict FROM human_text WHERE id = %s", (result.id.value,)).fetchone()
+                verdict = found[0] if found is not None else None
+        print(f"вітрина: {showcase.value}")
+        print(f"знаків: {len(words)}")
+        if isinstance(result, Refusal):
+            print(f"відмова: {result.code.value}" + (f", поле {result.field}" if result.field else ""))
+            return 1 if result.code == ErrorCode.FAULT else 0
+        print(f"номер: {result.id.value}")
+        print(f"стан: {result.state}")
+        codes = [str(code) for code in verdict] if isinstance(verdict, list) else []
+        print(f"вердикт: {', '.join(codes) or 'пройшло'}")
+        where = storage.buckets()
+        object_name = put_object_name(result.id)
+        for label, bucket in (("карантин", where.quarantine), ("оригінали", where.originals)):
+            print(f"{label}: {'є' if storage.exists(bucket, object_name) else 'немає'}")
+        return 0
+
+    try:
+        return _with_db(command, run)
+    except storage.StorageFailed as failed:
+        print(f"{command}: Cloud Storage — {failed}", file=sys.stderr)
+        return 1
 
 
 def _agent_token(profile: str, name: str) -> str:
