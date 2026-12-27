@@ -7,7 +7,11 @@
 
 Шлях: новий програмний agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в
 полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
-є вітрина» (`/passkey/existing/options`, `/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі `/mcp`: `Authorization`, `id`
+є вітрина» (`/passkey/existing/options`, `/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі вхід через
+CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
+`redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
+`client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
+повернення не з документа, невідома адреса в `/token`; далі `/mcp`: `Authorization`, `id`
 JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
 кожному рядковому полі, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
 сам; новий ендпойнт картка дописує сюди.
@@ -39,7 +43,7 @@ from urllib.parse import parse_qsl, quote, urlencode
 import httpx
 import psycopg
 
-from ops import passkey
+from ops import cimd, passkey
 from vitryny.base import config
 from vitryny.store import db
 
@@ -178,6 +182,13 @@ def _walk(state: _Run) -> str:
     agent = _login(state)
     if isinstance(agent, str):
         return agent
+    try:
+        with cimd.Documents() as documents:
+            broken = _cimd(state, documents)
+    except cimd.Unserved as unserved:
+        return str(unserved)
+    if broken:
+        return broken
     _mcp(state, agent)
     return ""
 
@@ -461,6 +472,98 @@ def _token(state: _Run, client_id: str, redirect: str, code: str, verifier: str)
     ):
         state.send(target, "POST", "/token", data={**again, name: value})
     return _Agent(access, refresh, client_id)
+
+
+def _cimd(state: _Run, documents: cimd.Documents) -> str:
+    """Вхід через CIMD з мітками в адресі документа й у ньому самому; на чому обірвався або порожньо."""
+    target = "/authorize (CIMD)"
+    redirect = _LOCAL_REDIRECT + state.mark(target, "документ: redirect_uris")
+    state.echo_redirects.add(redirect)
+    path = state.mark(target, "client_id: шлях адреси документа") + ".json"
+    address = documents.base + "/" + path
+    good_document = cimd.document(address, "canary-" + state.mark(target, "документ: client_name"), redirect)
+    good_document[state.mark(target, "документ: невідоме поле (назва)")] = state.mark(
+        target, "документ: невідоме поле (значення)"
+    )
+    documents.put(path, good_document)
+    verifier = secrets.token_urlsafe(32)
+    auth_state = state.mark(target, "state")
+    state.echo_states.add(auth_state)
+    good = {
+        "response_type": "code",
+        "client_id": address,
+        "redirect_uri": redirect,
+        "code_challenge": _s256(verifier),
+        "code_challenge_method": "S256",
+        "resource": state.base_url + "/mcp",
+        "state": auth_state,
+    }
+    page = state.send(target, "GET", "/authorize", params=good)
+    wrong_redirect = _LOCAL_REDIRECT + state.mark(target, "redirect_uri")
+    state.send(target, "GET", "/authorize", params={**good, "redirect_uri": wrong_redirect})
+    missing = documents.base + "/" + state.mark(target, "client_id: адреса без документа") + ".json"
+    state.send(target, "GET", "/authorize", params={**good, "client_id": missing})
+    # Відмови документа: кожен — на своїй адресі, щоб відмовило саме те, що зіпсовано.
+    mismatch = documents.base + "/" + state.mark(target, "client_id: шлях (документ з іншим client_id)") + ".json"
+    other = documents.base + "/" + state.mark(target, "документ: client_id (інший)") + ".json"
+    documents.put(mismatch.rsplit("/", 1)[1], {**good_document, "client_id": other})
+    long_address = documents.base + "/" + state.mark(target, "client_id: шлях (задовга назва)") + ".json"
+    long_name = state.mark(target, "документ: client_name (задовга)")
+    documents.put(
+        long_address.rsplit("/", 1)[1],
+        {**good_document, "client_id": long_address, "client_name": long_name * (_NAME_MAX // len(long_name) + 1)},
+    )
+    raw_address = documents.base + "/" + state.mark(target, "client_id: шлях (не JSON)") + ".json"
+    documents.put(raw_address.rsplit("/", 1)[1], state.mark(target, "документ: не JSON").encode("ascii"))
+    for bad_address in (mismatch, long_address, raw_address):
+        state.send(target, "GET", "/authorize", params={**good, "client_id": bad_address})
+    found = _FLOW_FIELD.search(page.text) if page.status_code == 200 else None
+    if found is None:
+        return "сторінки входу CIMD немає"
+    flow = found.group(1)
+    options = state.send("/passkey/new/options (CIMD)", "POST", "/passkey/new/options", data={"flow": flow})
+    try:
+        given = options.json() if options.status_code == 200 else None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+        return "passkey CIMD: параметрів немає"
+    try:
+        made = passkey.create(given.get("options"), state.base_url)
+    except passkey.PasskeyRefused:
+        return "passkey CIMD не створено"
+    form = {"flow": flow, "ceremony": given["ceremony"], "credential": json.dumps(made.credential)}
+    created = state.send("/passkey/new (CIMD)", "POST", "/passkey/new", data=form)
+    _, _, query = created.headers.get("location", "").partition("?")
+    fields = dict(parse_qsl(query, keep_blank_values=True))
+    code = fields.get("code", "")
+    if created.status_code != 303 or _CODE.fullmatch(code) is None or fields.get("state") != auth_state:
+        return "passkey CIMD не дав коду"
+    target = "/token (CIMD)"
+    resource = state.base_url + "/mcp"
+    exchange = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect,
+        "client_id": address,
+        "code_verifier": verifier,
+        "resource": resource,
+    }
+    unknown = documents.base + "/" + state.mark(target, "client_id: невідома адреса") + ".json"
+    state.send(target, "POST", "/token", data={**exchange, "client_id": unknown})
+    issued = state.send(target, "POST", "/token", data=exchange)
+    try:
+        body = issued.json() if issued.status_code == 200 else None
+    except ValueError:
+        body = None
+    refresh = body.get("refresh_token") if isinstance(body, dict) else None
+    if not isinstance(refresh, str):
+        return "token CIMD не видано"
+    again = {"grant_type": "refresh_token", "refresh_token": refresh, "client_id": address, "resource": resource}
+    state.send(target, "POST", "/token", data={**again, "client_id": unknown})
+    if state.send(target, "POST", "/token", data=again).status_code != 200:
+        return "refresh CIMD не пройшов"
+    return ""
 
 
 # --- /mcp ---------------------------------------------------------------------------------------------------------

@@ -15,7 +15,8 @@ import hmac
 import json
 import time
 
-from vitryny.auth.authorize import Flow, Refusal
+from vitryny.auth.authorize import Flow
+from vitryny.auth.refusal import Refusal
 from vitryny.base import config
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, EchoForm, EchoRefused, Sealed

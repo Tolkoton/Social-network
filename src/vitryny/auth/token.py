@@ -2,7 +2,8 @@
 
 `exchange`: форма `application/x-www-form-urlencoded`, кожне поле — не більше разу (RFC 6749, розділ 3.2), інші
 поля пропускає мовчки. `grant_type=authorization_code` — потрібні `code`, `redirect_uri`, `client_id`,
-`code_verifier`: код одноразовий (його `revoked_at` ставиться в тій самій транзакції, що видає token), живий
+`code_verifier` (`client_id` — номер k-… програми DCR чи адреса документа збереженої програми CIMD,
+`auth/cimd.py: program`): код одноразовий (його `revoked_at` ставиться в тій самій транзакції, що видає token), живий
 `CODE_LIFETIME` від `created_at`, тієї самої програми й адреси, `code_verifier` дає `challenge` коду за S256.
 `grant_type=refresh_token` — потрібні `refresh_token` і `client_id`: живий refresh тієї самої програми; його
 відкликано, видано нову пару. `resource`, якщо є, — точно `resource` коду чи refresh (інакше `invalid_target`);
@@ -25,6 +26,7 @@ from urllib.parse import parse_qsl
 
 import psycopg
 
+from vitryny.auth import cimd
 from vitryny.base import ids
 from vitryny.log.append import append
 from vitryny.log.types import EventType
@@ -114,6 +116,7 @@ def _from_code(fields: dict[str, str]) -> Answer:
     if _VERIFIER.fullmatch(verifier) is None:
         raise _Refused("oauth.error.invalid_request")
     digest = _digest(code)
+    program_id = _program(client_id)
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
         row = tx.execute(
@@ -127,7 +130,7 @@ def _from_code(fields: dict[str, str]) -> Answer:
         if (
             not isinstance(created_at, datetime)
             or created_at <= now - CODE_LIFETIME
-            or client != client_id
+            or client != program_id
             or redirect_uri != redirect
             or not isinstance(challenge, str)
             or not hmac.compare_digest(_s256(verifier), challenge)
@@ -145,6 +148,7 @@ def _from_refresh(fields: dict[str, str]) -> Answer:
     if refresh is None or client_id is None:
         raise _Refused("oauth.error.invalid_request")
     digest = _digest(refresh)
+    program_id = _program(client_id)
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
         row = tx.execute(
@@ -155,7 +159,7 @@ def _from_refresh(fields: dict[str, str]) -> Answer:
         if row is None:
             raise _Refused("oauth.error.invalid_grant")
         showcase, client, resource, last_seen = row
-        if not isinstance(last_seen, datetime) or last_seen <= now - timedelta(days=TOKEN_DAYS) or client != client_id:
+        if not isinstance(last_seen, datetime) or last_seen <= now - timedelta(days=TOKEN_DAYS) or client != program_id:
             raise _Refused("oauth.error.invalid_grant")
         _check_resource(fields, resource)
         number, program = _ids(showcase, client)
@@ -196,6 +200,14 @@ def _ids(showcase: object, client: object) -> tuple[Id, Id]:
         return Id("a", str(showcase)), Id("k", str(client))
     except ValueError:
         raise _Refused("oauth.error.invalid_grant") from None
+
+
+def _program(client_id: str) -> str:
+    """k-… програми для `client_id` форми; немає такої активної — `invalid_grant` (код чи refresh не її)."""
+    number = cimd.program(client_id)
+    if number is None:
+        raise _Refused("oauth.error.invalid_grant")
+    return number
 
 
 def _digest(value: str) -> str:

@@ -22,7 +22,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import canary, passkey, ready
+from ops import canary, cimd, passkey, ready
 from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -137,6 +137,18 @@ def main() -> None:
     )
     login_new.add_argument("--pkce", choices=("S256", "plain"), default="S256", help="метод PKCE (типово S256)")
     login_new.add_argument(
+        "--client",
+        choices=("dcr", "cimd"),
+        default="dcr",
+        help="як програма представляється: dcr — POST /register (типово), cimd — адреса свого документа"
+        f" (vn віддає його сам на http://{cimd.HOST}:ПОРТ/ІМ'Я.json)",
+    )
+    login_new.add_argument(
+        "--mismatch",
+        action="store_true",
+        help="з --client cimd: у документі інший client_id (успіх — сторінка invalid_client без переходу)",
+    )
+    login_new.add_argument(
         "--redirect", metavar="АДРЕСА", help=f"адреса в запиті authorize, інша за зареєстровану ({DEFAULT_REDIRECT})"
     )
     database = commands.add_parser("db", help="база: status чи migrate")
@@ -205,7 +217,8 @@ def main() -> None:
                 args.pkce,
                 args.redirect,
                 args.until,
-                _Bad(args.bad_origin, args.bad_verifier, args.resource),
+                _Bad(args.bad_origin, args.bad_verifier, args.resource, args.mismatch),
+                args.client,
             )
         )
     if args.command == "canary":
@@ -791,14 +804,17 @@ def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_o
 
 @dataclass(frozen=True)
 class _Bad:
-    """Що зіпсувати в login new: origin у clientData, code_verifier чи resource у POST /token."""
+    """Що зіпсувати в login new: origin у clientData, code_verifier чи resource у POST /token, client_id документа."""
 
     origin: bool = False
     verifier: bool = False
     resource: str | None = None
+    mismatch: bool = False
 
 
-def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: str | None, bad: _Bad) -> int:
+def _login_new(
+    profile: str, name: str, pkce: str, redirect: str | None, until: str | None, bad: _Bad, kind: str = "dcr"
+) -> int:
     """Реєстрація як vn oauth register, далі GET /authorize з PKCE і state: код, Location і слова сторінок.
 
     PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
@@ -807,6 +823,10 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     `POST /passkey/new`: номер a-… і «код отримано»; `--bad-origin` — clientData з чужим origin, успіх — відмова
     `rejection` і вітрини немає. Без `--until` — ще `POST /token`: «token отримано», token і refresh — у файл
     програми (600), самі token не друкуються; `--bad-verifier` — чужий verifier, `--resource` — інший resource.
+
+    `--client cimd` — без реєстрації: `vn` віддає документ програми (`ops/cimd.py`) на час команди, і `client_id`
+    в authorize й `/token` — його адреса; у файл програми йде адреса, друкується k-… з бази. `--mismatch` — у
+    документі інший `client_id`: успіх — сторінка 400 `invalid_client`, без `Location`, програми в базі немає.
     """
     command = "vn login new"
     try:
@@ -820,6 +840,41 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     if (bad.verifier or bad.resource is not None) and until is not None:
         print(f"{command}: --bad-verifier і --resource — лише без --until", file=sys.stderr)
         return 2
+    if bad.mismatch and kind != "cimd":
+        print(f"{command}: --mismatch — лише з --client cimd", file=sys.stderr)
+        return 2
+    if kind == "cimd":
+        try:
+            with cimd.Documents() as documents:
+                address = documents.base + f"/{name}.json"
+                claimed = documents.base + f"/{name}-other.json" if bad.mismatch else address
+                documents.put(f"{name}.json", cimd.document(claimed, name, DEFAULT_REDIRECT))
+                return _login_flow(profile, name, pkce, redirect, until, bad, address, documents)
+        except cimd.Unserved as unserved:
+            print(f"{command}: {unserved}", file=sys.stderr)
+            return 1
+    return _login_flow(profile, name, pkce, redirect, until, bad, None, None)
+
+
+def _cimd_program(address: str) -> str | None:
+    """k-… програми CIMD з цією адресою в базі; немає — None."""
+    with db.connect() as conn:
+        row = conn.execute("SELECT id FROM client WHERE cimd_url = %s", (address,)).fetchone()
+    return None if row is None else str(row[0])
+
+
+def _login_flow(
+    profile: str,
+    name: str,
+    pkce: str,
+    redirect: str | None,
+    until: str | None,
+    bad: _Bad,
+    address: str | None,
+    documents: cimd.Documents | None,
+) -> int:
+    """Шлях `vn login new` після вибору, як програма представляється: `address` — адреса документа CIMD, None — DCR."""
+    command = "vn login new"
     verifier = random.token_urlsafe(32)
     challenge = (
         base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
@@ -830,11 +885,15 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
 
     def send(
         base_url: str,
-    ) -> tuple[httpx.Response, httpx.Response | None, _Ceremony | None, httpx.Response | None]:
+    ) -> tuple[httpx.Response | None, httpx.Response | None, _Ceremony | None, httpx.Response | None]:
         with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
-            registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
-            body = registration.json() if registration.status_code == 201 else None
-            client_id = body.get("client_id") if isinstance(body, dict) else None
+            registration = None
+            if address is None:
+                registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
+                body = registration.json() if registration.status_code == 201 else None
+                client_id = body.get("client_id") if isinstance(body, dict) else None
+            else:
+                client_id = address
             if not isinstance(client_id, str):
                 return registration, None, None, None
             params = {
@@ -867,10 +926,19 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     if isinstance(answers, int):
         return answers
     registration, page, steps, issued = answers
-    print("реєстрація:")
-    done = _registered(command, profile, name, DEFAULT_REDIRECT, registration)
-    if isinstance(done, int):
-        return done or 1
+    if registration is not None:
+        print("реєстрація:")
+        done = _registered(command, profile, name, DEFAULT_REDIRECT, registration)
+        if isinstance(done, int):
+            return done or 1
+    elif address is not None and documents is not None:
+        done = address
+        print("документ CIMD:")
+        print(f"адреса: {address}")
+        print(f"client_id у документі: {'інша адреса' if bad.mismatch else 'та сама адреса'}")
+        print(f"сервер прочитав документ: {documents.served} раз")
+    else:
+        return 1
     if page is None:
         return 1
     print("authorize:")
@@ -881,6 +949,13 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
     text = page.text
     for word in WORDS.values():
         print(f"{word}: {'знайдено' if word in text else 'немає'}")
+    if address is not None:
+        program = _cimd_program(address)
+        print(f"програма в базі: {program or 'немає'}")
+    if bad.mismatch:
+        refused = "<p>invalid_client</p>" in text
+        print(f"invalid_client: {'знайдено' if refused else 'немає'}")
+        return 0 if page.status_code == 400 and refused and "location" not in page.headers and program is None else 1
     if until == "page":
         return 0
     if steps is None:
@@ -909,7 +984,7 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: 
         },
     )
     print("token отримано")
-    print(f"програма: {done}")
+    print(f"програма: {done if address is None else _cimd_program(address)}")
     print(f"вітрина: {steps.made.showcase}")
     print(f"збережено: .cache/vn/{profile}/agents/{name}.json (права 600)")
     return 0 if expected is None else 1

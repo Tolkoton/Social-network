@@ -51,8 +51,9 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from vitryny.auth.authorize import Flow, Refusal, still_valid
+from vitryny.auth.authorize import Flow, still_valid
 from vitryny.auth.flow import seal_payload, unseal, unseal_payload
+from vitryny.auth.refusal import Refusal
 from vitryny.base import ids
 from vitryny.log.append import append
 from vitryny.log.types import EventType

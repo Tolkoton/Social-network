@@ -101,6 +101,15 @@ def _only(value: object, allowed: dict[str, str]) -> None:
         raise _Refused("oauth.error.invalid_client_metadata")
 
 
+def valid_redirect(uri: object) -> bool:
+    """Чи годиться адреса повернення за тими самими правилами, що в реєстрації (`auth/cimd.py` — для документа)."""
+    try:
+        _redirect(uri)
+    except _Refused:
+        return False
+    return True
+
+
 def _redirect(uri: object) -> Echo:
     """https з хостом або http на 127.0.0.1 чи localhost; без фрагмента й користувача; до 512 знаків."""
     if not isinstance(uri, str) or len(uri) > REDIRECT_MAX:

@@ -6,7 +6,8 @@ from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
 from vitryny.auth import metadata, passkey, token
-from vitryny.auth.authorize import Refusal, check
+from vitryny.auth.authorize import check
+from vitryny.auth.refusal import Refusal
 from vitryny.auth.register import register as register_client
 from vitryny.mcp.server import endpoint as mcp_endpoint
 from vitryny.out.encode import Value, json_response, redirect_response

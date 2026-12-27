@@ -1,8 +1,12 @@
-"""Метадані сервера входу, RFC 8414: де вхід, де token, де реєстрація і що сервер приймає."""
+"""Метадані сервера входу, RFC 8414: де вхід, де token, де реєстрація і що сервер приймає.
+
+`client_id_metadata_document_supported` — програма може дати адресу свого документа (CIMD, `auth/cimd.py`);
+`registration_endpoint` (DCR) лишається для старіших програм.
+"""
 
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Link
+from vitryny.out.values import Flag, Link
 
 
 def record() -> Value:
@@ -19,4 +23,5 @@ def record() -> Value:
         ),
         "code_challenge_methods_supported": (Fixed("oauth.pkce.s256"),),
         "token_endpoint_auth_methods_supported": (Fixed("oauth.auth_method.none"),),
+        "client_id_metadata_document_supported": Flag(True),
     }
