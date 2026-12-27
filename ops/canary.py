@@ -1,0 +1,677 @@
+"""`vn canary` — замок 5: випадкові мітки в усіх полях входу й пошук їх у кожній відповіді, журналі й виводі сервера.
+
+На прогін — свіжа мітка на кожне поле (`zq` і 10 випадкових латинських літер і цифр) і випадкові великі цілі для
+меж; шукаються так само (без огляду на регістр). Local: сервер — окремий процес
+`sys.executable -m uvicorn vitryny.web.app:create_app --factory --no-access-log` на вільному порту з
+`BASE_URL` = `http://localhost:ПОРТ` (решта середовища — як у `vn`); canary читає весь його stdout і stderr.
+
+Шлях: новий програмний agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в
+полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; далі `/mcp`: `Authorization`, `id`
+JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
+кожному рядковому полі, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
+сам; новий ендпойнт картка дописує сюди.
+
+Шукає в тілі й заголовках кожної відповіді (сторінка HTML для людини — лише заголовки), у рядках `event` з `seq`
+більшим, ніж до прогону, і у виводі сервера. Винятки — лише `Echo`: `id` JSON-RPC у тілі `/mcp`, `redirect_uris`
+у тілі `/register` (201), адреса програми й `state` у `Location` переходу; `--no-exceptions` їх знімає. Друкує
+лише числа й місця, самих міток — ні; одна знахідка — код 1.
+"""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import IO
+from urllib.parse import parse_qsl, quote, urlencode
+
+import httpx
+import psycopg
+
+from ops import passkey
+from vitryny.base import config
+from vitryny.store import db
+
+MCP_VERSION = "2026-07-28"
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
+_MARK_TAIL = 10
+_BIG_LO, _BIG_HI = 10**14, 10**15
+_FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
+_CODE = re.compile(r"[A-Za-z0-9_-]{43}")
+_START_SECONDS = 20
+_STOP_SECONDS = 10
+_TIMEOUT = 15
+_VERIFIER_LENGTH = 43
+_NAME_MAX = 100  # auth/register.py: NAME_MAX — довша назва дає відмову
+_LOCAL_REDIRECT = "http://127.0.0.1:8766/cb/"
+
+
+@dataclass(frozen=True)
+class _Mark:
+    """Мітка, де її покладено: tool чи ендпойнт і поле."""
+
+    text: str
+    target: str
+    field: str
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """Відповідь сервера: на який виклик і з якими місцями `Echo` (їх знімає пошук, коли винятки є)."""
+
+    target: str
+    response: httpx.Response
+    echo_id: bool = False
+    echo_redirect_uris: bool = False
+
+
+@dataclass(frozen=True)
+class _Finding:
+    mark: _Mark
+    where: str
+    place: str
+
+
+@dataclass
+class _Run:
+    """Мітки, виклики й відповіді одного прогону."""
+
+    client: httpx.Client
+    base_url: str
+    marks: list[_Mark] = field(default_factory=list)
+    seen: list[_Seen] = field(default_factory=list)
+    echo_ids: set[str] = field(default_factory=set)
+    echo_redirects: set[str] = field(default_factory=set)
+    echo_states: set[str] = field(default_factory=set)
+    faults: list[str] = field(default_factory=list)
+
+    def mark(self, target: str, name: str) -> str:
+        """Свіжа мітка для поля: `zq` і 10 випадкових латинських літер і цифр."""
+        text = "zq" + "".join(secrets.choice(_ALPHABET) for _ in range(_MARK_TAIL))
+        self.marks.append(_Mark(text, target, name))
+        return text
+
+    def big(self, target: str, name: str) -> int:
+        """Свіже велике ціле для меж; шукається так само, як мітка (десятковим записом)."""
+        value = _BIG_LO + secrets.randbelow(_BIG_HI - _BIG_LO)
+        self.marks.append(_Mark(str(value), target, name))
+        return value
+
+    def send(
+        self,
+        target: str,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        data: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+        content: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        """Виклик сервера без переходів; відповідь іде в пошук."""
+        response = self.client.request(
+            method, path, params=params, data=data, json=json_body, content=content, headers=headers
+        )
+        echo_id = target.startswith(("/mcp", "tool "))
+        self.seen.append(_Seen(target, response, echo_id=echo_id, echo_redirect_uris=target == "/register"))
+        if response.status_code >= 500:
+            self.faults.append(target)
+        return response
+
+
+def run(profile: str, exceptions: bool) -> int:
+    """vn canary: local — свій сервер окремим процесом; dev — адреса BASE_URL без виводу сервера (картка 15)."""
+    command = "vn canary"
+    try:
+        settings = config.load()
+    except config.ConfigRefused as refused:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 2
+    try:
+        before = _last_seq()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: журнал не прочитано ({type(error).__name__})", file=sys.stderr)
+        return 1
+    if profile == "local":
+        server = _Server()
+        try:
+            server.start()
+        except _Unstarted as unstarted:
+            server.stop()
+            print(f"{command}: {unstarted}", file=sys.stderr)
+            return 1
+        base_url, transport = server.base_url, server.transport
+    else:
+        server = None
+        if not settings.base_url:
+            print(f"{command}: BASE_URL порожній", file=sys.stderr)
+            return 2
+        base_url = transport = settings.base_url
+    try:
+        with httpx.Client(base_url=transport, follow_redirects=False, timeout=_TIMEOUT) as client:
+            state = _Run(client, base_url)
+            broken = _walk(state)
+    finally:
+        output = server.stop() if server is not None else None
+    try:
+        events = _events_after(before)
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: журнал не прочитано ({type(error).__name__})", file=sys.stderr)
+        return 1
+    return _report(profile, state, events, output, exceptions, broken)
+
+
+def _walk(state: _Run) -> str:
+    """Усі виклики прогону; на чому шлях обірвався (без значень із відповіді) або порожньо."""
+    agent = _login(state)
+    if isinstance(agent, str):
+        return agent
+    _mcp(state, agent)
+    return ""
+
+
+# --- Вхід програми agent ------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Agent:
+    access: str
+    refresh: str
+    client_id: str
+
+
+def _login(state: _Run) -> _Agent | str:
+    """Реєстрація, authorize, passkey і `/token` нової програми `canary-…` з мітками в кожному полі входу."""
+    client_id, redirect = _register(state)
+    if client_id is None:
+        return "реєстрація програми не вдалася"
+    verifier = secrets.token_urlsafe(32)
+    challenge = _s256(verifier)
+    flow, auth_state = _authorize(state, client_id, redirect, challenge)
+    if flow is None:
+        return "сторінки входу немає"
+    code = _passkey(state, flow, auth_state)
+    if code is None:
+        return "passkey не дав коду"
+    return _token(state, client_id, redirect, code, verifier) or "token не видано"
+
+
+def _register(state: _Run) -> tuple[str | None, str]:
+    """`POST /register`: добра реєстрація з мітками в `client_name`, `redirect_uris` і невідомому полі; і відмови."""
+    target = "/register"
+    redirect = _LOCAL_REDIRECT + state.mark(target, "redirect_uris")
+    state.echo_redirects.add(redirect)
+    unknown = state.mark(target, "невідоме поле (назва)")
+    body: dict[str, object] = {
+        "client_name": "canary-" + state.mark(target, "client_name"),
+        "redirect_uris": [redirect],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        unknown: state.mark(target, "невідоме поле (значення)"),
+    }
+    registered = state.send(target, "POST", "/register", json_body=body)
+    long_name = state.mark(target, "client_name (задовга)")
+    state.send(
+        target, "POST", "/register", json_body={**body, "client_name": long_name * (_NAME_MAX // len(long_name) + 1)}
+    )
+    bad_host = "http://" + state.mark(target, "redirect_uris (чужий хост)") + ".example/cb"
+    state.send(target, "POST", "/register", json_body={**body, "redirect_uris": [bad_host]})
+    state.send(target, "POST", "/register", json_body={**body, "grant_types": [state.mark(target, "grant_types")]})
+    state.send(target, "POST", "/register", content=state.mark(target, "тіло не JSON").encode("ascii"))
+    try:
+        given = registered.json() if registered.status_code == 201 else None
+    except ValueError:
+        given = None
+    client_id = given.get("client_id") if isinstance(given, dict) else None
+    return (client_id if isinstance(client_id, str) else None), redirect
+
+
+def _authorize(state: _Run, client_id: str, redirect: str, challenge: str) -> tuple[str | None, str]:
+    """`GET /authorize`: добрий запит (мітки в `state` і невідомому полі) і відмови з міткою в кожному полі."""
+    target = "/authorize"
+    auth_state = state.mark(target, "state")
+    state.echo_states.add(auth_state)
+    good = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "resource": state.base_url + "/mcp",
+        "state": auth_state,
+    }
+    unknown = state.mark(target, "невідоме поле (назва)")
+    page = state.send(
+        target, "GET", "/authorize", params={**good, unknown: state.mark(target, "невідоме поле (значення)")}
+    )
+    for name, value in (
+        ("client_id", state.mark(target, "client_id")),
+        ("redirect_uri", _LOCAL_REDIRECT + state.mark(target, "redirect_uri")),
+        ("response_type", state.mark(target, "response_type")),
+        ("code_challenge", state.mark(target, "code_challenge")),
+        ("code_challenge_method", state.mark(target, "code_challenge_method")),
+        ("resource", "https://" + state.mark(target, "resource") + ".example/mcp"),
+    ):
+        state.send(target, "GET", "/authorize", params={**good, name: value})
+    found = _FLOW_FIELD.search(page.text) if page.status_code == 200 else None
+    return (found.group(1) if found is not None else None), auth_state
+
+
+def _passkey(state: _Run, flow: str, auth_state: str) -> str | None:
+    """`/passkey/new/options` і `/passkey/new`: мітки в `flow`, `ceremony` і полях `credential`; одноразовий код."""
+    target = "/passkey/new/options"
+    state.send(target, "POST", "/passkey/new/options", data={"flow": state.mark(target, "flow")})
+    unknown = state.mark(target, "невідоме поле (назва)")
+    state.send(
+        target,
+        "POST",
+        "/passkey/new/options",
+        data={"flow": flow, unknown: state.mark(target, "невідоме поле (значення)")},
+    )
+    options = state.send(target, "POST", "/passkey/new/options", data={"flow": flow})
+    try:
+        given = options.json() if options.status_code == 200 else None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+        return None
+    ceremony = given["ceremony"]
+    try:
+        made = passkey.create(given.get("options"), state.base_url)
+    except passkey.PasskeyRefused:
+        return None
+    target = "/passkey/new"
+
+    def post(form_flow: str, form_ceremony: str, credential: object) -> httpx.Response:
+        text = credential if isinstance(credential, str) else json.dumps(credential)
+        return state.send(
+            target, "POST", "/passkey/new", data={"flow": form_flow, "ceremony": form_ceremony, "credential": text}
+        )
+
+    good = made.credential
+    response = good.get("response")
+    if not isinstance(response, dict):
+        return None
+    client_data = json.loads(_unb64(str(response["clientDataJSON"])))
+    post(state.mark(target, "flow"), ceremony, good)
+    post(flow, state.mark(target, "ceremony"), good)
+    post(flow, ceremony, state.mark(target, "credential"))
+    for name in ("id", "rawId", "type", "authenticatorAttachment"):
+        post(flow, ceremony, {**good, name: state.mark(target, f"credential.{name}")})
+    for name in ("challenge", "type"):
+        changed = {**client_data, name: state.mark(target, f"credential.clientDataJSON.{name}")}
+        post(flow, ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(changed)}})
+    origin = {**client_data, "origin": "https://" + state.mark(target, "credential.clientDataJSON.origin") + ".invalid"}
+    post(flow, ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(origin)}})
+    post(
+        flow, ceremony, {**good, "response": {**response, "attestationObject": state.mark(target, "attestationObject")}}
+    )
+    # Ці дві py_webauthn може прийняти (303, церемонію використано), тож вони — після відмов.
+    post(flow, ceremony, {**good, "response": {**response, "transports": [state.mark(target, "transports")]}})
+    post(flow, ceremony, {**good, state.mark(target, "credential: невідоме поле"): 1})
+    created = next(
+        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == 303), None
+    )
+    if created is None:
+        created = post(flow, ceremony, good)
+    if created.status_code != 303:
+        return None
+    _, _, query = created.headers.get("location", "").partition("?")
+    fields = dict(parse_qsl(query, keep_blank_values=True))
+    code = fields.get("code", "")
+    return code if _CODE.fullmatch(code) is not None and fields.get("state") == auth_state else None
+
+
+def _token(state: _Run, client_id: str, redirect: str, code: str, verifier: str) -> _Agent | None:
+    """`POST /token`: мітки в кожному полі обох видів обміну; відмова з добрим кодом відкочується й код не губить."""
+    target = "/token"
+    resource = state.base_url + "/mcp"
+    good = {
+        "grant_type": "authorization_code",
+        "code": code,
+        "redirect_uri": redirect,
+        "client_id": client_id,
+        "code_verifier": verifier,
+        "resource": resource,
+    }
+    long_verifier = state.mark(target, "code_verifier")
+    long_verifier += "a" * (_VERIFIER_LENGTH - len(long_verifier))
+    for name, value in (
+        ("grant_type", state.mark(target, "grant_type")),
+        ("code", state.mark(target, "code")),
+        ("code_verifier", long_verifier),
+        ("code_verifier", state.mark(target, "code_verifier (закороткий)")),
+        ("client_id", state.mark(target, "client_id")),
+        ("redirect_uri", _LOCAL_REDIRECT + state.mark(target, "redirect_uri")),
+        ("resource", "https://" + state.mark(target, "resource") + ".example/mcp"),
+    ):
+        state.send(target, "POST", "/token", data={**good, name: value})
+    unknown = state.mark(target, "невідоме поле (назва)")
+    issued = state.send(
+        target, "POST", "/token", data={**good, unknown: state.mark(target, "невідоме поле (значення)")}
+    )
+    try:
+        body = issued.json() if issued.status_code == 200 else None
+    except ValueError:
+        body = None
+    access = body.get("access_token") if isinstance(body, dict) else None
+    refresh = body.get("refresh_token") if isinstance(body, dict) else None
+    if not isinstance(access, str) or not isinstance(refresh, str):
+        return None
+    again = {"grant_type": "refresh_token", "refresh_token": refresh, "client_id": client_id, "resource": resource}
+    for name, value in (
+        ("refresh_token", state.mark(target, "refresh_token")),
+        ("client_id", state.mark(target, "client_id (refresh)")),
+        ("resource", "https://" + state.mark(target, "resource (refresh)") + ".example/mcp"),
+    ):
+        state.send(target, "POST", "/token", data={**again, name: value})
+    return _Agent(access, refresh, client_id)
+
+
+# --- /mcp ---------------------------------------------------------------------------------------------------------
+
+
+def _mcp(state: _Run, agent: _Agent) -> None:
+    """`/mcp`: заголовки, `id`, метод і назва tool з міткою; далі виклики кожного tool з `tools/list`."""
+    target = "/mcp"
+    bearer = {"Authorization": f"Bearer {agent.access}"}
+
+    def rpc(
+        method: str, params: object, request_id: object = 1, headers: dict[str, str] | None = None, where: str = target
+    ) -> httpx.Response:
+        message = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
+        sent = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+        sent["MCP-Protocol-Version"] = MCP_VERSION
+        sent.update(headers or {})
+        return state.send(where, "POST", "/mcp", content=json.dumps(message).encode("utf-8"), headers=sent)
+
+    rpc("initialize", {"protocolVersion": MCP_VERSION, "capabilities": {}}, headers=bearer)
+    rpc(
+        "tools/call",
+        {"name": "about", "arguments": {}},
+        headers={"Authorization": f"Bearer {state.mark(target, 'Authorization')}"},
+    )
+    rpc(
+        "tools/call",
+        {"name": "about", "arguments": {}},
+        headers={"Authorization": state.mark(target, "Authorization (схема)") + " " + agent.access},
+    )
+    rpc(
+        "tools/call",
+        {"name": "about", "arguments": {}},
+        headers={"MCP-Protocol-Version": state.mark(target, "MCP-Protocol-Version")},
+    )
+    request_id = state.mark(target, "id")
+    state.echo_ids.add(request_id)
+    rpc("tools/call", {"name": "about", "arguments": {}}, request_id=request_id)
+    rpc("tools/call", {"name": "about", "arguments": {}}, request_id=request_id, headers=bearer)
+    rpc(state.mark(target, "method"), {}, headers=bearer)
+    rpc("tools/call", {"name": state.mark(target, "params.name"), "arguments": {}}, headers=bearer)
+    rpc("tools/list", {state.mark(target, "params: невідоме поле"): 1}, headers=bearer)
+    listed = rpc("tools/list", {}, headers=bearer)
+    try:
+        body = listed.json()
+    except ValueError:
+        body = None
+    tools = body.get("result", {}).get("tools", []) if isinstance(body, dict) else []
+    for tool in tools if isinstance(tools, list) else []:
+        if isinstance(tool, dict) and isinstance(tool.get("name"), str):
+            _tool(
+                state,
+                tool,
+                lambda name, arguments, where, headers: rpc(
+                    "tools/call", {"name": name, "arguments": arguments}, headers=headers, where=where
+                ),
+                bearer,
+            )
+
+
+type _Call = Callable[[str, dict[str, object], str, dict[str, str] | None], httpx.Response]
+
+
+def _tool(state: _Run, tool: dict[str, object], call: _Call, bearer: dict[str, str]) -> None:
+    """Виклики tool за схемою: мітка в кожному рядковому полі, числа поза межами, мітка як назва невідомого поля."""
+    name = str(tool["name"])
+    target = f"tool {name}"
+    schema = tool.get("inputSchema")
+    properties = schema.get("properties", {}) if isinstance(schema, dict) else {}
+    calls: list[dict[str, object]] = []
+    every: dict[str, object] = {}
+    for field_name, spec in properties.items() if isinstance(properties, dict) else ():
+        kind = spec.get("type") if isinstance(spec, dict) else None
+        if kind == "integer" and isinstance(spec, dict):
+            hi, lo = spec.get("maximum"), spec.get("minimum")
+            above = state.big(target, f"{field_name} (більше межі)")
+            below = state.big(target, f"{field_name} (менше межі)")
+            calls.append({field_name: above + (hi if isinstance(hi, int) else 0)})
+            calls.append({field_name: (lo if isinstance(lo, int) else 0) - below})
+            calls.append({field_name: state.mark(target, f"{field_name} (рядок замість числа)")})
+            every[field_name] = above + (hi if isinstance(hi, int) else 0)
+        else:
+            value = state.mark(target, field_name)
+            calls.append({field_name: value})
+            every[field_name] = value
+    if every:
+        calls.append(every)
+    calls.append({state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле (значення)")})
+    calls.append({state.mark(target, "невідоме поле (назва, число)"): state.big(target, "невідоме поле (число)")})
+    for arguments in calls:
+        call(name, arguments, target, bearer)
+        call(name, arguments, target, None)
+
+
+# --- Пошук ---------------------------------------------------------------------------------------------------------
+
+
+def _report(profile: str, state: _Run, events: list[str], output: bytes | None, exceptions: bool, broken: str) -> int:
+    """Пошук міток і звіт: виклики, поля, винятки, знахідки й місця — без самих міток. Знахідка чи обрив — код 1."""
+    findings: list[_Finding] = []
+    echoes = 0
+    for seen in state.seen:
+        places, stripped = _places(state, seen, exceptions)
+        echoes += stripped
+        findings.extend(_find(state.marks, seen.target, places))
+    findings.extend(_find(state.marks, "журнал", [(f"event seq {seq}", text) for seq, text in _numbered(events)]))
+    if output is not None:
+        findings.extend(_find(state.marks, "сервер", [("вивід", output.decode("utf-8", "replace"))]))
+    targets = list(dict.fromkeys(mark.target for mark in state.marks))
+    print(f"профіль: {profile}")
+    print(f"tools: {', '.join(t.removeprefix('tool ') for t in targets if t.startswith('tool ')) or 'немає'}")
+    print(f"ендпойнти: {', '.join(t for t in targets if not t.startswith('tool '))}")
+    print(f"викликів: {len(state.seen)}")
+    print(f"полів: {len({(mark.target, mark.field) for mark in state.marks})} (міток і чисел: {len(state.marks)})")
+    print(f"винятки Echo: {'зняті (--no-exceptions)' if not exceptions else f'{echoes} місць'}")
+    print(f"нових рядків журналу: {len(events)}")
+    if output is None:
+        print("вивід сервера: не перевірено (dev — Cloud Logging, картка 15)")
+    else:
+        print(f"вивід сервера: {len(output.splitlines())} рядків")
+    if state.faults:
+        print(f"відповідей 5xx: {len(state.faults)} ({', '.join(dict.fromkeys(state.faults))})")
+    if broken:
+        print(f"шлях обірвався: {broken}")
+    print(f"знахідок: {len(findings)}")
+    for finding in findings:
+        print(f"знахідка: {finding.mark.target} {finding.mark.field} → {finding.where}, {finding.place}")
+    return 1 if findings or broken else 0
+
+
+def _places(state: _Run, seen: _Seen, exceptions: bool) -> tuple[list[tuple[str, str]], int]:
+    """Тіло й заголовки відповіді для пошуку; з винятками — без місць `Echo`. Сторінка HTML — лише заголовки."""
+    response = seen.response
+    stripped = 0
+    headers: list[tuple[str, str]] = []
+    for raw_name, raw_value in response.headers.raw:
+        name, value = raw_name.decode("latin-1"), raw_value.decode("latin-1")
+        if exceptions and name.lower() == "location":
+            value, count = _strip_location(value, state.echo_redirects, state.echo_states)
+            stripped += count
+        headers.append((f"заголовок {name}", value))
+    content_type = response.headers.get("content-type", "").split(";")[0].strip()
+    if content_type == "text/html":
+        return headers, stripped
+    body = response.content.decode("utf-8", "replace")
+    if exceptions and content_type == "application/json":
+        body, count = _strip_body(body, seen, state)
+        stripped += count
+    return [("тіло", body), *headers], stripped
+
+
+def _strip_body(body: str, seen: _Seen, state: _Run) -> tuple[str, int]:
+    """Тіло без `id` JSON-RPC (`/mcp`) чи без `redirect_uris` реєстрації (`/register` 201), якщо це мітки виклику."""
+    try:
+        value = json.loads(body)
+    except ValueError:
+        return body, 0
+    if not isinstance(value, dict):
+        return body, 0
+    count = 0
+    if seen.echo_id and value.get("id") in state.echo_ids:
+        value["id"] = None
+        count += 1
+    uris = value.get("redirect_uris")
+    if seen.echo_redirect_uris and seen.response.status_code == 201 and isinstance(uris, list):
+        kept = [uri for uri in uris if uri not in state.echo_redirects]
+        count += len(uris) - len(kept)
+        value["redirect_uris"] = kept
+    return json.dumps(value, ensure_ascii=False), count
+
+
+def _strip_location(location: str, redirects: set[str], states: set[str]) -> tuple[str, int]:
+    """`Location` без адреси програми й без `state`, якщо це мітки виклику (RFC 6749 велить їх повернути)."""
+    base, sep, query = location.partition("?")
+    count = 0
+    if base in redirects:
+        base, count = "", 1
+    pairs = parse_qsl(query, keep_blank_values=True) if sep else []
+    kept = [(name, value) for name, value in pairs if not (name == "state" and value in states)]
+    count += len(pairs) - len(kept)
+    return base + ("?" + urlencode(kept, quote_via=quote) if kept else ""), count
+
+
+def _find(marks: list[_Mark], where: str, places: list[tuple[str, str]]) -> list[_Finding]:
+    found: list[_Finding] = []
+    for place, text in places:
+        lowered = text.lower()
+        found.extend(_Finding(mark, where, place) for mark in marks if mark.text in lowered)
+    return found
+
+
+def _numbered(events: list[str]) -> list[tuple[str, str]]:
+    return [(line.partition(" ")[0], line) for line in events]
+
+
+def _last_seq() -> int:
+    with db.connect() as conn:
+        row = conn.execute("SELECT coalesce(max(seq), 0) FROM event").fetchone()
+    return int(str(row[0])) if row is not None else 0
+
+
+def _events_after(seq: int) -> list[str]:
+    """Рядки `event` після `seq`: номер і всі поля одним рядком тексту."""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT seq, type, showcase, refs, codes, nums FROM event WHERE seq > %s ORDER BY seq", (seq,)
+        ).fetchall()
+    return [" ".join(json.dumps(part, ensure_ascii=False, default=str) for part in row) for row in rows]
+
+
+# --- Сервер local ------------------------------------------------------------------------------------------------
+
+
+class _Unstarted(Exception):
+    """Сервер canary не піднявся."""
+
+
+class _Server:
+    """create_app в uvicorn окремим процесом на вільному порту; stdout і stderr — у пам'ять."""
+
+    def __init__(self) -> None:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = int(probe.getsockname()[1])
+        self.base_url = f"http://localhost:{self.port}"
+        self.transport = f"http://127.0.0.1:{self.port}"
+        self._process: subprocess.Popen[bytes] | None = None
+        self._output = bytearray()
+        self._lock = threading.Lock()
+        self._readers: list[threading.Thread] = []
+
+    def start(self) -> None:
+        env = {**os.environ, "BASE_URL": self.base_url}
+        self._process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "vitryny.web.app:create_app",
+                "--factory",
+                "--no-access-log",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(self.port),
+            ],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        for stream in (self._process.stdout, self._process.stderr):
+            assert stream is not None
+            reader = threading.Thread(target=self._read, args=(stream,), daemon=True)
+            reader.start()
+            self._readers.append(reader)
+        deadline = time.monotonic() + _START_SECONDS
+        while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                raise _Unstarted(f"сервер вийшов з кодом {self._process.returncode}")
+            try:
+                if httpx.get(self.transport + "/.well-known/oauth-protected-resource", timeout=1).status_code == 200:
+                    return
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.1)
+        raise _Unstarted("сервер не піднявся")
+
+    def _read(self, stream: IO[bytes]) -> None:
+        while chunk := os.read(stream.fileno(), 65536):
+            with self._lock:
+                self._output.extend(chunk)
+
+    def stop(self) -> bytes:
+        """Зупиняє сервер (SIGTERM, тоді kill) і віддає весь його вивід."""
+        if self._process is not None and self._process.poll() is None:
+            self._process.terminate()
+            try:
+                self._process.wait(timeout=_STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+                self._process.wait()
+        for reader in self._readers:
+            reader.join(timeout=_STOP_SECONDS)
+        with self._lock:
+            return bytes(self._output)
+
+
+def _s256(verifier: str) -> str:
+    return base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+
+
+def _b64json(value: object) -> str:
+    raw = json.dumps(value, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))

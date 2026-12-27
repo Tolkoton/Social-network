@@ -22,7 +22,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import passkey, ready
+from ops import canary, passkey, ready
 from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -101,7 +101,9 @@ def main() -> None:
         help="де зупинитися: page — сторінка входу, code — passkey і одноразовий код (типово — до token)",
     )
     login_new.add_argument(
-        "--bad-verifier", action="store_true", help="без --until: у POST /token чужий code_verifier (успіх — invalid_grant)"
+        "--bad-verifier",
+        action="store_true",
+        help="без --until: у POST /token чужий code_verifier (успіх — invalid_grant)",
     )
     login_new.add_argument(
         "--resource", metavar="АДРЕСА", help="без --until: інший resource лише в POST /token (успіх — invalid_target)"
@@ -140,6 +142,14 @@ def main() -> None:
     tail.add_argument("count", nargs="?", type=_positive, default=20, metavar="N", help="скільки рядків (типово 20)")
     log_commands.add_parser(
         "verify", parents=[at], help="ланцюжок hash цілий чи перший зламаний seq; чи відкидає база UPDATE журналу"
+    )
+    canary_command = commands.add_parser(
+        "canary",
+        parents=[at],
+        help="мітки в усіх полях входу; пошук у відповідях, журналі й виводі сервера; знахідка — код 1",
+    )
+    canary_command.add_argument(
+        "--no-exceptions", action="store_true", help="зняти винятки Echo (id, redirect_uris, state, адреса в Location)"
     )
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
@@ -181,6 +191,8 @@ def main() -> None:
                 _Bad(args.bad_origin, args.bad_verifier, args.resource),
             )
         )
+    if args.command == "canary":
+        sys.exit(canary.run(args.at, not args.no_exceptions))
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
