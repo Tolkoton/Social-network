@@ -318,13 +318,22 @@ def _profile_file(profile: str) -> dict[str, object]:
 
 # Профіль local — сервер на цій машині, а база й сервіси Google ті самі, що в dev: [env] і [ops] — з dev.
 _BASED_ON = {"local": "dev"}
+CLOUD_RUN_ONLY = "DB_IAM_USER"
+
+
+def _cloud_run_only(profile: str) -> str:
+    """DB_IAM_USER з [env] профілю (і його основи) — для показу в `vn about`; у середовище vn він не йде."""
+    value = ""
+    for layer in (name for name in (_BASED_ON.get(profile), profile) if name is not None):
+        value = _strings(layer, _profile_file(layer)["env"], "env").get(CLOUD_RUN_ONLY, value)
+    return value
 
 
 def _apply_profile(profile: str) -> dict[str, str]:
     """[env] з deploy/ПРОФІЛЬ.toml і рядки .env з кореня — у os.environ; DATABASE_URL — лише з .env (немає — порожньо).
 
     Профіль local спершу бере [env] і [ops] з deploy/dev.toml, а поверх — [env] з deploy/local.toml (`BASE_URL`).
-    [ops] ops_account — у IMPERSONATE_SA. Повертає [secrets] самого профілю: змінна → назва секрету (без значень).
+    [ops] ops_account — у IMPERSONATE_SA. DB_IAM_USER у середовище не ставить: Connector — лише для Cloud Run. Повертає [secrets] самого профілю: змінна → назва секрету (без значень).
     Та сама назва з різним значенням у профілі й .env — відмова з назвою файла, звідки значення профілю:
     пріоритету немає, щоб розбіжність не сховалася.
     """
@@ -353,6 +362,8 @@ def _apply_profile(profile: str) -> dict[str, str]:
     os.environ.update(env)
     os.environ.update(dotenv)
     os.environ["DATABASE_URL"] = dotenv.get("DATABASE_URL", "")
+    # Connector з IAM — лише для Cloud Run: vn у базу ходить з DATABASE_URL, без .env — ConfigRefused, не IAM.
+    os.environ.pop(CLOUD_RUN_ONLY, None)
     if profile == "local" and not os.environ.get("SIGNING_KEY"):
         os.environ["SIGNING_KEY"] = _local_signing_key(ROOT / ".cache" / "vn" / "local" / "signing.key")
     return secrets
@@ -415,7 +426,7 @@ def _about(profile: str, secrets: dict[str, str], check_ready: bool) -> int:
     print(f"проєкт: {settings.gcp_project or 'порожньо'}")
     print(f"Cloud SQL: {settings.cloudsql_instance or 'порожньо'}")
     print(f"база в Cloud SQL: {settings.db_name or 'порожньо'}")
-    print(f"IAM-користувач бази: {settings.db_iam_user or 'порожньо'}")
+    print(f"IAM-користувач бази (лише Cloud Run): {_cloud_run_only(profile) or 'порожньо'}")
     print(f"бакет карантину: {settings.quarantine_bucket or 'порожньо'}")
     print(f"бакет оригіналів: {settings.originals_bucket or 'порожньо'}")
     print(f"шаблон Model Armor: {settings.armor_template or 'порожньо'}")
