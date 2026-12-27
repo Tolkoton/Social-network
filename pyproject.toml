@@ -5,6 +5,7 @@ description = "Мережа вітрин: сервер для agents і люде
 requires-python = ">=3.12"
 dependencies = [
     "cloud-sql-python-connector>=1.24.4",
+    "cryptography>=51.0.1",
     "google-auth>=2.63.7",
     "google-cloud-logging>=3.17.3",
     "google-cloud-modelarmor>=0.7.5",
@@ -16,13 +17,14 @@ dependencies = [
     "psycopg[binary]>=3.3.11",
     "starlette>=1.11.2",
     "uvicorn>=0.58.0",
+    "webauthn>=3.1.0",
 ]
 
 [project.scripts]
 vn = "ops.cli:main"
 
 [dependency-groups]
-dev = ["ruff", "mypy", "import-linter"]
+dev = ["ruff", "mypy", "import-linter", "cbor2>=6.3.0"]
 
 [build-system]
 requires = ["hatchling"]

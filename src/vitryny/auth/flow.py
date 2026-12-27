@@ -3,6 +3,9 @@
 `seal`: JSON із полями `Flow` (без назви програми) і часом видачі, base64url, крапка, HMAC-SHA256 ключем
 `SIGNING_KEY` (base64url). `unseal`: підпис не той, вигляд не той чи минуло 10 хвилин — `Refusal`
 `invalid_request` без переходу. Назву програми й те, чи вона ще активна, наступний крок бере з `client` знову.
+
+`seal_payload` і `unseal_payload` — та сама печатка для інших полів (церемонія passkey, `auth/passkey.py`):
+різні набори ключів не переплутати — `unseal_payload` вимагає точно свій набір.
 """
 
 import base64
@@ -15,7 +18,7 @@ import time
 from vitryny.auth.authorize import Flow, Refusal
 from vitryny.base import config
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, EchoForm, EchoRefused
+from vitryny.out.values import Echo, EchoForm, EchoRefused, Sealed
 
 LIFETIME = 600  # секунд: скільки діє сторінка входу
 _SKEW = 60  # секунд: час видачі трохи попереду — годинники екземплярів Cloud Run
@@ -24,43 +27,30 @@ _KEYS = frozenset({"client_id", "redirect_uri", "code_challenge", "state", "issu
 
 def seal(flow: Flow) -> str:
     """Підписаний рядок з полями `flow` і часом видачі; знаки лише base64url і крапка."""
-    payload = {
+    payload: dict[str, object] = {
         "client_id": flow.client_id,
         "redirect_uri": flow.redirect_uri.value,
         "code_challenge": flow.code_challenge,
         "state": None if flow.state is None else flow.state.value,
-        "issued_at": int(time.time()),
     }
-    body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
-    return body + "." + _b64(_sign(body))
+    return seal_payload(payload).value
 
 
 def unseal(s: str) -> Flow | Refusal:
     """`Flow` з печатки, якщо підпис ключа `SIGNING_KEY` збігся й минуло не більше 10 хвилин; інакше `Refusal`."""
     refused = Refusal(Fixed("oauth.error.invalid_request"))
-    body, dot, signature = s.partition(".")
-    if not dot:
+    payload = unseal_payload(s, _KEYS)
+    if payload is None:
         return refused
-    try:
-        if not hmac.compare_digest(_unb64(signature), _sign(body)):
-            return refused
-        payload = json.loads(_unb64(body))
-    except (ValueError, binascii.Error):
-        return refused
-    if not isinstance(payload, dict) or set(payload) != _KEYS:
-        return refused
-    client_id, redirect, challenge, state, issued = (
+    client_id, redirect, challenge, state = (
         payload["client_id"],
         payload["redirect_uri"],
         payload["code_challenge"],
         payload["state"],
-        payload["issued_at"],
     )
-    if isinstance(issued, bool) or not isinstance(issued, int):
+    if not isinstance(client_id, str) or not isinstance(challenge, str) or not isinstance(redirect, str):
         return refused
-    if not -_SKEW <= int(time.time()) - issued <= LIFETIME:
-        return refused
-    if not isinstance(client_id, str) or not isinstance(challenge, str):
+    if state is not None and not isinstance(state, str):
         return refused
     try:
         return Flow(
@@ -71,6 +61,33 @@ def unseal(s: str) -> Flow | Refusal:
         )
     except EchoRefused:
         return refused
+
+
+def seal_payload(payload: dict[str, object]) -> Sealed:
+    """Печатка полів `payload` (JSON) з часом видачі `issued_at`: base64url тіла, крапка, base64url HMAC-SHA256."""
+    body = _b64(json.dumps({**payload, "issued_at": int(time.time())}, separators=(",", ":"), sort_keys=True).encode())
+    return Sealed(body + "." + _b64(_sign(body)))
+
+
+def unseal_payload(s: str, keys: frozenset[str]) -> dict[str, object] | None:
+    """Поля печатки (з `issued_at`), якщо підпис збігся, ключі — точно `keys` і минуло не більше 10 хвилин; інакше None."""
+    body, dot, signature = s.partition(".")
+    if not dot:
+        return None
+    try:
+        if not hmac.compare_digest(_unb64(signature), _sign(body)):
+            return None
+        payload = json.loads(_unb64(body))
+    except (ValueError, binascii.Error):
+        return None
+    if not isinstance(payload, dict) or set(payload) != keys:
+        return None
+    issued = payload["issued_at"]
+    if isinstance(issued, bool) or not isinstance(issued, int):
+        return None
+    if not -_SKEW <= int(time.time()) - issued <= LIFETIME:
+        return None
+    return payload
 
 
 def _sign(body: str) -> bytes:

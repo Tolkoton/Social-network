@@ -4,10 +4,15 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import Enum
+from urllib.parse import urlsplit
 
 from vitryny.base import config, ids
 
 _PATH = re.compile(r"(?:/[A-Za-z0-9._~/-]*)?")
+# base64url 32 байтів без `=`: 43 знаки, останній — з 16 (низькі 2 біти нульові).
+_SECRET = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
+# Печатка сервера (`auth/flow.py`): base64url тіла, крапка, base64url HMAC-SHA256 (32 байти).
+_SEALED = re.compile(r"[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
 _CODE = re.compile(r"[a-z0-9_.-]{1,64}")
 
 
@@ -60,6 +65,8 @@ class Moment:
             raise TypeError("Moment: не час")
         if self.value.tzinfo is not UTC:
             raise ValueError("Moment: не в UTC")
+
+
 _ECHO_TEXT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # RFC 3986: unreserved, reserved без `#`, і `%` для кодування.
 _ECHO_URI = re.compile(r"[A-Za-z0-9._~:/?\[\]@!$&'()*+,;=%-]{1,512}")
@@ -164,3 +171,41 @@ class Link:
         if not base_url:
             raise LinkRefused("Link: BASE_URL порожній")
         return base_url + self.path
+
+
+@dataclass(frozen=True)
+class Secret:
+    """Разовий рядок сервера для програми чи телефона: 32 байти base64url (`base/ids.py: secret`), 43 знаки.
+
+    Ним код (а з карткою 12 — token) іде програмі й challenge — телефону. У журнал і вивід сервера не йде.
+    Не такий рядок — ValueError без значення.
+    """
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or _SECRET.fullmatch(self.value) is None:
+            raise ValueError("Secret: не 32 байти base64url")
+
+
+@dataclass(frozen=True)
+class Sealed:
+    """Печатка сервера (`auth/flow.py`): base64url тіла, крапка, base64url підпису. Не такий рядок — ValueError."""
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str) or _SEALED.fullmatch(self.value) is None:
+            raise ValueError("Sealed: не печатка сервера")
+
+
+@dataclass(frozen=True)
+class Host:
+    """Хост `BASE_URL` — rp id WebAuthn. Порожній BASE_URL — LinkRefused."""
+
+    @property
+    def name(self) -> str:
+        host = urlsplit(Link("").url).hostname
+        if not host:
+            raise LinkRefused("Host: у BASE_URL немає хоста")
+        return host

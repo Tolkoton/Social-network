@@ -5,13 +5,15 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import BaseRoute, Route
 
-from vitryny.auth import metadata
+from vitryny.auth import metadata, passkey
 from vitryny.auth.authorize import Refusal, check
 from vitryny.auth.register import register as register_client
 from vitryny.mcp.server import endpoint as mcp_endpoint
 from vitryny.out.encode import Value, json_response, redirect_response
+from vitryny.out.errors import ErrorCode, refusal_record
+from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, Link
+from vitryny.out.values import Echo, Link, Secret
 from vitryny.pages import login
 
 
@@ -49,6 +51,29 @@ async def authorize(request: Request) -> Response:
     return redirect_response(result.redirect, query)
 
 
+async def passkey_options(request: Request) -> Response:
+    """Параметри створення passkey для сторінки входу; печатка `flow` не годиться — 400 `rejection`."""
+    record = await run_in_threadpool(passkey.options, await request.body())
+    if record is None:
+        return json_response(refusal_record(OutRefusal(ErrorCode.REJECTION)), 400)
+    return json_response(record)
+
+
+async def passkey_new(request: Request) -> Response:
+    """Відповідь телефона: 303 на адресу програми з одноразовим `code` і `state` або сторінка `rejection`."""
+    created = await run_in_threadpool(passkey.new, await request.body())
+    if created is None:
+        return login.rejected()
+    query: dict[str, Fixed | Echo | Secret] = {"code": created.code}
+    if created.state is not None:
+        query["state"] = created.state
+    return redirect_response(created.redirect, query, 303)
+
+
+async def passkey_script(request: Request) -> Response:
+    return login.script()
+
+
 ROUTES: list[BaseRoute] = [
     # Усі методи йдуть в обробник: GET і решта — 405 `absence` з рядком у виводі сервера.
     Route("/mcp", mcp_endpoint, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]),
@@ -57,4 +82,7 @@ ROUTES: list[BaseRoute] = [
     Route("/.well-known/oauth-authorization-server", authorization_server, methods=["GET"]),
     Route("/register", register, methods=["POST"]),
     Route("/authorize", authorize, methods=["GET"]),
+    Route("/passkey/new/options", passkey_options, methods=["POST"]),
+    Route("/passkey/new", passkey_new, methods=["POST"]),
+    Route("/static/passkey.js", passkey_script, methods=["GET"]),
 ]

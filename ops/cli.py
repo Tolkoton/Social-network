@@ -12,16 +12,17 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import psycopg
 import uvicorn
 
-from ops import ready
+from ops import passkey, ready
 from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -37,6 +38,9 @@ MCP_VERSION = "2026-07-28"
 DEFAULT_REDIRECT = "http://127.0.0.1:8766/cb"
 SIGNING_KEY_BYTES = 32
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+_FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
+_CODE = re.compile(r"[A-Za-z0-9_-]{43}")
+BAD_ORIGIN = "https://zq7mark.invalid"
 
 
 def main() -> None:
@@ -46,10 +50,14 @@ def main() -> None:
     at.add_argument("--at", choices=PROFILES, default=argparse.SUPPRESS, help="профіль: local (типово) чи dev")
     commands = parser.add_subparsers(dest="command", required=True)
     about = commands.add_parser(
-        "about", parents=[at], help="профіль, адреса, регіон, база, назви ресурсів Google; дві перевірки відмови config.load"
+        "about",
+        parents=[at],
+        help="профіль, адреса, регіон, база, назви ресурсів Google; дві перевірки відмови config.load",
     )
     about.add_argument("--ready", action="store_true", help="як vitryny-ops спитати Google, чи є кожен ресурс профілю")
-    commands.add_parser("serve", parents=[at], help="сервер create_app в uvicorn на хості й порті з BASE_URL, без журналу запитів")
+    commands.add_parser(
+        "serve", parents=[at], help="сервер create_app в uvicorn на хості й порті з BASE_URL, без журналу запитів"
+    )
     call = commands.add_parser("call", parents=[at], help="запит до сервера: код, Location, Content-Type, тіло JSON")
     call.add_argument("method", metavar="МЕТОД", help="GET, POST, …")
     call.add_argument("path", metavar="ШЛЯХ", help="шлях від BASE_URL, з /")
@@ -68,7 +76,9 @@ def main() -> None:
     oauth = commands.add_parser("oauth", help="вхід програми agent: register")
     oauth_commands = oauth.add_subparsers(dest="oauth_command", required=True)
     oauth_register = oauth_commands.add_parser(
-        "register", parents=[at], help="POST /register (DCR): код і тіло; client_id — у .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json"
+        "register",
+        parents=[at],
+        help="POST /register (DCR): код і тіло; client_id — у .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json",
     )
     oauth_register.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я програми: [a-z0-9_-], до 64 знаків")
     oauth_register.add_argument(
@@ -79,10 +89,19 @@ def main() -> None:
     login_new = login_commands.add_parser(
         "new",
         parents=[at],
-        help="реєстрація (як oauth register), PKCE і GET /authorize: код, Location, «знайдено» чи «немає» для слів сторінок",
+        help="реєстрація (як oauth register), PKCE і GET /authorize: код, Location, «знайдено» чи «немає» для слів сторінок;"
+        " з --until code далі програмний passkey: номер a-… і «код отримано»",
     )
     login_new.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я програми: [a-z0-9_-], до 64 знаків")
-    login_new.add_argument("--until", required=True, choices=("page",), help="до якого кроку йти: page — сторінка входу")
+    login_new.add_argument(
+        "--until",
+        required=True,
+        choices=("page", "code"),
+        help="до якого кроку йти: page — сторінка входу, code — passkey і одноразовий код",
+    )
+    login_new.add_argument(
+        "--bad-origin", action="store_true", help=f"з --until code: clientData з чужим origin ({BAD_ORIGIN})"
+    )
     login_new.add_argument("--pkce", choices=("S256", "plain"), default="S256", help="метод PKCE (типово S256)")
     login_new.add_argument(
         "--redirect", metavar="АДРЕСА", help=f"адреса в запиті authorize, інша за зареєстровану ({DEFAULT_REDIRECT})"
@@ -93,7 +112,9 @@ def main() -> None:
         "status", parents=[at], help="версія PostgreSQL, база, ХОСТ:ПОРТ/БАЗА, застосовані, нові й змінені міграції"
     )
     database_commands.add_parser(
-        "migrate", parents=[at], help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated"
+        "migrate",
+        parents=[at],
+        help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated",
     )
     log = commands.add_parser("log", help="журнал подій: tail чи verify")
     log_commands = log.add_subparsers(dest="log_command", required=True)
@@ -121,7 +142,7 @@ def main() -> None:
     if args.command == "oauth":
         sys.exit(_oauth_register(args.at, args.name, args.redirect))
     if args.command == "login":
-        sys.exit(_login_new(args.at, args.name, args.pkce, args.redirect))
+        sys.exit(_login_new(args.at, args.name, args.pkce, args.redirect, args.until, args.bad_origin))
     if args.command == "db":
         sys.exit(_db(args.db_command))
     if args.command == "log":
@@ -303,7 +324,9 @@ def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
 
 def _log(command: str, count: int) -> int:
     """vn log tail [N] | verify."""
-    return _with_db(f"vn log {command}", lambda conn: _log_tail(conn, count) if command == "tail" else _log_verify(conn))
+    return _with_db(
+        f"vn log {command}", lambda conn: _log_tail(conn, count) if command == "tail" else _log_verify(conn)
+    )
 
 
 def _log_tail(conn: psycopg.Connection[tuple[object, ...]], count: int) -> int:
@@ -318,7 +341,9 @@ def _log_tail(conn: psycopg.Connection[tuple[object, ...]], count: int) -> int:
         return 0
     for seq, at, type, showcase, refs, codes, nums, prev, digest in rows:
         moment = at.astimezone(UTC).isoformat() if isinstance(at, datetime) else "?"
-        listed = [",".join(str(item) for item in part) if isinstance(part, list) and part else "—" for part in (refs, codes)]
+        listed = [
+            ",".join(str(item) for item in part) if isinstance(part, list) and part else "—" for part in (refs, codes)
+        ]
         plain = json.dumps(nums, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         print(" ".join(str(part) for part in (seq, moment, type, showcase or "—", *listed, plain, prev, digest)))
     return 0
@@ -601,18 +626,96 @@ def _oauth_register(profile: str, name: str, redirect: str) -> int:
     return done if isinstance(done, int) else 0
 
 
-def _login_new(profile: str, name: str, pkce: str, redirect: str | None) -> int:
+@dataclass(frozen=True)
+class _Ceremony:
+    """Кроки passkey після сторінки входу: відповіді сервера й те, що зробив програмний passkey."""
+
+    options: httpx.Response | None
+    made: passkey.Made | None = None
+    rp_id: str = ""
+    created: httpx.Response | None = None
+    refused: str = ""
+
+
+def _ceremony(client: httpx.Client, base_url: str, page: str, bad_origin: bool) -> _Ceremony:
+    """options → програмний passkey → POST /passkey/new (без переходу за Location)."""
+    found = _FLOW_FIELD.search(page)
+    if found is None:
+        return _Ceremony(None, refused="на сторінці немає поля flow")
+    flow = found.group(1)
+    options = client.post("/passkey/new/options", data={"flow": flow})
+    given = options.json() if options.status_code == 200 else None
+    if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+        return _Ceremony(options, refused="у відповіді немає параметрів")
+    try:
+        made = passkey.create(given.get("options"), BAD_ORIGIN if bad_origin else base_url)
+    except passkey.PasskeyRefused as refused:
+        return _Ceremony(options, refused=str(refused))
+    rp = given["options"]["rp"]["id"]
+    created = client.post(
+        "/passkey/new", data={"flow": flow, "ceremony": given["ceremony"], "credential": json.dumps(made.credential)}
+    )
+    return _Ceremony(options, made, rp, created)
+
+
+def _showcase_exists(showcase: str) -> str:
+    """Чи є вітрина в базі: «створено», «не створено» чи чому не видно (без тексту psycopg)."""
+    try:
+        with db.connect() as conn:
+            row = conn.execute("SELECT count(*) FROM showcase WHERE id = %s", (showcase,)).fetchone()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        return f"не перевірено ({type(error).__name__})"
+    return "створено" if row is not None and row[0] else "не створено"
+
+
+def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_origin: bool) -> int:
+    """Друкує кроки passkey: коди, номер a-…, «код отримано» (сам код — ні); ключ — у файл, коли сервер прийняв."""
+    print("passkey:")
+    if steps.options is not None:
+        print(f"options: код {steps.options.status_code}")
+    if steps.made is None or steps.created is None:
+        print(f"vn login new: {steps.refused}", file=sys.stderr)
+        return 1
+    print(f"вітрина: {steps.made.showcase}")
+    print(f"origin у clientData: {BAD_ORIGIN if bad_origin else 'BASE_URL'}")
+    created = steps.created
+    print(f"/passkey/new: код {created.status_code}")
+    if created.status_code != 303:
+        print(f"rejection: {'знайдено' if b'rejection' in created.content else 'немає'}")
+        print(f"вітрину {steps.made.showcase}: {_showcase_exists(steps.made.showcase)}")
+        return 0 if bad_origin and created.status_code == 400 else 1
+    location = created.headers.get("location", "")
+    base, _, query = location.partition("?")
+    fields = parse_qs(query, keep_blank_values=True)
+    codes, states = fields.get("code", []), fields.get("state", [])
+    print(f"адреса програми: {'та сама' if base == DEFAULT_REDIRECT else 'інша'}")
+    got = len(codes) == 1 and _CODE.fullmatch(codes[0]) is not None
+    print("код отримано" if got else "коду немає")
+    print(f"state: {'збігся' if states == [state] else 'не збігся'}")
+    print(f"вітрину {steps.made.showcase}: {_showcase_exists(steps.made.showcase)}")
+    path = ROOT / ".cache" / "vn" / profile / "passkeys" / f"{name}.json"
+    passkey.save(path, steps.made, steps.rp_id)
+    print(f"збережено: .cache/vn/{profile}/passkeys/{name}.json")
+    return 0 if got and states == [state] and base == DEFAULT_REDIRECT and not bad_origin else 1
+
+
+def _login_new(profile: str, name: str, pkce: str, redirect: str | None, until: str, bad_origin: bool) -> int:
     """Реєстрація як vn oauth register, далі GET /authorize з PKCE і state: код, Location і слова сторінок.
 
     PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
     `--redirect` — адреса в запиті authorize, інша за зареєстровану. Слова — кожен рядок `pages/words.py`:
-    «знайдено» чи «немає» в тілі відповіді.
+    «знайдено» чи «немає» в тілі відповіді. `--until code` — далі options, програмний passkey
+    (`ops/passkey.py`) і `POST /passkey/new`: номер a-… і «код отримано»; `--bad-origin` — clientData з чужим
+    origin, успіх — відмова `rejection` і вітрини немає.
     """
     command = "vn login new"
     try:
         _agent_path(profile, name)
     except AgentMissing as missing:
         print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    if bad_origin and until != "code":
+        print(f"{command}: --bad-origin — лише з --until code", file=sys.stderr)
         return 2
     verifier = random.token_urlsafe(32)
     challenge = (
@@ -622,13 +725,13 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None) -> int:
     )
     state = random.token_urlsafe(16)
 
-    def send(base_url: str) -> tuple[httpx.Response, httpx.Response | None]:
+    def send(base_url: str) -> tuple[httpx.Response, httpx.Response | None, _Ceremony | None]:
         with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
             registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
             body = registration.json() if registration.status_code == 201 else None
             client_id = body.get("client_id") if isinstance(body, dict) else None
             if not isinstance(client_id, str):
-                return registration, None
+                return registration, None, None
             params = {
                 "response_type": "code",
                 "client_id": client_id,
@@ -638,12 +741,15 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None) -> int:
                 "resource": base_url + "/mcp",
                 "state": state,
             }
-            return registration, client.get("/authorize", params=params)
+            page = client.get("/authorize", params=params)
+            if until != "code" or page.status_code != 200:
+                return registration, page, None
+            return registration, page, _ceremony(client, base_url, page.text, bad_origin)
 
     answers = _reach(profile, command, send)
     if isinstance(answers, int):
         return answers
-    registration, page = answers
+    registration, page, steps = answers
     print("реєстрація:")
     done = _registered(command, profile, name, DEFAULT_REDIRECT, registration)
     if isinstance(done, int):
@@ -658,7 +764,12 @@ def _login_new(profile: str, name: str, pkce: str, redirect: str | None) -> int:
     text = page.text
     for word in WORDS.values():
         print(f"{word}: {'знайдено' if word in text else 'немає'}")
-    return 0
+    if until != "code":
+        return 0
+    if steps is None:
+        print(f"{command}: сторінки входу немає", file=sys.stderr)
+        return 1
+    return _print_ceremony(profile, name, state, steps, bad_origin)
 
 
 def _agent_token(profile: str, name: str) -> str:

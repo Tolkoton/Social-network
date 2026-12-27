@@ -86,6 +86,12 @@ def check(params: Sequence[tuple[str, str]]) -> Flow | Refusal:
     return Flow(client_ids[0], redirect, challenges[0], state, name)
 
 
+def still_valid(flow: Flow) -> bool:
+    """Програма з печатки `flow` ще активна, і її адреса ще з реєстрації (наступні кроки після сторінки входу)."""
+    client = _client(flow.client_id)
+    return client is not None and flow.redirect_uri.value in client[1]
+
+
 def _client(client_id: str) -> tuple[str | None, list[str]] | None:
     """Назва й адреси активної програми `k-`; не номер, немає чи не активна — None."""
     try:

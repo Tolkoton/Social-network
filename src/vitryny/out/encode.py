@@ -1,6 +1,8 @@
 """Один вихід (замок 4): кожна відповідь JSON складається тут із типів `out`, без типу «довільний рядок».
 
-Перехід на адресу програми (`Location` відмови authorize) складає лише `redirect_response` з `Echo` і `Fixed`.
+Перехід на адресу програми (`Location` відмови authorize, код після passkey) складає лише `redirect_response`
+з `Echo`, `Fixed` і `Secret`. Параметри створення passkey для телефона — теж запис `out`: challenge і `user.id` —
+`Secret`, rp id — `Host`, печатка церемонії — `Sealed`.
 
 `Code`, `Day`, `Moment` уже є в `out/values.py`, а `Label` ще немає (Docs/conventions.md, «Вихід»);
 у `Value` вони стануть з першою tool, яка їх віддасть. `Id` віддає реєстрація програми (`client_id`).
@@ -16,20 +18,50 @@ from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, EchoForm, Flag, Id, Link, Num
+from vitryny.out.values import Echo, EchoForm, Flag, Host, Id, Link, Num, Sealed, Secret
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
-    ErrorCode | FieldName | Link | Fixed | Num | Flag | Echo | Id | Encoded | None | tuple[Value, ...] | Mapping[str, Value]
+    ErrorCode
+    | FieldName
+    | Link
+    | Fixed
+    | Num
+    | Flag
+    | Echo
+    | Id
+    | Secret
+    | Sealed
+    | Host
+    | Encoded
+    | None
+    | tuple[Value, ...]
+    | Mapping[str, Value]
 )
 type HeaderValue = Fixed | Link | tuple[Fixed | Link, ...]
 
 _FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _HEADER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
-# Ключі протоколів, які пишуться camelCase (MCP, JSON Schema); решта ключів — назви наших полів.
+# Ключі протоколів, які пишуться camelCase (MCP, JSON Schema, WebAuthn); решта ключів — назви наших полів.
 _PROTOCOL_KEYS = frozenset(
-    {"additionalProperties", "inputSchema", "isError", "maxLength", "protocolVersion", "serverInfo", "structuredContent"}
+    {
+        "additionalProperties",
+        "inputSchema",
+        "isError",
+        "maxLength",
+        "protocolVersion",
+        "serverInfo",
+        "structuredContent",
+        "authenticatorSelection",
+        "displayName",
+        "excludeCredentials",
+        "pubKeyCredParams",
+        "requireResidentKey",
+        "residentKey",
+        "userVerification",
+    }
 )
+_REDIRECTS = frozenset({302, 303})
 _JSON = "application/json"
 
 type _Plain = str | int | bool | None | list[_Plain] | dict[str, _Plain]
@@ -57,26 +89,31 @@ def json_response(record: Value, status: int = 200, headers: Mapping[str, Header
     )
 
 
-def redirect_response(to: Echo, query: Mapping[str, Fixed | Echo]) -> Response:
-    """302 на адресу програми (`Echo` адреси) з полями рядка запиту: `Fixed` чи `Echo` `state`. Тіла немає.
+def redirect_response(to: Echo, query: Mapping[str, Fixed | Echo | Secret], status: int = 302) -> Response:
+    """302 (чи 303 — після POST форми) на адресу програми (`Echo` адреси) з полями рядка запиту:
+    `Fixed`, `Echo` `state` чи `Secret` (одноразовий код). Тіла немає.
 
     Рядок запиту адреси, якщо він є, лишається: поля дописуються через `&` (RFC 6749, розділ 3.1.2).
     """
     if not isinstance(to, Echo) or to.form is not EchoForm.REDIRECT_URI:
         raise TypeError("redirect_response: адреса — не Echo адреси")
+    if status not in _REDIRECTS:
+        raise TypeError("redirect_response: статус не 302 і не 303")
     fields: list[tuple[str, str]] = []
     for name, value in query.items():
         if not isinstance(name, str) or _FIELD_NAME.fullmatch(name) is None:
             raise TypeError("redirect_response: назва поля не наша")
         if isinstance(value, Fixed):
             fields.append((name, value.text))
-        elif isinstance(value, Echo) and value.form is EchoForm.STATE and isinstance(value.value, str):
-            fields.append((name, value.value))
+        elif isinstance(value, Secret) or (
+            isinstance(value, Echo) and value.form is EchoForm.STATE and isinstance(value.value, str)
+        ):
+            fields.append((name, str(value.value)))
         else:
-            raise TypeError(f"redirect_response: тип {type(value).__name__} не Fixed і не Echo state")
+            raise TypeError(f"redirect_response: тип {type(value).__name__} не Fixed, не Echo state і не Secret")
     base = str(to.value)
     separator = "" if base.endswith(("?", "&")) else "&" if "?" in base else "?"
-    return Response(status_code=302, headers={"Location": base + separator + urlencode(fields, quote_via=quote)})
+    return Response(status_code=status, headers={"Location": base + separator + urlencode(fields, quote_via=quote)})
 
 
 def _plain(value: object) -> _Plain:
@@ -91,8 +128,10 @@ def _plain(value: object) -> _Plain:
         return value.text
     if isinstance(value, Link):
         return value.url
-    if isinstance(value, Num | Flag | Echo | Id):
+    if isinstance(value, Num | Flag | Echo | Id | Secret | Sealed):
         return value.value
+    if isinstance(value, Host):
+        return value.name
     if isinstance(value, Encoded):
         return encode(value.record).decode("utf-8")
     if isinstance(value, tuple):

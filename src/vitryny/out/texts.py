@@ -26,6 +26,11 @@ TEXTS: dict[str, str] = {
     "oauth.error.invalid_request": "invalid_request",
     "oauth.error.unsupported_response_type": "unsupported_response_type",
     "oauth.error.invalid_target": "invalid_target",
+    # WebAuthn Level 3: назва rp (як `site.title` у pages/words.py), значення параметрів створення passkey.
+    "webauthn.rp.name": "Мережа вітрин",
+    "webauthn.type.public_key": "public-key",
+    "webauthn.required": "required",
+    "webauthn.attestation.none": "none",
     # RFC 9110, заголовок Allow для 405.
     "http.method.post": "POST",
     # JSON-RPC 2.0: версія і повідомлення помилок (розділ 5.1).

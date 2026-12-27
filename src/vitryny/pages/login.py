@@ -2,19 +2,25 @@
 
 Назва — чужий текст (`client_name` реєстрації): лише тут, на сторінці для людини, і екранована. Інших слів,
 крім `pages/words.py`, немає. Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`).
-Кнопки ще нічого не надсилають: passkey дасть картка 11. Сторінка нічого не пише ні в базу, ні в журнал.
+Кнопка «Створити вітрину» — `static/passkey.js` (`/static/passkey.js`, без сторонніх бібліотек): бере параметри
+з `POST /passkey/new/options`, викликає `navigator.credentials.create` і надсилає форму на `POST /passkey/new`
+з полями `flow`, `ceremony`, `credential`. «У мене вже є вітрина» ще нічого не робить. Сама сторінка нічого
+не пише ні в базу, ні в журнал. Відмова passkey — сторінка з кодом `rejection` (`rejected`).
 """
 
 from html import escape
+from pathlib import Path
 
-from starlette.responses import HTMLResponse
+from starlette.responses import HTMLResponse, Response
 
 from vitryny.auth.authorize import Flow
 from vitryny.auth.flow import seal
+from vitryny.out.errors import ErrorCode
 from vitryny.out.texts import Fixed
 from vitryny.pages.words import WORDS
 
 _HEADERS = {"Content-Security-Policy": "default-src 'self'", "Cache-Control": "no-store"}
+_SCRIPT = (Path(__file__).parent / "static" / "passkey.js").read_bytes()
 
 
 def page(flow: Flow) -> HTMLResponse:
@@ -22,11 +28,14 @@ def page(flow: Flow) -> HTMLResponse:
     name = "" if flow.client_name is None else f"<h1>{escape(flow.client_name, quote=True)}</h1>\n"
     body = (
         f"{name}<p>{_word('login.sentence')}</p>\n"
-        '<form>\n'
+        '<form id="login" method="post" action="/passkey/new">\n'
         f'<input type="hidden" name="flow" value="{seal(flow)}">\n'
-        f'<p><button type="button">{_word("login.create")}</button></p>\n'
+        '<input type="hidden" name="ceremony" value="">\n'
+        '<input type="hidden" name="credential" value="">\n'
+        f'<p><button type="button" id="create">{_word("login.create")}</button></p>\n'
         f'<p><button type="button">{_word("login.existing")}</button></p>\n'
         "</form>\n"
+        '<script src="/static/passkey.js"></script>\n'
     )
     return HTMLResponse(_document(body), headers=_HEADERS)
 
@@ -34,6 +43,16 @@ def page(flow: Flow) -> HTMLResponse:
 def refused(error: Fixed) -> HTMLResponse:
     """400: сторінка з кодом OAuth і без переходу — програма чи адреса непевні."""
     return HTMLResponse(_document(f"<p>{escape(error.text)}</p>\n"), status_code=400, headers=_HEADERS)
+
+
+def rejected() -> HTMLResponse:
+    """400: сторінка з кодом `rejection` — passkey не прийнято, нічого не створено."""
+    return HTMLResponse(_document(f"<p>{escape(ErrorCode.REJECTION.value)}</p>\n"), status_code=400, headers=_HEADERS)
+
+
+def script() -> Response:
+    """`/static/passkey.js` сторінки входу."""
+    return Response(_SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 def _word(key: str) -> str:
