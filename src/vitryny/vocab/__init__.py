@@ -16,6 +16,9 @@ Connection = psycopg.Connection[tuple[object, ...]]
 
 DATA = Path(__file__).resolve().parent / "data"
 VERSION_HI = 2**31 - 1  # version — int у базі
+# Переліки tool `vocab`, яких у таблиці немає: строки картки (`settings/start.py`) і самі групи словника.
+# Групи з такою назвою в словнику бути не може — `vn vocab load` її не прийме.
+OWN_LISTS = frozenset({"terms", "groups"})
 
 
 class Refused(Exception):
@@ -81,6 +84,20 @@ def group(tx: Connection, grp: str) -> list[tuple[Code, Label]]:
             found.append((Code(value), _label(name)))
         except ValueError:
             raise Broken("vocab: код у таблиці code не Code") from None
+    return found
+
+
+def groups(tx: Connection) -> list[tuple[Code, int]]:
+    """Групи словника за назвою і скільки в кожній кодів."""
+    rows = tx.execute("SELECT grp, count(*) FROM code GROUP BY grp ORDER BY grp").fetchall()
+    found: list[tuple[Code, int]] = []
+    for name, count in rows:
+        if not isinstance(name, str) or not isinstance(count, int) or isinstance(count, bool):
+            raise Broken("vocab: група в таблиці code не рядок")
+        try:
+            found.append((Code(name), count))
+        except ValueError:
+            raise Broken("vocab: група в таблиці code не Code") from None
     return found
 
 

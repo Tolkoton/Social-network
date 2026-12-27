@@ -14,12 +14,15 @@ _PATH = re.compile(r"(?:/[A-Za-z0-9._~/-]*)?")
 _SECRET = re.compile(r"[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
 # Печатка сервера (`auth/flow.py`): base64url тіла, крапка, base64url HMAC-SHA256 (32 байти).
 _SEALED = re.compile(r"[A-Za-z0-9_-]{1,4096}\.[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
-_CODE = re.compile(r"[a-z0-9_.-]{1,64}")
+# Код словника — малими; код країни ISO 3166-1 alpha-2 — рівно дві великі (`PT` у відповіді `search`, Docs/flow.md).
+_CODE = re.compile(r"[a-z0-9_.-]{1,64}|[A-Z]{2}")
 
 
 @dataclass(frozen=True)
 class Code:
-    """Код: латиниця малими, цифри, `_`, `.`, `-`, 1–64 знаки. Коди словника видає `vocab`.
+    """Код: латиниця малими, цифри, `_`, `.`, `-`, 1–64 знаки, або рівно дві великі латинські (країна, `PT`).
+
+    Коди словника видає `vocab`.
 
     Не рядок — TypeError, не той рядок — ValueError, обидва без значення.
     """
@@ -30,7 +33,7 @@ class Code:
         if not isinstance(self.value, str):
             raise TypeError("Code: не рядок")
         if _CODE.fullmatch(self.value) is None:
-            raise ValueError("Code: не [a-z0-9_.-] чи довший за 64")
+            raise ValueError("Code: не [a-z0-9_.-] до 64 і не [A-Z]{2}")
 
 
 @dataclass(frozen=True)

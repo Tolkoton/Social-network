@@ -1,7 +1,8 @@
 """Перелік tools: назва, опис `Fixed`, схема входу, обробник → запис `out`.
 
 Результат tool — `structuredContent` із записом і один блок `text` з тим самим записом через `encode`.
-Відмова — той самий вигляд із `{"error": {"code", "field"}}` і `isError: true`.
+Відмова — той самий вигляд із `{"error": {"code", "field"}}` і `isError: true`: замок 1 за схемою або `Refusal`
+від обробника.
 """
 
 from collections.abc import Callable, Mapping
@@ -11,13 +12,16 @@ from vitryny.auth.token import Access
 from vitryny.mcp import inputs
 from vitryny.mcp.about import about
 from vitryny.mcp.me import me
+from vitryny.mcp.vocab import FIELD as VOCAB_FIELD
+from vitryny.mcp.vocab import vocab_list
 from vitryny.out.encode import Encoded, Value
-from vitryny.out.errors import refusal_record
+from vitryny.out.errors import Refusal, refusal_record
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Flag
 
 # Обробник бере `Access` (None — лише для tool з `without_token`) і аргументи; номер вітрини — лише з `Access`.
-type Handler = Callable[[Access | None, Mapping[str, object]], Value]
+# Відмова обробника — `Refusal`, з тим самим виглядом, що й відмова за схемою.
+type Handler = Callable[[Access | None, Mapping[str, object]], Value | Refusal]
 
 
 @dataclass(frozen=True)
@@ -40,6 +44,12 @@ TOOLS: dict[str, Tool] = {
             without_token=True,
         ),
         Tool(Fixed("tool.me.name"), Fixed("tool.me.description"), inputs.Schema({}), me),
+        Tool(
+            Fixed("tool.vocab.name"),
+            Fixed("tool.vocab.description"),
+            inputs.Schema({VOCAB_FIELD: inputs.TextField(64)}),
+            vocab_list,
+        ),
     )
 }
 
@@ -58,10 +68,16 @@ def call(tool: Tool, access: Access | None, arguments: Mapping[str, object]) -> 
     """Результат `tools/call`: замок 1 за схемою, тоді обробник з `Access` token."""
     refusal = inputs.check(tool.schema, arguments)
     if refusal is not None:
-        refused: Value = refusal_record(refusal)
-        return {"content": (_text(refused),), "structuredContent": refused, "isError": Flag(True)}
+        return _refused(refusal)
     record = tool.handler(access, arguments)
+    if isinstance(record, Refusal):
+        return _refused(record)
     return {"content": (_text(record),), "structuredContent": record}
+
+
+def _refused(refusal: Refusal) -> Value:
+    refused: Value = refusal_record(refusal)
+    return {"content": (_text(refused),), "structuredContent": refused, "isError": Flag(True)}
 
 
 def _text(record: Value) -> Value:

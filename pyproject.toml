@@ -24,7 +24,14 @@ dependencies = [
 vn = "ops.cli:main"
 
 [dependency-groups]
-dev = ["ruff", "mypy", "import-linter", "cbor2>=6.3.0"]
+dev = [
+    "ruff",
+    "mypy",
+    "import-linter",
+    "cbor2>=6.3.0",
+    "babel>=2.19.0",
+    "pycountry>=26.2.16",
+]
 
 [build-system]
 requires = ["hatchling"]

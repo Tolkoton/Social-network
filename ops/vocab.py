@@ -1,13 +1,19 @@
-"""`vn vocab load|show` і завантаження словника після `vn db migrate` (Docs/conventions.md, «`vn`»).
+"""`vn vocab load|show|build` і завантаження словника після `vn db migrate` (Docs/conventions.md, «`vn`»).
 
 Файли `src/vitryny/vocab/data/*.toml`: таблиця TOML — група, у ній `"код" = { label = "…", phrase = "…" }`
 (`phrase` — лише коли код іде в речення). Код не перейменовується: ним уже підписані чужі картки, тож код
 із бази, якого немає у файлах, — відмова з цим кодом, нічого не записано. Нові коди й нові назви, фрази чи
 групи — одна транзакція: версія словника +1, `version` цих рядків, подія `vocab.loaded`.
+
+`build` пише файли мов і країн: коди — з `pycountry`, назви українською — з `babel` (CLDR), не вигадані; коду без
+назви в CLDR у файлі немає. Обидві бібліотеки — лише в групі `dev`: файли лягають у git, далі `vn vocab load`.
 """
 
+import importlib.metadata
+import json
 import re
 import tomllib
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,6 +87,8 @@ def read(folder: Path) -> dict[str, Entry]:
         for grp, codes in data.items():
             if _GROUP.fullmatch(grp) is None or not isinstance(codes, dict):
                 raise VocabRefused(f"{path.name}: група — таблиця з назвою [a-z][a-z0-9_]")
+            if grp in vocab.OWN_LISTS:
+                raise VocabRefused(f"{path.name} [{grp}]: це перелік tool vocab, не група словника")
             for name, fields in codes.items():
                 try:
                     code = Code(name)
@@ -160,4 +168,72 @@ def show(conn: Connection, grp: str) -> list[str]:
         lines.append("у групі кодів немає")
     for code, label, phrase, version in rows:
         lines.append(f"{code} «{label}» фраза: {'немає' if phrase is None else f'«{phrase}»'} версія {version}")
+    return lines
+
+
+# Перелік → (файл, група, коди з pycountry, назви з CLDR для `uk`).
+type _Source = Callable[[], tuple[Iterable[str], Mapping[str, str]]]
+
+
+def _langs() -> tuple[Iterable[str], Mapping[str, str]]:
+    """Коди ISO 639-1 (`alpha_2` з `pycountry.languages`) і назви мов з `Locale("uk").languages`."""
+    import pycountry
+    from babel import Locale
+
+    codes = [str(lang.alpha_2) for lang in pycountry.languages if hasattr(lang, "alpha_2")]
+    return codes, Locale("uk").languages
+
+
+def _countries() -> tuple[Iterable[str], Mapping[str, str]]:
+    """Офіційні коди ISO 3166-1 alpha-2 (`pycountry.countries`) і назви з `Locale("uk").territories`."""
+    import pycountry
+    from babel import Locale
+
+    return [str(country.alpha_2) for country in pycountry.countries], Locale("uk").territories
+
+
+BUILDS: dict[str, tuple[str, _Source]] = {"langs": ("langs.toml", _langs), "countries": ("countries.toml", _countries)}
+
+
+def sources() -> str:
+    """Версії `babel`, CLDR і `pycountry`, з яких узято коди й назви."""
+    from babel.core import get_cldr_version
+
+    return (
+        f"babel {importlib.metadata.version('babel')}, CLDR {get_cldr_version()},"
+        f" pycountry {importlib.metadata.version('pycountry')}"
+    )
+
+
+def build(names: Iterable[str], folder: Path = vocab.DATA) -> list[str]:
+    """Пише `folder/langs.toml` і чи `folder/countries.toml`; рядки підсумку: файл, скільки кодів, скільки без назви.
+
+    Кожен код — `out.Code`, назва — `out.Label`, інакше VocabRefused і файла не записано.
+    """
+    made = sources()
+    lines = [f"джерела: {made}"]
+    for name in names:
+        file_name, source = BUILDS[name]
+        codes, labels = source()
+        rows: list[str] = []
+        missing = 0
+        for raw in sorted(set(codes)):
+            text = labels.get(raw)
+            if text is None:
+                missing += 1
+                continue
+            try:
+                code = Code(raw)
+            except ValueError:
+                raise VocabRefused(f"{file_name}: код не out.Code") from None
+            label = _text(text, f"{file_name} {code.value} label")
+            rows.append(f"{json.dumps(code.value)} = {{ label = {json.dumps(label.value, ensure_ascii=False)} }}")
+        header = [
+            f"# Створив `vn vocab build {name}` з {made}; руками не правити — зібрати наново.",
+            "# Код не перейменовується: ним підписані чужі картки. Змінити можна лише label.",
+            "",
+            f"[{name}]",
+        ]
+        (folder / file_name).write_text("\n".join(header + rows) + "\n", encoding="utf-8")
+        lines.append(f"{file_name}: кодів {len(rows)}, без назви в CLDR {missing}")
     return lines

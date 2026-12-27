@@ -168,7 +168,7 @@ def main() -> None:
         help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated;"
         " далі завантажити словник з src/vitryny/vocab/data, як vn vocab load",
     )
-    words = commands.add_parser("vocab", help="словник: load чи show")
+    words = commands.add_parser("vocab", help="словник: load, show чи build")
     words_commands = words.add_subparsers(dest="vocab_command", required=True)
     words_load = words_commands.add_parser(
         "load",
@@ -188,6 +188,15 @@ def main() -> None:
         "show", parents=[at], help="коди групи: код, назва, фраза, версія; спершу версія словника"
     )
     words_show.add_argument("group", metavar="ГРУПА", help="група словника: interests, manners, times, …")
+    words_build = words_commands.add_parser(
+        "build",
+        parents=[at],
+        help="записати src/vitryny/vocab/data/langs.toml і countries.toml: коди з pycountry, назви з babel (CLDR);"
+        " друкує версії джерел і скільки кодів; далі vn vocab load",
+    )
+    words_build.add_argument(
+        "lists", nargs="+", choices=sorted(vocab.BUILDS), metavar="ПЕРЕЛІК", help="langs, countries"
+    )
     log = commands.add_parser("log", help="журнал подій: tail, verify чи replay")
     log_commands = log.add_subparsers(dest="log_command", required=True)
     tail = log_commands.add_parser(
@@ -288,6 +297,8 @@ def main() -> None:
     if args.command == "db":
         sys.exit(_db(args.db_command))
     if args.command == "vocab":
+        if args.vocab_command == "build":
+            sys.exit(_vocab_build(args.lists))
         sys.exit(_vocab(args.vocab_command, getattr(args, "folder", None), getattr(args, "group", "")))
     if args.command == "log":
         sys.exit(_log(args.log_command, getattr(args, "count", 0)))
@@ -503,6 +514,16 @@ def _vocab(command: str, folder: Path | None, group: str) -> int:
     if command == "show":
         return _with_db("vn vocab show", lambda conn: _print_lines(vocab.show(conn, group)))
     return _with_db("vn vocab load", lambda conn: _vocab_load(conn, folder or VOCAB_DATA))
+
+
+def _vocab_build(lists: list[str]) -> int:
+    """vn vocab build langs countries: файли без бази; відмова — у stderr, код 1."""
+    try:
+        lines = vocab.build(dict.fromkeys(lists))
+    except vocab.VocabRefused as refused:
+        print(f"словник: відмова — {refused}", file=sys.stderr)
+        return 1
+    return _print_lines(lines)
 
 
 def _print_lines(lines: list[str]) -> int:

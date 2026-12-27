@@ -4,8 +4,8 @@
 з `Echo`, `Fixed` і `Secret`. Параметри створення passkey для телефона — теж запис `out`: challenge і `user.id` —
 `Secret`, rp id — `Host`, печатка церемонії — `Sealed`.
 
-`Code`, `Label`, `Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»);
-у `Value` вони стануть з першою tool, яка їх віддасть. `Id` віддає реєстрація програми (`client_id`).
+`Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»); у `Value` вони стануть з першою tool,
+яка їх віддасть. `Code` і `Label` віддає `vocab`. `Id` віддає реєстрація програми (`client_id`).
 """
 
 import json
@@ -18,12 +18,14 @@ from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, EchoForm, Flag, Host, Id, Link, Num, Sealed, Secret
+from vitryny.out.values import Code, Echo, EchoForm, Flag, Host, Id, Label, Link, Num, Sealed, Secret
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
     ErrorCode
     | FieldName
+    | Code
+    | Label
     | Link
     | Fixed
     | Num
@@ -130,7 +132,7 @@ def _plain(value: object) -> _Plain:
         return value.text
     if isinstance(value, Link):
         return value.url
-    if isinstance(value, Num | Flag | Echo | Id | Secret | Sealed):
+    if isinstance(value, Code | Label | Num | Flag | Echo | Id | Secret | Sealed):
         return value.value
     if isinstance(value, Host):
         return value.name
