@@ -1,0 +1,227 @@
+"""Відтворення стану з журналу `event` і звірка з живими таблицями (`vn log replay`, Docs/conventions.md, «Журнал»).
+
+`State` будується в пам'яті проходом від першого рядка: на кожен тип із `log/types.py` — обробник у `HANDLERS`
+(порожній — для подій без стану). `TABLES` порівнюють `State` з таблицями тієї самої транзакції й дають `Diff`.
+Token, passkey і ключі не відтворюються: з token береться лише, чи має пара (вітрина, програма) живий доступ.
+Нова таблиця стану — новий обробник і нове порівняння тут.
+"""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+import psycopg
+
+from vitryny.log.types import EventType
+
+Connection = psycopg.Connection[tuple[object, ...]]
+
+# Час рядка таблиці й `at` події дія бере окремо: розходяться на мікросекунди, не на секунду.
+TIME_TOLERANCE = timedelta(seconds=1)
+_CREATED_STATE = "active"  # стан нової вітрини й програми: інших подій зміни стану ще немає
+_KINDS = frozenset({"dcr", "cimd", "key"})
+_BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, що зсуває created_at вітрини (картка 25)
+_CONNECTING = ("access", "refresh", "key")  # kind token, з яким пара підключена; code і сесії сторінок — ні
+
+
+@dataclass(frozen=True)
+class Event:
+    seq: int
+    at: datetime
+    type: str
+    showcase: str | None
+    refs: tuple[str, ...]
+    codes: tuple[str, ...]
+    nums: dict[str, object]
+
+
+@dataclass(frozen=True)
+class Diff:
+    """Розбіжність: таблиця, номер рядка, поле. Значень не несе — лише де."""
+
+    table: str
+    id: str
+    field: str
+
+    def text(self) -> str:
+        return f"{self.table} {self.id} {self.field}"
+
+
+@dataclass
+class Showcase:
+    state: str
+    created_at: datetime
+
+
+@dataclass
+class Client:
+    kind: str
+    state: str
+
+
+@dataclass
+class State:
+    events: int = 0
+    showcases: dict[str, Showcase] = field(default_factory=dict)
+    clients: dict[str, Client] = field(default_factory=dict)
+    pairs: dict[tuple[str, str], bool] = field(default_factory=dict)  # (a-, k-) → підключена
+    diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
+
+
+def _nothing(state: State, event: Event) -> None:
+    """Подія без стану."""
+
+
+def _bad(state: State, event: Event, what: str) -> None:
+    state.diffs.append(Diff("подія", f"{event.type} seq {event.seq}", what))
+
+
+def _ref(event: Event, kind: str) -> str | None:
+    """Перший номер виду `kind` у refs."""
+    return next((ref for ref in event.refs if ref.startswith(f"{kind}-")), None)
+
+
+def _showcase_created(state: State, event: Event) -> None:
+    if event.showcase is None:
+        _bad(state, event, "без showcase")
+        return
+    if event.showcase in state.showcases:
+        _bad(state, event, "вітрина вдруге")
+        return
+    state.showcases[event.showcase] = Showcase(_CREATED_STATE, event.at)
+
+
+def _client_registered(state: State, event: Event) -> None:
+    number = _ref(event, "k")
+    kind = next((code for code in event.codes if code in _KINDS), None)
+    if number is None or kind is None:
+        _bad(state, event, "без k- чи виду програми")
+        return
+    if number in state.clients:
+        _bad(state, event, "програма вдруге")
+        return
+    state.clients[number] = Client(kind, _CREATED_STATE)
+
+
+def _connected(state: State, event: Event) -> None:
+    showcase, client = _ref(event, "a"), _ref(event, "k")
+    if showcase is None or client is None:
+        _bad(state, event, "без пари a-, k-")
+        return
+    state.pairs[(showcase, client)] = True
+
+
+def _backdated(state: State, event: Event) -> None:
+    """З кодом `backdate.showcase` — зсув created_at вітрини на nums.days назад; без нього (token) — без стану."""
+    if _BACKDATE_SHOWCASE not in event.codes:
+        return
+    showcase, days = _ref(event, "a"), event.nums.get("days")
+    if showcase is None or not isinstance(days, int) or isinstance(days, bool):
+        _bad(state, event, "без a- чи days")
+        return
+    found = state.showcases.get(showcase)
+    if found is None:
+        _bad(state, event, "вітрини ще немає")
+        return
+    found.created_at -= timedelta(days=days)
+
+
+HANDLERS: dict[str, Callable[[State, Event], None]] = {
+    EventType.OPS_MIGRATED: _nothing,
+    EventType.CLIENT_REGISTERED: _client_registered,
+    EventType.SHOWCASE_CREATED: _showcase_created,
+    EventType.PASSKEY_ADDED: _nothing,
+    EventType.TOKEN_ISSUED: _connected,
+    EventType.TOKEN_REFRESHED: _nothing,  # пара вже підключена token.issued; нова пара token — та сама пара
+    EventType.OPS_BACKDATED: _backdated,
+}
+
+
+def _events(conn: Connection) -> Iterator[Event]:
+    with conn.cursor() as cursor:
+        cursor.execute("SELECT seq, at, type, showcase, refs, codes, nums FROM event ORDER BY seq")
+        for seq, at, type, showcase, refs, codes, nums in cursor:
+            if not isinstance(seq, int) or not isinstance(at, datetime) or not isinstance(type, str):
+                continue  # такий рядок уже назвав log.verify
+            yield Event(
+                seq,
+                at,
+                type,
+                showcase if isinstance(showcase, str) else None,
+                tuple(str(ref) for ref in refs) if isinstance(refs, list) else (),
+                tuple(str(code) for code in codes) if isinstance(codes, list) else (),
+                dict(nums) if isinstance(nums, dict) else {},
+            )
+
+
+def build(conn: Connection) -> State:
+    """`State` з усіх рядків журналу за `seq`; тип без обробника — розбіжність, раз на тип."""
+    state = State()
+    missing = [type.value for type in EventType if type.value not in HANDLERS]
+    for event in _events(conn):
+        state.events += 1
+        handler = HANDLERS.get(event.type)
+        if handler is None:
+            if event.type not in missing:
+                missing.append(event.type)
+            continue
+        handler(state, event)
+    state.diffs[:0] = [Diff("подія", type, "без обробника") for type in missing]
+    return state
+
+
+def _presence(table: str, known: set[str], live: set[str]) -> list[Diff]:
+    return [Diff(table, number, "лише в журналі") for number in sorted(known - live)] + [
+        Diff(table, number, "лише в таблиці") for number in sorted(live - known)
+    ]
+
+
+def _showcases(conn: Connection, state: State) -> list[Diff]:
+    live = {str(row[0]): row[1:] for row in conn.execute("SELECT id, state, created_at FROM showcase").fetchall()}
+    diffs = _presence("showcase", set(state.showcases), set(live))
+    for number, expected in sorted(state.showcases.items()):
+        if number not in live:
+            continue
+        live_state, created_at = live[number]
+        if live_state != expected.state:
+            diffs.append(Diff("showcase", number, "state"))
+        if not isinstance(created_at, datetime) or abs(created_at - expected.created_at) >= TIME_TOLERANCE:
+            diffs.append(Diff("showcase", number, "created_at"))
+    return diffs
+
+
+def _clients(conn: Connection, state: State) -> list[Diff]:
+    live = {str(row[0]): row[1:] for row in conn.execute("SELECT id, kind, state FROM client").fetchall()}
+    diffs = _presence("client", set(state.clients), set(live))
+    for number, expected in sorted(state.clients.items()):
+        if number not in live:
+            continue
+        kind, live_state = live[number]
+        if kind != expected.kind:
+            diffs.append(Diff("client", number, "kind"))
+        if live_state != expected.state:
+            diffs.append(Diff("client", number, "state"))
+    return diffs
+
+
+def _pairs(conn: Connection, state: State) -> list[Diff]:
+    """Пара підключена в базі, якщо має невідкликаний token kind access, refresh чи key; хеші й строки — ні."""
+    rows = conn.execute(
+        "SELECT DISTINCT showcase, client FROM token"
+        " WHERE kind = ANY(%s) AND revoked_at IS NULL AND showcase IS NOT NULL AND client IS NOT NULL",
+        (list(_CONNECTING),),
+    ).fetchall()
+    live = {f"{row[0]} {row[1]}" for row in rows}
+    known = {f"{showcase} {client}" for (showcase, client), connected in state.pairs.items() if connected}
+    return _presence("пара", known, live)
+
+
+TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (_showcases, _clients, _pairs)
+
+
+def compare(conn: Connection, state: State) -> list[Diff]:
+    """Розбіжності подій, тоді кожної таблиці з `TABLES`."""
+    diffs = list(state.diffs)
+    for table in TABLES:
+        diffs.extend(table(conn, state))
+    return diffs

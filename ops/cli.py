@@ -22,7 +22,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import canary, cimd, passkey, ready
+from ops import canary, cimd, passkey, ready, replay
 from vitryny.base import config
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -161,7 +161,7 @@ def main() -> None:
         parents=[at],
         help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated",
     )
-    log = commands.add_parser("log", help="журнал подій: tail чи verify")
+    log = commands.add_parser("log", help="журнал подій: tail, verify чи replay")
     log_commands = log.add_subparsers(dest="log_command", required=True)
     tail = log_commands.add_parser(
         "tail", parents=[at], help="останні рядки журналу: seq, at, type, showcase, refs, codes, nums, prev, hash"
@@ -169,6 +169,11 @@ def main() -> None:
     tail.add_argument("count", nargs="?", type=_positive, default=20, metavar="N", help="скільки рядків (типово 20)")
     log_commands.add_parser(
         "verify", parents=[at], help="ланцюжок hash цілий чи перший зламаний seq; чи відкидає база UPDATE журналу"
+    )
+    log_commands.add_parser(
+        "replay",
+        parents=[at],
+        help="відтворити вітрини, програми й пари з журналу і звірити з таблицями: «збіг» чи розбіжності, код 1",
     )
     canary_command = commands.add_parser(
         "canary",
@@ -405,7 +410,9 @@ def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
 
 
 def _log(command: str, count: int) -> int:
-    """vn log tail [N] | verify."""
+    """vn log tail [N] | verify | replay."""
+    if command == "replay":
+        return _with_db("vn log replay", _log_replay)
     return _with_db(
         f"vn log {command}", lambda conn: _log_tail(conn, count) if command == "tail" else _log_verify(conn)
     )
@@ -446,6 +453,37 @@ def _log_verify(conn: psycopg.Connection[tuple[object, ...]]) -> int:
         return code
     print("UPDATE пройшов" if changed else "UPDATE не перевірено: рядка 1 немає")
     return 1
+
+
+REPLAY_SHOWN = 20
+
+
+def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+    """Увесь прохід — один знімок (REPEATABLE READ READ ONLY): спершу log.verify, тоді replay від першого рядка.
+
+    Друкує «збіг» і скільки подій, вітрин, програм і підключених пар — або скільки розбіжностей і до 20 перших
+    (таблиця, номер, поле); код 1. Значень token, passkey і ключів не друкує.
+    """
+    with db.transaction(conn) as tx:
+        tx.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        report = verify(tx)
+        if report.broken is not None:
+            print(f"рядків: {report.rows}")
+            print(f"перший зламаний seq: {report.broken}")
+            return 1
+        state = replay.build(tx)
+        diffs = replay.compare(tx, state)
+    if diffs:
+        print(f"розбіжностей: {len(diffs)}")
+        for diff in diffs[:REPLAY_SHOWN]:
+            print(diff.text())
+        return 1
+    print("збіг")
+    print(f"подій: {state.events}")
+    print(f"вітрин: {len(state.showcases)}")
+    print(f"програм: {len(state.clients)}")
+    print(f"підключених пар: {sum(state.pairs.values())}")
+    return 0
 
 
 def _with_db(name: str, run: Callable[[psycopg.Connection[tuple[object, ...]]], int]) -> int:

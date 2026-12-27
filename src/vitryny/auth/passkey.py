@@ -152,9 +152,10 @@ def new(body: bytes) -> Created | None:
     except WebAuthnException:
         return None
     code = ids.secret()
-    now = datetime.now(UTC)
     try:
         with db.connect() as conn, db.transaction(conn) as tx:
+            # Час — уже в транзакції: created_at вітрини й `at` її події розходяться менш ніж на секунду (replay).
+            now = datetime.now(UTC)
             tx.execute("INSERT INTO showcase (id, created_at, state) VALUES (%s, %s, %s)", (number.value, now, _STATE))
             tx.execute(
                 "INSERT INTO passkey (credential_id, showcase, public_key, sign_count, created_at)"
