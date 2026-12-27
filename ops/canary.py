@@ -7,7 +7,8 @@
 
 Шлях: новий програмний agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в
 полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
-є вітрина» (`/passkey/existing/options`, `/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі вхід через
+є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
+`/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі вхід через
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
 `redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
 `client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
@@ -18,7 +19,8 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 
 Шукає в тілі й заголовках кожної відповіді (сторінка HTML для людини — лише заголовки), у рядках `event` з `seq`
 більшим, ніж до прогону, і у виводі сервера. Винятки — лише `Echo`: `id` JSON-RPC у тілі `/mcp`, `redirect_uris`
-у тілі `/register` (201), адреса програми й `state` у `Location` переходу; `--no-exceptions` їх знімає. Друкує
+у тілі `/register` (201), адреса програми й `state` у `Location` переходу 303 з кодом після passkey (відмови
+`/authorize` переходу більше не мають — сторінка 400); `--no-exceptions` їх знімає. Друкує
 лише числа й місця, самих міток — ні; одна знахідка — код 1.
 """
 
@@ -388,6 +390,20 @@ def _existing(state: _Run, flow: str, auth_state: str, path: Path) -> bool:
     try:
         good = passkey.sign(path, given.get("options"), state.base_url).credential
     except passkey.PasskeyRefused:
+        return False
+    target = "/passkey/existing/known"
+    identifier = str(good.get("id"))
+    state.send(target, "POST", "/passkey/existing/known", data={"flow": state.mark(target, "flow"), "credential": identifier})
+    state.send(target, "POST", "/passkey/existing/known", data={"flow": flow, "credential": state.mark(target, "credential")})
+    unknown = state.mark(target, "невідоме поле (назва)")
+    state.send(
+        target,
+        "POST",
+        "/passkey/existing/known",
+        data={"flow": flow, "credential": identifier, unknown: state.mark(target, "невідоме поле (значення)")},
+    )
+    known = state.send(target, "POST", "/passkey/existing/known", data={"flow": flow, "credential": identifier})
+    if known.status_code != 200:
         return False
     target = "/passkey/existing"
 

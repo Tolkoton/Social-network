@@ -1,7 +1,8 @@
 """Метадані сервера входу, RFC 8414: де вхід, де token, де реєстрація і що сервер приймає.
 
 `client_id_metadata_document_supported` — програма може дати адресу свого документа (CIMD, `auth/cimd.py`);
-`registration_endpoint` (DCR) лишається для старіших програм.
+`registration_endpoint` (DCR) лишається для старіших програм. `authorization_response_iss_parameter_supported` —
+перехід із кодом несе `iss` = `issuer` (RFC 9207; MCP 2026-07-28, authorization): програма бачить, що код саме від нас.
 """
 
 from vitryny.out.encode import Value
@@ -24,4 +25,5 @@ def record() -> Value:
         "code_challenge_methods_supported": (Fixed("oauth.pkce.s256"),),
         "token_endpoint_auth_methods_supported": (Fixed("oauth.auth_method.none"),),
         "client_id_metadata_document_supported": Flag(True),
+        "authorization_response_iss_parameter_supported": Flag(True),
     }

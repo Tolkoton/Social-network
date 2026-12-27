@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import html
 import json
 import os
 import re
@@ -32,6 +33,7 @@ from vitryny.log.types import EventType
 from vitryny.log.verify import verify
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Id, Num
+from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
 from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
@@ -45,6 +47,10 @@ DEFAULT_REDIRECT = "http://127.0.0.1:8766/cb"
 SIGNING_KEY_BYTES = 32
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
+_PAGE_CODE = re.compile(r'<main data-code="([a-z_]+)">')
+_PLACE = re.compile(r"\{[a-z_]+\}")
+# Слова першої чернетки, яких на сторінці входу вже не має бути (картка 10a).
+_GONE = ("Ім'я та пошта не потрібні.", "Створити вітрину", "У мене вже є вітрина")
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 BAD_ORIGIN = "https://zq7mark.invalid"
 _SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -120,14 +126,16 @@ def main() -> None:
         "existing",
         parents=[at],
         help="реєстрація нової програми, GET /authorize, вхід програмним passkey з .cache/vn/ПРОФІЛЬ/passkeys/"
-        " («У мене вже є вітрина») і POST /token: номер a-…, sign_count до і після, «token отримано»",
+        " («Увійти з ключем доступу»): спершу «ключ відомий», далі номер a-…, sign_count до і після, iss,"
+        " «token отримано»",
     )
     login_existing.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я нової програми: [a-z0-9_-]")
     login_existing.add_argument(
         "--passkey",
         required=True,
         metavar="ІМ'Я_PASSKEY",
-        help="passkey з vn login new; незнайомий vn створює сам, не реєструючи (успіх — відмова absence)",
+        help="passkey з vn login new; незнайомий vn створює сам, не реєструючи (успіх — «ключ відомий: ні» і"
+        " сторінка rejection)",
     )
     login_refresh = login_commands.add_parser(
         "refresh",
@@ -156,6 +164,9 @@ def main() -> None:
     )
     login_new.add_argument(
         "--redirect", metavar="АДРЕСА", help=f"адреса в запиті authorize, інша за зареєстровану ({DEFAULT_REDIRECT})"
+    )
+    login_new.add_argument(
+        "--display", metavar="ТЕКСТ", help="client_name програми (типово — ІМ'Я): як назва стане на сторінці"
     )
     database = commands.add_parser("db", help="база: status чи migrate")
     database_commands = database.add_subparsers(dest="db_command", required=True)
@@ -284,6 +295,7 @@ def main() -> None:
                 args.until,
                 _Bad(args.bad_origin, args.bad_verifier, args.resource, args.mismatch),
                 args.client,
+                args.display,
             )
         )
     if args.command == "canary":
@@ -826,10 +838,10 @@ def _agent_path(profile: str, name: str) -> Path:
     return ROOT / ".cache" / "vn" / profile / "agents" / f"{name}.json"
 
 
-def _registration(name: str, redirect: str) -> dict[str, object]:
-    """Тіло POST /register для програми ІМ'Я з однією адресою повернення."""
+def _registration(name: str, redirect: str, display: str | None = None) -> dict[str, object]:
+    """Тіло POST /register для програми ІМ'Я з однією адресою повернення; `display` — інша client_name."""
     return {
-        "client_name": name,
+        "client_name": name if display is None else display,
         "redirect_uris": [redirect],
         "grant_types": ["authorization_code", "refresh_token"],
         "response_types": ["code"],
@@ -945,8 +957,28 @@ def _showcase_exists(showcase: str) -> str:
     return "створено" if row is not None and row[0] else "не створено"
 
 
-def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_origin: bool) -> int:
-    """Друкує кроки passkey: коди, номер a-…, «код отримано» (сам код — ні); ключ — у файл, коли сервер прийняв."""
+def _iss(fields: dict[str, list[str]], base_url: str) -> bool:
+    """Чи `iss` переходу — рівно адреса сервера (RFC 9207); друкує «збігся» чи «ні»."""
+    same = fields.get("iss") == [base_url]
+    print(f"iss: {'збігся' if same else 'ні'}")
+    return same
+
+
+def _keys(showcase: str, credential_id: str) -> tuple[str, str]:
+    """«є»/«немає» user handle вітрини і «так»/«ні» — чи ключ синхронізується (`passkey.backed_up`)."""
+    try:
+        with db.connect() as conn:
+            handle = conn.execute("SELECT user_handle FROM showcase WHERE id = %s", (showcase,)).fetchone()
+            backed = conn.execute("SELECT backed_up FROM passkey WHERE credential_id = %s", (credential_id,)).fetchone()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        return f"не перевірено ({type(error).__name__})", "не перевірено"
+    has_handle = handle is not None and isinstance(handle[0], str) and bool(handle[0])
+    return ("є" if has_handle else "немає"), ("так" if backed is not None and backed[0] is True else "ні")
+
+
+def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_origin: bool, base_url: str) -> int:
+    """Друкує кроки passkey: коди, номер a-…, «код отримано» (сам код — ні), `iss`, user handle і чи ключ
+    синхронізується; ключ — у файл, коли сервер прийняв."""
     print("passkey:")
     if steps.options is not None:
         print(f"options: код {steps.options.status_code}")
@@ -958,9 +990,11 @@ def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_o
     created = steps.created
     print(f"/passkey/new: код {created.status_code}")
     if created.status_code != 303:
-        print(f"rejection: {'знайдено' if b'rejection' in created.content else 'немає'}")
+        code = _page_code(created.text)
+        print(f"код сторінки: {code or 'немає'}")
+        print(f"Location: {created.headers.get('location', 'немає')}")
         print(f"вітрину {steps.made.showcase}: {_showcase_exists(steps.made.showcase)}")
-        return 0 if bad_origin and created.status_code == 400 else 1
+        return 0 if bad_origin and created.status_code == 400 and code == "rejection" else 1
     location = created.headers.get("location", "")
     base, _, query = location.partition("?")
     fields = parse_qs(query, keep_blank_values=True)
@@ -969,11 +1003,16 @@ def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_o
     got = len(codes) == 1 and _CODE.fullmatch(codes[0]) is not None
     print("код отримано" if got else "коду немає")
     print(f"state: {'збігся' if states == [state] else 'не збігся'}")
+    iss = _iss(fields, base_url)
     print(f"вітрину {steps.made.showcase}: {_showcase_exists(steps.made.showcase)}")
+    handle, backed = _keys(steps.made.showcase, steps.made.credential_id)
+    print(f"user handle: {handle}")
+    print(f"ключ синхронізується: {backed}")
     path = ROOT / ".cache" / "vn" / profile / "passkeys" / f"{name}.json"
     passkey.save(path, steps.made, steps.rp_id)
     print(f"збережено: .cache/vn/{profile}/passkeys/{name}.json")
-    return 0 if got and states == [state] and base == DEFAULT_REDIRECT and not bad_origin else 1
+    good = got and states == [state] and base == DEFAULT_REDIRECT and iss and handle == "є"
+    return 0 if good and not bad_origin else 1
 
 
 @dataclass(frozen=True)
@@ -987,14 +1026,25 @@ class _Bad:
 
 
 def _login_new(
-    profile: str, name: str, pkce: str, redirect: str | None, until: str | None, bad: _Bad, kind: str = "dcr"
+    profile: str,
+    name: str,
+    pkce: str,
+    redirect: str | None,
+    until: str | None,
+    bad: _Bad,
+    kind: str = "dcr",
+    display: str | None = None,
 ) -> int:
     """Реєстрація як vn oauth register, далі GET /authorize з PKCE і state: код, Location і слова сторінок.
 
     PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
-    `--redirect` — адреса в запиті authorize, інша за зареєстровану. Слова — кожен рядок `pages/words.py`:
-    «знайдено» чи «немає» в тілі відповіді. Далі options, програмний passkey (`ops/passkey.py`) і
-    `POST /passkey/new`: номер a-… і «код отримано»; `--bad-origin` — clientData з чужим origin, успіх — відмова
+    `--redirect` — адреса в запиті authorize, інша за зареєстровану; `--display` — client_name програми. Друкує
+    `Content-Security-Policy` і `X-Frame-Options`; слова — кожен рядок `login.*`, `refusal.*` і `site.title` з
+    `pages/words.py` (рядок із місцями `{…}` — його шматки між місцями) і прибрані слова першої чернетки: «знайдено»
+    чи «немає» в тілі; «назва на сторінці» — як у реєстрації, очищено (`pages/login.py: shown_name`) чи немає; на
+    сторінці відмови — «код сторінки» з `data-code`. Далі options, програмний passkey (`ops/passkey.py`) і
+    `POST /passkey/new`: номер a-…, «код отримано», чи збігся `iss`, чи є user handle вітрини і чи ключ
+    синхронізується (`passkey.backed_up`); `--bad-origin` — clientData з чужим origin, успіх — сторінка з кодом
     `rejection` і вітрини немає. Без `--until` — ще `POST /token`: «token отримано», token і refresh — у файл
     програми (600), самі token не друкуються; `--bad-verifier` — чужий verifier, `--resource` — інший resource.
 
@@ -1022,12 +1072,54 @@ def _login_new(
             with cimd.Documents() as documents:
                 address = documents.base + f"/{name}.json"
                 claimed = documents.base + f"/{name}-other.json" if bad.mismatch else address
-                documents.put(f"{name}.json", cimd.document(claimed, name, DEFAULT_REDIRECT))
-                return _login_flow(profile, name, pkce, redirect, until, bad, address, documents)
+                documents.put(f"{name}.json", cimd.document(claimed, display or name, DEFAULT_REDIRECT))
+                return _login_flow(profile, name, pkce, redirect, until, bad, address, documents, display)
         except cimd.Unserved as unserved:
             print(f"{command}: {unserved}", file=sys.stderr)
             return 1
-    return _login_flow(profile, name, pkce, redirect, until, bad, None, None)
+    return _login_flow(profile, name, pkce, redirect, until, bad, None, None, display)
+
+
+def _print_page(page: httpx.Response) -> str:
+    """Заголовки рамки, слова сторінки («знайдено» чи «немає») і код сторінки відмови; повертає текст сторінки."""
+    print(f"Content-Security-Policy: {page.headers.get('content-security-policy', 'немає')}")
+    print(f"X-Frame-Options: {page.headers.get('x-frame-options', 'немає')}")
+    text = page.text
+    for key, word in WORDS.items():
+        if key.startswith(("login.", "refusal.")) or key == "site.title":
+            print(f"{word}: {'знайдено' if _has_word(text, word) else 'немає'}")
+    for word in _GONE:
+        print(f"{word}: {'знайдено' if _has_word(text, word) else 'немає'}")
+    code = _page_code(text)
+    if code is not None:
+        print(f"код сторінки: {code}")
+    return text
+
+
+def _has_word(text: str, word: str) -> bool:
+    """Чи є слово на сторінці (як його екранує `pages/frame.py`); з місцями `{…}` — кожен шматок між ними."""
+    pieces = [html.escape(piece, quote=False) for piece in _PLACE.split(word) if piece]
+    return all(piece in text for piece in pieces)
+
+
+def _page_code(text: str) -> str | None:
+    """`data-code` сторінки відмови; немає — None."""
+    found = _PAGE_CODE.search(text)
+    return None if found is None else found.group(1)
+
+
+def _print_name(text: str, registered: str) -> None:
+    """Назва на сторінці: як у реєстрації, очищено (`shown_name`) чи немає — і чи вона справді стоїть у заголовку."""
+    shown = shown_name(registered)
+    if shown is None:
+        seen = _has_word(text, WORDS["login.title_nameless"])
+        print(f"назва на сторінці: {'немає' if seen else 'не знайдено'}")
+        return
+    seen = html.escape(WORDS["login.title"], quote=False).replace("{name}", html.escape(shown)) in text
+    if not seen:
+        print("назва на сторінці: не знайдено")
+        return
+    print(f"назва на сторінці: {'як у реєстрації' if shown == registered else 'очищено'}")
 
 
 def _cimd_program(address: str) -> str | None:
@@ -1046,6 +1138,7 @@ def _login_flow(
     bad: _Bad,
     address: str | None,
     documents: cimd.Documents | None,
+    display: str | None = None,
 ) -> int:
     """Шлях `vn login new` після вибору, як програма представляється: `address` — адреса документа CIMD, None — DCR."""
     command = "vn login new"
@@ -1063,7 +1156,7 @@ def _login_flow(
         with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
             registration = None
             if address is None:
-                registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
+                registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT, display))
                 body = registration.json() if registration.status_code == 201 else None
                 client_id = body.get("client_id") if isinstance(body, dict) else None
             else:
@@ -1119,23 +1212,21 @@ def _login_flow(
     print(f"код: {page.status_code}")
     print(f"Location: {page.headers.get('location', 'немає')}")
     print(f"Content-Type: {page.headers.get('content-type', 'немає')}")
-    print(f"Content-Security-Policy: {page.headers.get('content-security-policy', 'немає')}")
-    text = page.text
-    for word in WORDS.values():
-        print(f"{word}: {'знайдено' if word in text else 'немає'}")
+    text = _print_page(page)
+    if page.status_code == 200:
+        _print_name(text, display or name)
     if address is not None:
         program = _cimd_program(address)
         print(f"програма в базі: {program or 'немає'}")
     if bad.mismatch:
-        refused = "<p>invalid_client</p>" in text
-        print(f"invalid_client: {'знайдено' if refused else 'немає'}")
+        refused = _page_code(text) == "invalid_client"
         return 0 if page.status_code == 400 and refused and "location" not in page.headers and program is None else 1
-    if until == "page":
+    if until == "page" or page.status_code != 200:
         return 0
     if steps is None:
         print(f"{command}: сторінки входу немає", file=sys.stderr)
         return 1
-    code = _print_ceremony(profile, name, state, steps, bad.origin)
+    code = _print_ceremony(profile, name, state, steps, bad.origin, config.load().base_url)
     if until == "code" or code != 0:
         return code
     if issued is None or steps.made is None:
@@ -1182,6 +1273,7 @@ class _Entered:
     entered: httpx.Response | None = None
     issued: httpx.Response | None = None
     refused: str = ""
+    known: httpx.Response | None = None
 
 
 def _passkey_state(credential_id: str) -> tuple[str, int] | None:
@@ -1201,13 +1293,15 @@ def _showcases() -> int:
 
 
 def _login_existing(profile: str, name: str, key_name: str) -> int:
-    """Нова програма ІМ'Я входить до наявної вітрини passkey-ем ІМ'Я_PASSKEY («У мене вже є вітрина»).
+    """Нова програма ІМ'Я входить до наявної вітрини passkey-ем ІМ'Я_PASSKEY («Увійти з ключем доступу»).
 
     Реєстрація як `vn oauth register`, `GET /authorize` з PKCE S256 і `state`, `POST /passkey/existing/options`,
-    підпис програмним passkey (`ops/passkey.py: sign`, лічильник +1) і `POST /passkey/existing`; на 303 — `POST
+    підпис програмним passkey (`ops/passkey.py: sign`, лічильник +1), `POST /passkey/existing/known` («ключ
+    відомий: так|ні», як скрипт сторінки перед відправкою) і `POST /passkey/existing`; на 303 — «iss» і `POST
     /token`, token і refresh — у файл програми (600), самі token не друкуються. Друкує номер a-…, `sign_count` у
     базі до й після, скільки вітрин у базі до й після. Файлу passkey немає — `vn` створює ключ сам, не реєструючи
-    його на сервері (`passkey.stranger`); успіх тоді — 400 `absence` і та сама кількість вітрин.
+    його на сервері (`passkey.stranger`); успіх тоді — «ключ відомий: ні», 400 з кодом сторінки `rejection` і та
+    сама кількість вітрин.
     """
     command = "vn login existing"
     try:
@@ -1259,11 +1353,12 @@ def _login_existing(profile: str, name: str, key_name: str) -> int:
                 signed = passkey.sign(path, given_options, base_url)
             except passkey.PasskeyRefused as refused:
                 return _Entered(registration, page, options, refused=str(refused))
+            known = client.post("/passkey/existing/known", data={"flow": flow, "credential": str(signed.credential["id"])})
             form = {"flow": flow, "ceremony": given["ceremony"], "credential": json.dumps(signed.credential)}
             entered = client.post("/passkey/existing", data=form)
             code = _code(_Ceremony(options, created=entered))
             if code is None:
-                return _Entered(registration, page, options, signed, entered)
+                return _Entered(registration, page, options, signed, entered, known=known)
             exchange = {
                 "grant_type": "authorization_code",
                 "code": code,
@@ -1272,7 +1367,8 @@ def _login_existing(profile: str, name: str, key_name: str) -> int:
                 "code_verifier": verifier,
                 "resource": base_url + "/mcp",
             }
-            return _Entered(registration, page, options, signed, entered, client.post("/token", data=exchange))
+            issued = client.post("/token", data=exchange)
+            return _Entered(registration, page, options, signed, entered, issued, known=known)
 
     # sign_count у базі до входу: credential id — з файлу passkey, якщо він уже є.
     before = None
@@ -1301,6 +1397,9 @@ def _login_existing(profile: str, name: str, key_name: str) -> int:
         return 1
     signed, entered = steps.signed, steps.entered
     credential_id = str(signed.credential["id"])
+    known = _known(steps.known)
+    print(f"/passkey/existing/known: код {'немає' if steps.known is None else steps.known.status_code}")
+    print(f"ключ відомий: {'так' if known is True else 'ні' if known is False else 'не відповів'}")
     after = _passkey_state(credential_id)
     print(f"вітрина passkey: {signed.showcase or 'немає (сервер про passkey не знає)'}")
     print(f"sign_count у підписі: {signed.sign_count}")
@@ -1309,17 +1408,19 @@ def _login_existing(profile: str, name: str, key_name: str) -> int:
     showcases_after = _showcases()
     print(f"вітрин у базі: {showcases_before} → {showcases_after}")
     if entered.status_code != 303:
-        absence, rejection = b"absence" in entered.content, b"rejection" in entered.content
-        print(f"absence: {'знайдено' if absence else 'немає'}")
-        print(f"rejection: {'знайдено' if rejection else 'немає'}")
-        stranger = signed.showcase is None
-        return 0 if stranger and absence and showcases_after == showcases_before else 1
+        code = _page_code(entered.text)
+        print(f"код сторінки: {code or 'немає'}")
+        print(f"Location: {entered.headers.get('location', 'немає')}")
+        stranger = signed.showcase is None and known is False
+        same_count = showcases_after == showcases_before
+        return 0 if stranger and entered.status_code == 400 and code == "rejection" and same_count else 1
     location = entered.headers.get("location", "")
     base, _, query = location.partition("?")
     fields = parse_qs(query, keep_blank_values=True)
     print(f"адреса програми: {'та сама' if base == DEFAULT_REDIRECT else 'інша'}")
     print("код отримано" if fields.get("code") else "коду немає")
     print(f"state: {'збігся' if fields.get('state') == [state] else 'не збігся'}")
+    iss = _iss(fields, config.load().base_url)
     if steps.issued is None or after is None:
         print(f"{command}: до /token не дійшло", file=sys.stderr)
         return 1
@@ -1344,7 +1445,20 @@ def _login_existing(profile: str, name: str, key_name: str) -> int:
     grew = before is not None and after[1] > before[1]
     print(f"sign_count: {'виріс' if grew else 'не виріс'}")
     same = after[0] == signed.showcase and fields.get("state") == [state]
-    return 0 if grew and same and showcases_after == showcases_before else 1
+    print(f"та сама вітрина: {'так' if after[0] == signed.showcase else 'ні'}")
+    return 0 if grew and same and iss and known is True and showcases_after == showcases_before else 1
+
+
+def _known(response: httpx.Response | None) -> bool | None:
+    """`known` з відповіді `/passkey/existing/known`; не 200 чи не так|ні — None."""
+    if response is None or response.status_code != 200:
+        return None
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    value = body.get("known") if isinstance(body, dict) else None
+    return value if isinstance(value, bool) else None
 
 
 def _code(steps: _Ceremony) -> str | None:

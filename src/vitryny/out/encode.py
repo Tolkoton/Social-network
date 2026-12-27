@@ -1,7 +1,7 @@
 """Один вихід (замок 4): кожна відповідь JSON складається тут із типів `out`, без типу «довільний рядок».
 
-Перехід на адресу програми (`Location` відмови authorize, код після passkey) складає лише `redirect_response`
-з `Echo`, `Fixed` і `Secret`. Параметри створення passkey для телефона — теж запис `out`: challenge і `user.id` —
+Перехід на адресу програми (`Location` з кодом після passkey) складає лише `redirect_response`
+з `Echo`, `Fixed`, `Secret` і `Link` (`iss`). Параметри створення passkey для телефона — теж запис `out`: challenge і `user.id` —
 `Secret`, rp id — `Host`, печатка церемонії — `Sealed`.
 
 `Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»); у `Value` вони стануть з першою tool,
@@ -93,9 +93,9 @@ def json_response(record: Value, status: int = 200, headers: Mapping[str, Header
     )
 
 
-def redirect_response(to: Echo, query: Mapping[str, Fixed | Echo | Secret], status: int = 302) -> Response:
+def redirect_response(to: Echo, query: Mapping[str, Fixed | Echo | Secret | Link], status: int = 302) -> Response:
     """302 (чи 303 — після POST форми) на адресу програми (`Echo` адреси) з полями рядка запиту:
-    `Fixed`, `Echo` `state` чи `Secret` (одноразовий код). Тіла немає.
+    `Fixed`, `Echo` `state`, `Secret` (одноразовий код) чи `Link` (`iss` — адреса сервера, RFC 9207). Тіла немає.
 
     Рядок запиту адреси, якщо він є, лишається: поля дописуються через `&` (RFC 6749, розділ 3.1.2).
     """
@@ -109,12 +109,14 @@ def redirect_response(to: Echo, query: Mapping[str, Fixed | Echo | Secret], stat
             raise TypeError("redirect_response: назва поля не наша")
         if isinstance(value, Fixed):
             fields.append((name, value.text))
+        elif isinstance(value, Link):
+            fields.append((name, value.url))
         elif isinstance(value, Secret) or (
             isinstance(value, Echo) and value.form is EchoForm.STATE and isinstance(value.value, str)
         ):
             fields.append((name, str(value.value)))
         else:
-            raise TypeError(f"redirect_response: тип {type(value).__name__} не Fixed, не Echo state і не Secret")
+            raise TypeError(f"redirect_response: тип {type(value).__name__} не Fixed, не Echo state, не Secret і не Link")
     base = str(to.value)
     separator = "" if base.endswith(("?", "&")) else "&" if "?" in base else "?"
     return Response(status_code=status, headers={"Location": base + separator + urlencode(fields, quote_via=quote)})

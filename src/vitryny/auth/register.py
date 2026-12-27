@@ -110,6 +110,27 @@ def valid_redirect(uri: object) -> bool:
     return True
 
 
+def same_redirect(registered: str, requested: str) -> bool:
+    """Адреса запиту — та, що в реєстрації чи документі: точно така сама, або обидві http на тому самому хості
+    127.0.0.1 чи localhost з тим самим шляхом і запитом, а порт будь-який (RFC 8252, 7.3: програма на пристрої
+    бере вільний порт щоразу; у зареєстрованій порту може не бути). `/token` порівнює точно (адреса з коду)."""
+    if registered == requested:
+        return True
+    try:
+        first, second = urlsplit(registered), urlsplit(requested)
+        _ = first.port, second.port
+    except ValueError:
+        return False
+    if first.scheme != "http" or second.scheme != "http":
+        return False
+    host = first.hostname
+    if host not in _LOOPBACK or second.hostname != host or first.netloc.partition(":")[0] != host:
+        return False
+    if second.netloc.partition(":")[0] != host:
+        return False
+    return (first.path, first.query, first.fragment) == (second.path, second.query, second.fragment)
+
+
 def _redirect(uri: object) -> Echo:
     """https з хостом або http на 127.0.0.1 чи localhost; без фрагмента й користувача; до 512 знаків."""
     if not isinstance(uri, str) or len(uri) > REDIRECT_MAX:

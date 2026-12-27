@@ -3,12 +3,13 @@
 `options` (`POST /passkey/new/options`, форма з `flow`): параметри WebAuthn для телефона з
 `generate_registration_options` — rp id — хост `BASE_URL`, rp name «Мережа вітрин», `user.name` і
 `user.display_name` — номер вітрини a-…, виданий тут, а записаний лише після перевірки; resident key і user
-verification required, ES256 і RS256, attestation none. Challenge, номер і sha256 печатки `flow` лягають у
-печатку `ceremony` (`auth/flow.py: seal_payload`, 10 хвилин) — у базі до перевірки нічого немає.
+verification required, ES256 і RS256, attestation none; `user.id` — 32 випадкові байти. Challenge, номер,
+`user.id` (`user`) і sha256 печатки `flow` лягають у печатку `ceremony` (`auth/flow.py: seal_payload`, 10 хвилин) —
+у базі до перевірки нічого немає.
 
 `new` (`POST /passkey/new`, форма з `flow`, `ceremony`, `credential`): `verify_registration_response` з origin
-`BASE_URL` і rp id — хост. Добре — в одній транзакції вітрина (active), passkey (лише відкритий ключ COSE і
-`sign_count`), події `showcase.created` і `passkey.added` (лише a-), одноразовий код (у `token` — sha256, kind
+`BASE_URL` і rp id — хост. Добре — в одній транзакції вітрина (active, `user_handle` — `user.id` з печатки), passkey
+(лише відкритий ключ COSE, `sign_count` і `backed_up` — чи ключ синхронізується), події `showcase.created` і `passkey.added` (лише a-), одноразовий код (у `token` — sha256, kind
 code, програма, адреса, `resource`, PKCE challenge із `flow`). Погано — None: сторінка `rejection`, нічого не
 створено. Та сама церемонія вдруге — той самий номер вітрини, тож запис відкидає база (`UniqueViolation`).
 
@@ -19,14 +20,20 @@ sha256 печатки `flow` — у печатці `ceremony` (10 хвилин);
 
 `existing` (`POST /passkey/existing`, форма з `flow`, `ceremony`, `credential`): passkey за `credential_id`
 активної вітрини → `verify_authentication_response` з його відкритим ключем і `sign_count`, origin `BASE_URL`.
-Добре — в одній транзакції новий `sign_count` (лише якщо в базі ще старий: дві однакові відповіді разом не
-пройдуть) і одноразовий код для тієї самої вітрини й нової програми. Невідомий passkey — `Missing` (сторінка
-`absence`), поганий підпис чи печатка — None (`rejection`); нічого не створено. Подій тут немає: `token.issued`
-пише `/token`.
+Добре — в одній транзакції новий `sign_count` і `backed_up` (лише якщо в базі ще старий лічильник: дві однакові
+відповіді разом не пройдуть) і одноразовий код для тієї самої вітрини й нової програми. Рядка passkey немає —
+`Missing`, вітрина не active — `Inactive`, поганий підпис чи печатка — None; на сторінці всі три — «Вхід не
+вдався» (`rejection`), нічого не створено. Подій тут немає: `token.issued` пише `/token`.
+
+`known` (`POST /passkey/existing/known`, форма рівно `flow` і `credential` — id ключа base64url): чи є рядок
+passkey з таким `credential_id` — `{"known": так|ні}`; ні лише тоді, коли рядка немає. Скрипт сторінки питає це
+перед тим, як надіслати форму, і на «ні» каже телефону, що ключа більше немає (`signalUnknownCredential`).
+Печатка `flow` не годиться — None (400 `rejection`). Нічого не пише.
 """
 
 import base64
 import binascii
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
@@ -69,7 +76,8 @@ _SHOWCASE = "a"
 _ALGS = [COSEAlgorithmIdentifier.ECDSA_SHA_256, COSEAlgorithmIdentifier.RSASSA_PKCS1_v1_5_SHA_256]
 _ALG_LIMIT = 65536  # COSE alg — ціле зі знаком; наші −7 і −257
 _TIMEOUT_HI = 600_000  # мілісекунд: довше, ніж живе печатка, телефон чекати не має
-_CEREMONY = frozenset({"challenge", "showcase", "flow", "issued_at"})
+_CEREMONY = frozenset({"challenge", "showcase", "user", "flow", "issued_at"})
+_CREDENTIAL_ID = re.compile(r"[A-Za-z0-9_-]{1,1366}")  # base64url до 1023 байтів (WebAuthn: id до 1023)
 _EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набір: печатку створення сюди не підкласти
 _FIXED = {
     "public-key": "webauthn.type.public_key",
@@ -90,7 +98,12 @@ class Created:
 
 @dataclass(frozen=True)
 class Missing:
-    """Passkey з таким `credential_id` немає (чи вітрина не активна): сторінка `absence`."""
+    """Рядка passkey з таким `credential_id` немає: сторінка `rejection`, скрипт уже сказав «ключ не працює»."""
+
+
+@dataclass(frozen=True)
+class Inactive:
+    """Passkey є, але його вітрина не active: сторінка `rejection`."""
 
 
 def options(body: bytes) -> Value | None:
@@ -103,12 +116,13 @@ def options(body: bytes) -> Value | None:
         return None
     showcase = ids.new(_SHOWCASE)
     challenge = ids.secret()
+    user = ids.secret()
     made = generate_registration_options(
         rp_id=Host().name,
         rp_name=Fixed("webauthn.rp.name").text,
         user_name=showcase,
         user_display_name=showcase,
-        user_id=_unb64(ids.secret()),
+        user_id=_unb64(user),
         challenge=_unb64(challenge),
         attestation=AttestationConveyancePreference.NONE,
         authenticator_selection=AuthenticatorSelectionCriteria(
@@ -118,7 +132,9 @@ def options(body: bytes) -> Value | None:
         ),
         supported_pub_key_algs=_ALGS,
     )
-    ceremony = seal_payload({"challenge": challenge, "showcase": showcase, "flow": ids.digest(fields["flow"])})
+    ceremony = seal_payload(
+        {"challenge": challenge, "showcase": showcase, "user": user, "flow": ids.digest(fields["flow"])}
+    )
     return {"options": _record(made), "ceremony": ceremony}
 
 
@@ -131,11 +147,12 @@ def new(body: bytes) -> Created | None:
     ceremony = unseal_payload(fields["ceremony"], _CEREMONY)
     if flow is None or ceremony is None or ceremony["flow"] != ids.digest(fields["flow"]):
         return None
-    challenge, showcase = ceremony["challenge"], ceremony["showcase"]
-    if not isinstance(challenge, str) or not isinstance(showcase, str):
+    challenge, showcase, user = ceremony["challenge"], ceremony["showcase"], ceremony["user"]
+    if not isinstance(challenge, str) or not isinstance(showcase, str) or not isinstance(user, str):
         return None
     try:
         expected = _unb64(Secret(challenge).value)
+        handle = Secret(user).value
         number = Id(_SHOWCASE, showcase)
     except ValueError:
         return None
@@ -156,11 +173,21 @@ def new(body: bytes) -> Created | None:
         with db.connect() as conn, db.transaction(conn) as tx:
             # Час — уже в транзакції: created_at вітрини й `at` її події розходяться менш ніж на секунду (replay).
             now = datetime.now(UTC)
-            tx.execute("INSERT INTO showcase (id, created_at, state) VALUES (%s, %s, %s)", (number.value, now, _STATE))
             tx.execute(
-                "INSERT INTO passkey (credential_id, showcase, public_key, sign_count, created_at)"
-                " VALUES (%s, %s, %s, %s, %s)",
-                (_b64(verified.credential_id), number.value, verified.credential_public_key, verified.sign_count, now),
+                "INSERT INTO showcase (id, created_at, state, user_handle) VALUES (%s, %s, %s, %s)",
+                (number.value, now, _STATE, handle),
+            )
+            tx.execute(
+                "INSERT INTO passkey (credential_id, showcase, public_key, sign_count, created_at, backed_up)"
+                " VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    _b64(verified.credential_id),
+                    number.value,
+                    verified.credential_public_key,
+                    verified.sign_count,
+                    now,
+                    verified.credential_backed_up,
+                ),
             )
             append(tx, EventType.SHOWCASE_CREATED, showcase=number)
             append(tx, EventType.PASSKEY_ADDED, showcase=number)
@@ -186,8 +213,19 @@ def existing_options(body: bytes) -> Value | None:
     return {"options": _request(made), "ceremony": ceremony}
 
 
-def existing(body: bytes) -> Created | Missing | None:
-    """Перевіряє підпис passkey вітрини, пише `sign_count` і код; невідомий passkey — `Missing`, погано — None."""
+def known(body: bytes) -> Value | None:
+    """`{"known": так|ні}` — чи є рядок passkey з цим `credential_id`; печатка `flow` чи форма не годиться — None."""
+    fields = _form(body, ("flow", "credential"))
+    if fields is None or _CREDENTIAL_ID.fullmatch(fields["credential"]) is None or _flow(fields["flow"]) is None:
+        return None
+    with db.connect() as conn:
+        row = conn.execute("SELECT 1 FROM passkey WHERE credential_id = %s", (fields["credential"],)).fetchone()
+    return {"known": Flag(row is not None)}
+
+
+def existing(body: bytes) -> Created | Missing | Inactive | None:
+    """Перевіряє підпис passkey вітрини, пише `sign_count`, `backed_up` і код; рядка немає — `Missing`, вітрина не
+    active — `Inactive`, погано — None."""
     fields = _form(body, ("flow", "ceremony", "credential"))
     if fields is None:
         return None
@@ -206,13 +244,15 @@ def existing(body: bytes) -> Created | Missing | None:
     credential_id = _b64(credential.raw_id)
     with db.connect() as conn:
         row = conn.execute(
-            "SELECT p.showcase, p.public_key, p.sign_count FROM passkey p JOIN showcase s ON s.id = p.showcase"
-            " WHERE p.credential_id = %s AND s.state = %s",
-            (credential_id, _STATE),
+            "SELECT p.showcase, p.public_key, p.sign_count, s.state FROM passkey p JOIN showcase s ON s.id = p.showcase"
+            " WHERE p.credential_id = %s",
+            (credential_id,),
         ).fetchone()
     if row is None:
         return Missing()
-    showcase, public_key, count = row
+    showcase, public_key, count, showcase_state = row
+    if showcase_state != _STATE:
+        return Inactive()
     if not isinstance(public_key, bytes) or not isinstance(count, int):
         return None
     try:
@@ -232,8 +272,8 @@ def existing(body: bytes) -> Created | Missing | None:
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
         moved = tx.execute(
-            "UPDATE passkey SET sign_count = %s WHERE credential_id = %s AND sign_count = %s",
-            (verified.new_sign_count, credential_id, count),
+            "UPDATE passkey SET sign_count = %s, backed_up = %s WHERE credential_id = %s AND sign_count = %s",
+            (verified.new_sign_count, verified.credential_backed_up, credential_id, count),
         ).rowcount
         if moved != 1:
             raise psycopg.Rollback()

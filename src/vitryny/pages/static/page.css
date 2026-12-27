@@ -1,0 +1,107 @@
+/* Вигляд усіх сторінок для людей (pages/frame.py; Docs/page-words.md, «Вигляд усіх сторінок»).
+   Текст 19 px з інтервалом 1,5 (GOV.UK type scale); #0b0c0c на #fff. Кнопки від 48 px заввишки (WCAG 2.5.8),
+   19 px жирним, рамка 2 px; на екрані до 40rem — на всю ширину (GOV.UK button). Контраст: .primary #1d4ed8 з білим
+   6,7:1, .danger #b91c1c з білим 6,47:1, рамки й фокус #0b0c0c — понад 3:1 (WCAG 1.4.3, 1.4.11). Масштаб не
+   заборонено. Inline-стилів немає: CSP default-src 'self'. */
+
+html {
+  font-size: 100%;
+}
+
+body {
+  margin: 0;
+  padding: 1rem;
+  color: #0b0c0c;
+  background: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 1.1875rem;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+  margin: 1rem 0;
+  overflow-wrap: anywhere;
+}
+
+p {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+button {
+  min-height: 48px;
+  padding: 0.5rem 1rem;
+  border: 2px solid #0b0c0c;
+  border-radius: 0;
+  font: inherit;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+@media (max-width: 40rem) {
+  button {
+    width: 100%;
+  }
+}
+
+.primary {
+  color: #fff;
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+}
+
+.secondary {
+  color: #0b0c0c;
+  background: #fff;
+  border-color: #0b0c0c;
+}
+
+.danger {
+  color: #fff;
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
+
+.link {
+  min-height: 48px;
+  padding: 0;
+  color: #1d4ed8;
+  background: none;
+  border: 0;
+  font-weight: 400;
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 3px solid #0b0c0c;
+  outline-offset: 3px;
+}
+
+.hint {
+  margin-top: 0.5rem;
+}
+
+.address {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+[hidden] {
+  display: none !important;
+}

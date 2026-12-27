@@ -8,13 +8,15 @@
 лише 200 і `application/json`.
 
 Документ: об'єкт JSON, `client_id` точно дорівнює адресі, `redirect_uris` — 1–5 адрес за правилами DCR
-(`auth/register.py: valid_redirect`) і серед них та, що в запиті, `token_endpoint_auth_method` = `none`,
+(`auth/register.py: valid_redirect`) і серед них та, що в запиті (`same_redirect`: на 127.0.0.1 і localhost
+порт будь-який, RFC 8252, 7.3), `token_endpoint_auth_method` = `none`,
 `client_name` (може не бути) — 1–100 знаків. Інші поля пропускає мовчки.
 
 Програма — рядок `client` kind `cimd` з номером k-…: `cimd_url` — адреса, `name` і `redirect_uris` — з
 документа, `fetched_at` — коли прочитано. Збереженому більше доби — документ читається знову й рядок
 оновлюється. Перший запис — подія `client.registered` з видом `cimd` (у журнал іде лише k-). Будь-що не так —
-`Refusal` `invalid_client` без переходу (сторінка з кодом).
+`Refusal` `invalid_client` без переходу (сторінка «Програму не впізнано»). `host` — хост адреси документа для
+сторінки входу.
 
 `program`: k-… для `client_id` у `/token` — номер DCR-програми чи адреса збереженої CIMD-програми; без
 читання документа.
@@ -32,7 +34,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from vitryny.auth.refusal import Refusal
-from vitryny.auth.register import NAME_MAX, REDIRECTS_MAX, valid_redirect
+from vitryny.auth.register import NAME_MAX, REDIRECTS_MAX, same_redirect, valid_redirect
 from vitryny.base import config, ids
 from vitryny.log.append import append
 from vitryny.log.types import EventType
@@ -95,9 +97,15 @@ def resolve(client_id: str, redirect_uri: str) -> Client | Refusal:
         if read is None:
             return refused
         client = _keep(client_id, read, now, None if stored is None else stored.client.id)
-    if client is None or redirect_uri not in client.redirect_uris:
+    if client is None or not any(same_redirect(uri, redirect_uri) for uri in client.redirect_uris):
         return refused
     return client
+
+
+def host(client_id: str) -> str | None:
+    """Хост адреси документа (для сторінки людини: «Адреса програми»); не розбирається — None."""
+    address = _address(client_id)
+    return None if address is None else address.host.lower()
 
 
 def program(client_id: str) -> str | None:

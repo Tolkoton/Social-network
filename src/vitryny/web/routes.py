@@ -15,7 +15,7 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import login
+from vitryny.pages import frame, login
 
 
 async def protected_resource(request: Request) -> Response:
@@ -46,16 +46,11 @@ async def token_endpoint(request: Request) -> Response:
 
 
 async def authorize(request: Request) -> Response:
-    """Вхід програми agent, RFC 6749: сторінка входу, сторінка з кодом або 302 з `error` на адресу програми."""
+    """Вхід програми agent, RFC 6749: сторінка входу або сторінка відмови 400 — без переходу (RFC 9700, 4.11.2)."""
     result = await run_in_threadpool(check, request.query_params.multi_items())
-    if not isinstance(result, Refusal):
-        return login.page(result)
-    if result.redirect is None:
+    if isinstance(result, Refusal):
         return login.refused(result.error)
-    query: dict[str, Fixed | Echo] = {"error": result.error}
-    if result.state is not None:
-        query["state"] = result.state
-    return redirect_response(result.redirect, query)
+    return login.page(result)
 
 
 async def passkey_options(request: Request) -> Response:
@@ -67,14 +62,11 @@ async def passkey_options(request: Request) -> Response:
 
 
 async def passkey_new(request: Request) -> Response:
-    """Відповідь телефона: 303 на адресу програми з одноразовим `code` і `state` або сторінка `rejection`."""
+    """Відповідь телефона: 303 на адресу програми з одноразовим `code`, `state` і `iss` або сторінка `rejection`."""
     created = await run_in_threadpool(passkey.new, await request.body())
     if created is None:
         return login.rejected()
-    query: dict[str, Fixed | Echo | Secret] = {"code": created.code}
-    if created.state is not None:
-        query["state"] = created.state
-    return redirect_response(created.redirect, query, 303)
+    return _issued(created)
 
 
 async def passkey_existing_options(request: Request) -> Response:
@@ -85,21 +77,38 @@ async def passkey_existing_options(request: Request) -> Response:
     return json_response(record)
 
 
+async def passkey_known(request: Request) -> Response:
+    """Чи знає сервер ключ (`{"known": …}`) — до відправки форми входу; печатка `flow` не годиться — 400 `rejection`."""
+    record = await run_in_threadpool(passkey.known, await request.body())
+    if record is None:
+        return json_response(refusal_record(OutRefusal(ErrorCode.REJECTION)), 400)
+    return json_response(record)
+
+
 async def passkey_existing(request: Request) -> Response:
-    """Підпис passkey: 303 з `code` і `state` для тієї самої вітрини; невідомий — `absence`, поганий — `rejection`."""
+    """Підпис passkey: 303 з `code`, `state` і `iss` для тієї самої вітрини; невідомий, вітрина не active чи поганий
+    підпис — сторінка `rejection`."""
     entered = await run_in_threadpool(passkey.existing, await request.body())
-    if entered is None:
+    if entered is None or isinstance(entered, passkey.Missing | passkey.Inactive):
         return login.rejected()
-    if isinstance(entered, passkey.Missing):
-        return login.absent()
-    query: dict[str, Fixed | Echo | Secret] = {"code": entered.code}
-    if entered.state is not None:
-        query["state"] = entered.state
-    return redirect_response(entered.redirect, query, 303)
+    return _issued(entered)
+
+
+def _issued(created: passkey.Created) -> Response:
+    """303 на адресу програми: `code`, `state` (якщо був) і `iss` — адреса сервера (RFC 9207)."""
+    query: dict[str, Fixed | Echo | Secret | Link] = {"code": created.code}
+    if created.state is not None:
+        query["state"] = created.state
+    query["iss"] = Link("")
+    return redirect_response(created.redirect, query, 303)
 
 
 async def passkey_script(request: Request) -> Response:
     return login.script()
+
+
+async def page_style(request: Request) -> Response:
+    return frame.style()
 
 
 ROUTES: list[BaseRoute] = [
@@ -114,6 +123,8 @@ ROUTES: list[BaseRoute] = [
     Route("/passkey/new/options", passkey_options, methods=["POST"]),
     Route("/passkey/new", passkey_new, methods=["POST"]),
     Route("/passkey/existing/options", passkey_existing_options, methods=["POST"]),
+    Route("/passkey/existing/known", passkey_known, methods=["POST"]),
     Route("/passkey/existing", passkey_existing, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
+    Route("/static/page.css", page_style, methods=["GET"]),
 ]
