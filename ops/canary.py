@@ -4,6 +4,13 @@
 меж; шукаються так само (без огляду на регістр). Local: сервер — окремий процес
 `sys.executable -m uvicorn vitryny.web.app:create_app --factory --no-access-log` на вільному порту з
 `BASE_URL` = `http://localhost:ПОРТ` (решта середовища — як у `vn`); canary читає весь його stdout і stderr.
+Dev — адреса `BASE_URL` з профілю; вивід сервера — рядки сервісу `vitryny-dev` у Cloud Logging за час прогону
+(лише журнали `run.googleapis.com/stdout` і `stderr`: журнал запитів Cloud Run сам пише адресу з рядком запиту, це
+не вивід сервера), як `vitryny-ops` (Logs Viewer). Останній виклик прогону — `about` з token canary після паузи;
+Logging запізнюється, тож canary чекає до 60 секунд, поки не з'явиться його рядок (програма canary, час — не раніше
+виклику); не з'явився — код 1 «вивід сервера не прочитано». Документи CIMD canary віддає на `http://127.0.0.1`, а
+сервер dev такої адреси не читає (https-документ справжньої програми — картка 21): на dev від CIMD лишаються самі
+відмови з мітками, без входу.
 
 Шлях: новий програмний agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в
 полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
@@ -36,16 +43,18 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import IO
+from typing import IO, Protocol
 from urllib.parse import parse_qsl, quote, urlencode
 
 import httpx
 import psycopg
+from google.cloud import logging as cloud_logging
 
-from ops import cimd, passkey
+from ops import cimd, passkey, ready
 from vitryny.base import config
 from vitryny.store import db
 
@@ -61,6 +70,12 @@ _TIMEOUT = 15
 _VERIFIER_LENGTH = 43
 _NAME_MAX = 100  # auth/register.py: NAME_MAX — довша назва дає відмову
 _LOCAL_REDIRECT = "http://127.0.0.1:8766/cb/"
+_SERVICE = "vitryny-dev"
+_LOGS = ("run.googleapis.com%2Fstdout", "run.googleapis.com%2Fstderr")
+_LOG_WAIT_SECONDS = 60
+_LOG_POLL_SECONDS = 5
+_LOG_MARGIN = timedelta(seconds=5)
+_PAUSE_SECONDS = 1.0
 
 
 @dataclass(frozen=True)
@@ -101,6 +116,9 @@ class _Run:
     echo_redirects: set[str] = field(default_factory=set)
     echo_states: set[str] = field(default_factory=set)
     faults: list[str] = field(default_factory=list)
+    local: bool = True
+    agent: "_Agent | None" = None
+    notes: list[str] = field(default_factory=list)
 
     def mark(self, target: str, name: str) -> str:
         """Свіжа мітка для поля: `zq` і 10 випадкових латинських літер і цифр."""
@@ -138,7 +156,7 @@ class _Run:
 
 
 def run(profile: str, exceptions: bool) -> int:
-    """vn canary: local — свій сервер окремим процесом; dev — адреса BASE_URL без виводу сервера (картка 15)."""
+    """vn canary: local — свій сервер окремим процесом; dev — адреса BASE_URL і вивід сервера з Cloud Logging."""
     command = "vn canary"
     try:
         settings = config.load()
@@ -165,12 +183,20 @@ def run(profile: str, exceptions: bool) -> int:
             print(f"{command}: BASE_URL порожній", file=sys.stderr)
             return 2
         base_url = transport = settings.base_url
+    started = datetime.now(UTC)
     try:
         with httpx.Client(base_url=transport, follow_redirects=False, timeout=_TIMEOUT) as client:
-            state = _Run(client, base_url)
+            state = _Run(client, base_url, local=server is not None)
             broken = _walk(state)
+            last = None if server is not None else _last_call(state)
     finally:
         output = server.stop() if server is not None else None
+    if last is not None:
+        read = _cloud_output(settings, state, started, last)
+        if isinstance(read, str):
+            broken = broken or f"вивід сервера не прочитано ({read})"
+        else:
+            output = read
     try:
         events = _events_after(before)
     except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
@@ -184,6 +210,7 @@ def _walk(state: _Run) -> str:
     agent = _login(state)
     if isinstance(agent, str):
         return agent
+    state.agent = agent
     try:
         with cimd.Documents() as documents:
             broken = _cimd(state, documents)
@@ -533,6 +560,9 @@ def _cimd(state: _Run, documents: cimd.Documents) -> str:
     documents.put(raw_address.rsplit("/", 1)[1], state.mark(target, "документ: не JSON").encode("ascii"))
     for bad_address in (mismatch, long_address, raw_address):
         state.send(target, "GET", "/authorize", params={**good, "client_id": bad_address})
+    if not state.local:
+        state.notes.append("CIMD: лише відмови — документ на http://127.0.0.1 сервер dev не читає (картка 21)")
+        return ""
     found = _FLOW_FIELD.search(page.text) if page.status_code == 200 else None
     if found is None:
         return "сторінки входу CIMD немає"
@@ -697,9 +727,12 @@ def _report(profile: str, state: _Run, events: list[str], output: bytes | None, 
     print(f"винятки Echo: {'зняті (--no-exceptions)' if not exceptions else f'{echoes} місць'}")
     print(f"нових рядків журналу: {len(events)}")
     if output is None:
-        print("вивід сервера: не перевірено (dev — Cloud Logging, картка 15)")
+        print("вивід сервера: не прочитано")
     else:
-        print(f"вивід сервера: {len(output.splitlines())} рядків")
+        where = "" if state.local else f" (Cloud Logging, {_SERVICE}, stdout і stderr)"
+        print(f"вивід сервера: {len(output.splitlines())} рядків{where}")
+    for note in state.notes:
+        print(note)
     if state.faults:
         print(f"відповідей 5xx: {len(state.faults)} ({', '.join(dict.fromkeys(state.faults))})")
     if broken:
@@ -788,6 +821,83 @@ def _events_after(seq: int) -> list[str]:
             "SELECT seq, type, showcase, refs, codes, nums FROM event WHERE seq > %s ORDER BY seq", (seq,)
         ).fetchall()
     return [" ".join(json.dumps(part, ensure_ascii=False, default=str) for part in row) for row in rows]
+
+
+# --- Вивід сервера dev --------------------------------------------------------------------------------------------
+
+
+class _Logging(Protocol):
+    def list_entries(self, *, filter_: str, page_size: int) -> Iterable[object]: ...
+
+
+def _last_call(state: _Run) -> datetime:
+    """Пауза й останній виклик прогону — `about` з token canary (без token, коли входу не було); час перед ним.
+
+    Виклики canary йдуть по одному, і сервер пише рядок до відповіді, тож рядки попередніх викликів мають час,
+    раніший за цей.
+    """
+    time.sleep(_PAUSE_SECONDS)
+    at = datetime.now(UTC)
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    headers["MCP-Protocol-Version"] = MCP_VERSION
+    if state.agent is not None:
+        headers["Authorization"] = f"Bearer {state.agent.access}"
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "about", "arguments": {}}}
+    state.send("/mcp", "POST", "/mcp", content=json.dumps(message).encode("utf-8"), headers=headers)
+    return at
+
+
+def _stamp(at: datetime) -> str:
+    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def _cloud_output(settings: config.Settings, state: _Run, started: datetime, last: datetime) -> bytes | str:
+    """Рядки stdout і stderr сервісу `vitryny-dev` за час прогону з Cloud Logging, як `vitryny-ops`.
+
+    Чекає до 60 секунд рядка останнього виклику (`about`, програма canary, час — не раніше `last`); тоді читає все
+    від початку прогону. Не вийшло — причина рядком.
+    """
+    try:
+        creds, _ = ready.ops_credentials(settings)
+    except ready.NotOps as refused:
+        return str(refused)
+    logs = " OR ".join(f'"projects/{settings.gcp_project}/logs/{name}"' for name in _LOGS)
+    where = (
+        f'resource.type="cloud_run_revision" AND resource.labels.service_name="{_SERVICE}"'
+        f" AND logName=({logs})"
+    )
+    program = state.agent.client_id if state.agent is not None else None
+    try:
+        # Клієнт Logging без анотацій; тип — те, що з нього бере canary.
+        make: Callable[..., _Logging] = cloud_logging.Client
+        listing = make(project=settings.gcp_project, credentials=creds).list_entries
+        deadline = time.monotonic() + _LOG_WAIT_SECONDS
+        while True:
+            since = f' AND timestamp>="{_stamp(last)}" AND jsonPayload.tool="about"'
+            entries = listing(filter_=where + since, page_size=100)
+            if any(_payload(entry).get("program") == program for entry in entries):
+                break
+            if time.monotonic() > deadline:
+                return f"рядка останнього виклику немає за {_LOG_WAIT_SECONDS} с"
+            time.sleep(_LOG_POLL_SECONDS)
+        window = f' AND timestamp>="{_stamp(started - _LOG_MARGIN)}" AND timestamp<="{_stamp(last + _LOG_MARGIN)}"'
+        lines = [_text(entry) for entry in listing(filter_=where + window, page_size=1000)]
+    except ready.GOOGLE_ERRORS as error:
+        return ready.reason(error)
+    return "\n".join(lines).encode("utf-8")
+
+
+def _payload(entry: object) -> dict[str, object]:
+    payload = getattr(entry, "payload", None)
+    return payload if isinstance(payload, dict) else {}
+
+
+def _text(entry: object) -> str:
+    """Рядок виводу: JSON-рядок сервера — як JSON, текст — як є."""
+    payload = getattr(entry, "payload", None)
+    if isinstance(payload, dict):
+        return json.dumps(payload, ensure_ascii=False)
+    return str(payload)
 
 
 # --- Сервер local ------------------------------------------------------------------------------------------------

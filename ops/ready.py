@@ -36,7 +36,7 @@ class NotOps(Exception):
     """Token vitryny-ops не взято; причина — від Google."""
 
 
-def _reason(error: BaseException) -> str:
+def reason(error: BaseException) -> str:
     """Причина від Google одним рядком; тіло помилки REST у аргументах (як у google-auth) — «КОД СТАН: повідомлення»."""
     text = ""
     for arg in error.args:
@@ -60,7 +60,7 @@ def ops_credentials(settings: Settings) -> tuple[Credentials, str]:
         refresh: Callable[[Request], None] = creds.refresh
         refresh(Request())
     except GOOGLE_ERRORS as error:
-        raise NotOps(_reason(error)) from error
+        raise NotOps(reason(error)) from error
     token = creds.token
     if not isinstance(token, str) or not token:
         raise NotOps("Google не дав token")
@@ -178,7 +178,7 @@ def run(settings: Settings, secrets: Mapping[str, str]) -> int:
         try:
             extra = check()
         except GOOGLE_ERRORS as error:
-            print(f"{what}: немає: {_reason(error)}")
+            print(f"{what}: немає: {reason(error)}")
             code = 1
         else:
             print(f"{what}: є{', ' + extra if extra else ''}")

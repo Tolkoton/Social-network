@@ -4,7 +4,7 @@
 GCP_PROJECT = "vitryny-dev-481925"
 REGION = "europe-west3"
 ARMOR_IMAGE_LOCATION = "eu"
-BASE_URL = "https://vitryny-dev-695209500099.europe-west3.run.app"  # Cloud Run: СЕРВІС-НОМЕР_ПРОЄКТУ.РЕГІОН.run.app (номер — Docs/answers.md, 002)
+BASE_URL = "https://vitryny-dev-gsusfflfya-ey.a.run.app"  # status.url з відповіді Сонька на 003
 CLOUDSQL_INSTANCE = "vitryny-dev-481925:europe-west3:vitryny-dev"
 DB_NAME = "vitryny"
 DB_IAM_USER = "vitryny-run@vitryny-dev-481925.iam"  # лише Cloud Run (Connector з IAM); vn у середовище не ставить

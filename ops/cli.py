@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, lang, passkey, ready, replay, vocab
+from ops import armor, canary, cimd, lang, passkey, ready, replay, smoke, vocab
 from vitryny.base import config, ids
 from vitryny.human import storage
 from vitryny.human.put import Put, put_text
@@ -247,6 +247,12 @@ def main() -> None:
         help="кирилиця в тому, що сервер віддає людям і agents: WORDS, TEXTS, vocab/data, static поза коментарями,"
         " <html lang=\"en\">, label у таблиці code; «кирилиці немає» чи файл, ключ і рядок — код 1",
     )
+    commands.add_parser(
+        "smoke",
+        parents=[at],
+        help="увесь вхід agent на сервері профілю, по рядку на крок: about, initialize, метадані, /register, passkey,"
+        " /token, me, refresh, me; програма й passkey — smoke-… у .cache/vn/ПРОФІЛЬ/; розбіжність — код 1",
+    )
     canary_command = commands.add_parser(
         "canary",
         parents=[at],
@@ -325,6 +331,8 @@ def main() -> None:
         )
     if args.command == "lang":
         sys.exit(_lang())
+    if args.command == "smoke":
+        sys.exit(_reach(args.at, "vn smoke", lambda base_url: smoke.run(ROOT, args.at, base_url)))
     if args.command == "canary":
         sys.exit(canary.run(args.at, not args.no_exceptions))
     if args.command == "armor":
