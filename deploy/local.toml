@@ -1,4 +1,5 @@
-# Профіль local для `vn --at local`. DATABASE_URL тут не лежить: vn бере його з .cache/vn/local-database-url.
+# Профіль local для `vn --at local`. DATABASE_URL тут не лежить: vn бере його з .env у корені (кладе Сонько);
+# база одна на local і dev.
 [env]
 BASE_URL = "http://localhost:8765"
 REGION = "europe-west3"

@@ -1,4 +1,4 @@
-"""`vn` — команда оператора. Профіль `--at local|dev`: [env] з deploy/ПРОФІЛЬ.toml іде в змінні середовища."""
+"""`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml і .env з кореня йдуть у змінні середовища."""
 
 import argparse
 import json
@@ -28,16 +28,19 @@ _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 def main() -> None:
     parser = argparse.ArgumentParser(prog="vn", description="Команда оператора мережі вітрин.")
     parser.add_argument("--at", choices=PROFILES, default="local", help="профіль: local (типово) чи dev")
+    at = argparse.ArgumentParser(add_help=False)
+    at.add_argument("--at", choices=PROFILES, default=argparse.SUPPRESS, help="профіль: local (типово) чи dev")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("about", help="профіль, адреса, регіон, база; дві перевірки відмови config.load")
-    commands.add_parser("serve", help="сервер create_app в uvicorn на хості й порті з BASE_URL, без журналу запитів")
-    call = commands.add_parser("call", help="запит до сервера: код, Location, Content-Type, тіло JSON")
+    commands.add_parser("about", parents=[at], help="профіль, адреса, регіон, база; дві перевірки відмови config.load")
+    commands.add_parser("serve", parents=[at], help="сервер create_app в uvicorn на хості й порті з BASE_URL, без журналу запитів")
+    call = commands.add_parser("call", parents=[at], help="запит до сервера: код, Location, Content-Type, тіло JSON")
     call.add_argument("method", metavar="МЕТОД", help="GET, POST, …")
     call.add_argument("path", metavar="ШЛЯХ", help="шлях від BASE_URL, з /")
     call.add_argument("--param", action="append", default=[], metavar="k=v", help="GET — рядок запиту, POST — форма")
     call.add_argument("--find", metavar="РЯДОК", help="чи є рядок у відповіді: «знайдено» чи «немає»")
     mcp = commands.add_parser(
         "mcp",
+        parents=[at],
         help="запит до /mcp: tools/call для TOOL або --method М; код, WWW-Authenticate, тіло",
         usage="vn mcp TOOL 'JSON' [--as ІМ'Я] | vn mcp --method М 'JSON' [--as ІМ'Я]",
     )
@@ -48,8 +51,8 @@ def main() -> None:
     args = parser.parse_args()
     try:
         _apply_profile(args.at)
-    except ProfileMissing as missing:
-        print(f"vn: {missing}", file=sys.stderr)
+    except ProfileRefused as refused:
+        print(f"vn: {refused}", file=sys.stderr)
         sys.exit(2)
     if args.command == "about":
         sys.exit(_about(args.at))
@@ -61,24 +64,56 @@ def main() -> None:
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
 
 
-class ProfileMissing(Exception):
-    """Немає файлу профілю або він без [env]."""
+class ProfileRefused(Exception):
+    """Профіль чи .env не годяться: немає файлу профілю, немає [env], .env не розбирається чи суперечить профілю."""
+
+
+_ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
 
 def _apply_profile(profile: str) -> None:
-    """[env] з deploy/ПРОФІЛЬ.toml — у os.environ; DATABASE_URL — з .cache/vn/ПРОФІЛЬ-database-url (немає — порожньо)."""
+    """[env] з deploy/ПРОФІЛЬ.toml і рядки .env з кореня — у os.environ; DATABASE_URL — лише з .env (немає — порожньо).
+
+    Та сама назва з різним значенням у профілі й .env — відмова: пріоритету немає, щоб розбіжність не сховалася.
+    """
     path = ROOT / "deploy" / f"{profile}.toml"
     if not path.is_file():
-        raise ProfileMissing(f"немає профілю deploy/{profile}.toml")
+        raise ProfileRefused(f"немає профілю deploy/{profile}.toml")
     env = tomllib.loads(path.read_text(encoding="utf-8")).get("env")
     if not isinstance(env, dict):
-        raise ProfileMissing(f"у deploy/{profile}.toml немає [env]")
+        raise ProfileRefused(f"у deploy/{profile}.toml немає [env]")
     for name, value in env.items():
         if not isinstance(value, str):
-            raise ProfileMissing(f"у deploy/{profile}.toml [env] {name} — не рядок")
-        os.environ[name] = value
-    database_url = ROOT / ".cache" / "vn" / f"{profile}-database-url"
-    os.environ["DATABASE_URL"] = database_url.read_text(encoding="utf-8").strip() if database_url.is_file() else ""
+            raise ProfileRefused(f"у deploy/{profile}.toml [env] {name} — не рядок")
+    if "DATABASE_URL" in env:
+        raise ProfileRefused("DATABASE_URL — лише в .env")
+    dotenv = _read_dotenv(ROOT / ".env")
+    for name, value in dotenv.items():
+        if name in env and env[name] != value:
+            raise ProfileRefused(f"{name} різна в .env і deploy/{profile}.toml")
+    os.environ.update(env)
+    os.environ.update(dotenv)
+    os.environ["DATABASE_URL"] = dotenv.get("DATABASE_URL", "")
+
+
+def _read_dotenv(path: Path) -> dict[str, str]:
+    """Рядки НАЗВА=ЗНАЧЕННЯ з .env; порожні й з # пропущено; файлу немає — порожньо. Причини відмови без значень."""
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, sep, value = line.partition("=")
+        if not sep or _ENV_NAME.fullmatch(name) is None:
+            raise ProfileRefused(f"у .env рядок {number} не НАЗВА=ЗНАЧЕННЯ")
+        if name in values:
+            raise ProfileRefused(f"у .env {name} двічі")
+        if value.startswith(('"', "'")):
+            raise ProfileRefused(f"у .env {name} в лапках")
+        values[name] = value
+    return values
 
 
 def _about(profile: str) -> int:
