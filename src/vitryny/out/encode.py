@@ -1,28 +1,42 @@
 """Один вихід (замок 4): кожна відповідь JSON складається тут із типів `out`, без типу «довільний рядок».
 
-`Code`, `Num`, `Flag`, `Id`, `Day`, `Moment` (Docs/conventions.md, «Вихід») стануть у `Value`, коли їх дасть
+`Code`, `Label`, `Id`, `Day`, `Moment` (Docs/conventions.md, «Вихід») стануть у `Value`, коли їх дасть
 `out/values.py`; поки що їх немає.
 """
 
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 
 from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Link
+from vitryny.out.values import Echo, Flag, Link, Num
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
-type Value = ErrorCode | FieldName | Link | Fixed | None | tuple[Value, ...] | Mapping[str, Value]
+type Value = (
+    ErrorCode | FieldName | Link | Fixed | Num | Flag | Echo | Encoded | None | tuple[Value, ...] | Mapping[str, Value]
+)
 type HeaderValue = Fixed | Link | tuple[Fixed | Link, ...]
 
 _FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _HEADER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
+# Ключі протоколів, які пишуться camelCase (MCP, JSON Schema); решта ключів — назви наших полів.
+_PROTOCOL_KEYS = frozenset(
+    {"additionalProperties", "inputSchema", "isError", "maxLength", "protocolVersion", "serverInfo", "structuredContent"}
+)
 _JSON = "application/json"
 
-type _Plain = str | None | list[_Plain] | dict[str, _Plain]
+type _Plain = str | int | bool | None | list[_Plain] | dict[str, _Plain]
+
+
+@dataclass(frozen=True)
+class Encoded:
+    """Запис `out`, складений `encode` у рядок JSON: так MCP кладе той самий запис у блок `text`."""
+
+    record: Value
 
 
 def encode(record: Value) -> bytes:
@@ -52,12 +66,16 @@ def _plain(value: object) -> _Plain:
         return value.text
     if isinstance(value, Link):
         return value.url
+    if isinstance(value, Num | Flag | Echo):
+        return value.value
+    if isinstance(value, Encoded):
+        return encode(value.record).decode("utf-8")
     if isinstance(value, tuple):
         return [_plain(item) for item in value]
     if isinstance(value, Mapping):
         plain: dict[str, _Plain] = {}
         for key, item in value.items():
-            if not isinstance(key, str) or _FIELD_NAME.fullmatch(key) is None:
+            if not isinstance(key, str) or (_FIELD_NAME.fullmatch(key) is None and key not in _PROTOCOL_KEYS):
                 raise TypeError("encode: ключ запису — не назва нашого поля")
             plain[key] = _plain(item)
         return plain

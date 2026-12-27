@@ -1,11 +1,14 @@
 """`vn` — команда оператора. Профіль `--at local|dev`: [env] з deploy/ПРОФІЛЬ.toml іде в змінні середовища."""
 
 import argparse
+import json
 import os
+import re
 import sys
 import threading
 import time
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
@@ -18,6 +21,8 @@ from vitryny.web.app import create_app
 
 ROOT = Path(__file__).resolve().parent.parent
 PROFILES = ("local", "dev")
+MCP_VERSION = "2026-07-28"
+_AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
 def main() -> None:
@@ -31,6 +36,15 @@ def main() -> None:
     call.add_argument("path", metavar="ШЛЯХ", help="шлях від BASE_URL, з /")
     call.add_argument("--param", action="append", default=[], metavar="k=v", help="GET — рядок запиту, POST — форма")
     call.add_argument("--find", metavar="РЯДОК", help="чи є рядок у відповіді: «знайдено» чи «немає»")
+    mcp = commands.add_parser(
+        "mcp",
+        help="запит до /mcp: tools/call для TOOL або --method М; код, WWW-Authenticate, тіло",
+        usage="vn mcp TOOL 'JSON' [--as ІМ'Я] | vn mcp --method М 'JSON' [--as ІМ'Я]",
+    )
+    mcp.add_argument("first", metavar="TOOL", help="назва tool (або JSON, коли є --method)")
+    mcp.add_argument("payload", nargs="?", metavar="JSON", help="аргументи tool чи params методу, об'єкт JSON")
+    mcp.add_argument("--method", metavar="М", help="будь-який метод JSON-RPC із params із JSON")
+    mcp.add_argument("--as", dest="agent", metavar="ІМ'Я", help="token з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json")
     args = parser.parse_args()
     try:
         _apply_profile(args.at)
@@ -43,6 +57,8 @@ def main() -> None:
         sys.exit(_serve())
     if args.command == "call":
         sys.exit(_call(args.at, args.method, args.path, args.param, args.find))
+    if args.command == "mcp":
+        sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
 
 
 class ProfileMissing(Exception):
@@ -171,21 +187,9 @@ def _call(profile: str, method: str, path: str, params: list[str], find: str | N
             print("vn call: --param має вигляд k=v", file=sys.stderr)
             return 2
         fields.append((name, value))
-    try:
-        base_url = config.load().base_url
-        if not base_url:
-            raise Unservable("BASE_URL порожній")
-        try:
-            response = _request(base_url, method, path, fields)
-        except httpx.ConnectError:
-            if profile != "local":
-                print("vn call: адреса мовчить", file=sys.stderr)
-                return 1
-            with _Background(*_host_port()):
-                response = _request(base_url, method, path, fields)
-    except (config.ConfigRefused, Unservable) as refused:
-        print(f"vn call: {refused}", file=sys.stderr)
-        return 2
+    response = _reach(profile, "vn call", lambda base_url: _request(base_url, method, path, fields))
+    if isinstance(response, int):
+        return response
     print(f"код: {response.status_code}")
     print(f"Location: {response.headers.get('location', 'немає')}")
     content_type = response.headers.get("content-type", "")
@@ -205,3 +209,95 @@ def _request(base_url: str, method: str, path: str, fields: list[tuple[str, str]
         if method == "POST":
             return client.request(method, path, data=dict(fields))
         return client.request(method, path, params=tuple(fields))
+
+
+def _reach(profile: str, command: str, send: Callable[[str], httpx.Response]) -> httpx.Response | int:
+    """Відповідь сервера з BASE_URL; на local, коли адреса мовчить, — з фонового create_app. Інакше код виходу."""
+    try:
+        base_url = config.load().base_url
+        if not base_url:
+            raise Unservable("BASE_URL порожній")
+        try:
+            return send(base_url)
+        except httpx.ConnectError:
+            if profile != "local":
+                print(f"{command}: адреса мовчить", file=sys.stderr)
+                return 1
+            with _Background(*_host_port()):
+                return send(base_url)
+    except (config.ConfigRefused, Unservable) as refused:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 2
+
+
+class AgentMissing(Exception):
+    """Немає token програми для --as."""
+
+
+def _mcp(profile: str, first: str, payload: str | None, method: str | None, agent: str | None) -> int:
+    """POST /mcp з одним запитом JSON-RPC; друкує код HTTP, WWW-Authenticate і тіло JSON."""
+    if method is None:
+        if payload is None:
+            print("vn mcp: потрібні TOOL і 'JSON'", file=sys.stderr)
+            return 2
+        tool, text = first, payload
+    else:
+        if payload is not None:
+            print("vn mcp: з --method — лише 'JSON'", file=sys.stderr)
+            return 2
+        tool, text = None, first
+    try:
+        value = json.loads(text)
+    except ValueError:
+        print("vn mcp: JSON не розбирається", file=sys.stderr)
+        return 2
+    if not isinstance(value, dict):
+        print("vn mcp: JSON — не об'єкт", file=sys.stderr)
+        return 2
+    rpc_method = method if method is not None else "tools/call"
+    params: object = value if tool is None else {"name": tool, "arguments": value}
+    message: dict[str, object] = {"jsonrpc": "2.0", "method": rpc_method, "params": params}
+    if not rpc_method.startswith("notifications/"):
+        message["id"] = 1
+    headers = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+    if rpc_method != "initialize":
+        headers["MCP-Protocol-Version"] = MCP_VERSION
+    if agent is not None:
+        try:
+            headers["Authorization"] = f"Bearer {_agent_token(profile, agent)}"
+        except AgentMissing as missing:
+            print(f"vn mcp: {missing}", file=sys.stderr)
+            return 2
+    body = json.dumps(message).encode("utf-8")
+
+    def send(base_url: str) -> httpx.Response:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            return client.post("/mcp", content=body, headers=headers)
+
+    response = _reach(profile, "vn mcp", send)
+    if isinstance(response, int):
+        return response
+    print(f"код: {response.status_code}")
+    print(f"WWW-Authenticate: {response.headers.get('www-authenticate', 'немає')}")
+    content_type = response.headers.get("content-type", "")
+    if content_type.split(";")[0].strip() == "application/json":
+        print(f"тіло: {response.text}")
+    else:
+        print(f"тіло: {'немає' if not response.content else 'не JSON'}")
+    return 0
+
+
+def _agent_token(profile: str, name: str) -> str:
+    """Token програми з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json (поле token; файл створить vn login, картка 12)."""
+    if _AGENT_NAME.fullmatch(name) is None:
+        raise AgentMissing("ІМ'Я — [a-z0-9_-], до 64 знаків")
+    path = ROOT / ".cache" / "vn" / profile / "agents" / f"{name}.json"
+    if not path.is_file():
+        raise AgentMissing(f"немає .cache/vn/{profile}/agents/{name}.json")
+    try:
+        token = json.loads(path.read_text(encoding="utf-8")).get("token")
+    except (ValueError, AttributeError):
+        token = None
+    if not isinstance(token, str) or not token:
+        raise AgentMissing(f"у .cache/vn/{profile}/agents/{name}.json немає token")
+    return token
