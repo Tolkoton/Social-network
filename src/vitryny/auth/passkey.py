@@ -38,6 +38,14 @@ passkey з таким `credential_id` — `{"known": так|ні}`; ні лиш�
 `add_ceremony(вітрина)` — параметри ще одного ключа тієї самої вітрини: `user.id` — `showcase.user_handle`,
 `excludeCredentials` — її ключі; без `user_handle` — None. `add(вітрина, форма)` (`POST /passkey/add` із сесії) —
 печатка тієї самої вітрини, `verify_registration_response`, рядок passkey і `passkey.added` в одній транзакції.
+
+Код для Muse (картка 20; `pages/muse.py`): ті самі чотири кроки на `/connect/new/options`, `/connect/new`,
+`/connect/existing/options`, `/connect/existing/known` і `/connect/existing` — `connect_options`, `connect_new`,
+`connect_existing_options`, `connect_known`, `connect_existing`. Поле `flow` — печатка з позначкою `connect`
+(`connect_seal`, 10 хвилин; програми OAuth, адреси повернення й PKCE немає), а печатки церемоній мають поле
+`connect` замість `flow` — свої набори ключів: печатку OAuth сюди не підкласти, і навпаки. Перевірки ті самі; у
+тій самій транзакції замість одноразового коду — код для Muse (`auth/token.py: key`): `Keyed` з номерами a-, k- і
+самим кодом. Удруге та сама церемонія не пройде (номер вітрини чи лічильник).
 """
 
 import base64
@@ -67,7 +75,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
-from vitryny.auth import session
+from vitryny.auth import session, token
 from vitryny.auth.authorize import Flow, still_valid
 from vitryny.auth.flow import seal_payload, unseal, unseal_payload
 from vitryny.auth.refusal import Refusal
@@ -91,6 +99,8 @@ _CREDENTIAL_ID = re.compile(r"[A-Za-z0-9_-]{1,1366}")  # base64url до 1023 б�
 _EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набір: печатку створення сюди не підкласти
 _SIGNIN = frozenset({"challenge", "next", "issued_at"})  # вхід на сторінки під ключем (картка 18)
 _ADD = frozenset({"challenge", "owner", "issued_at"})  # ще один ключ тієї самої вітрини (картка 18)
+_CONNECT = frozenset({"connect", "issued_at"})  # поле `flow` сторінки `/connect` (картка 20): лише позначка
+_FLOW_KEY, _CONNECT_KEY = "flow", "connect"  # чим печатка церемонії прив'язана до сторінки: OAuth чи `/connect`
 _FIXED = {
     "public-key": "webauthn.type.public_key",
     "required": "webauthn.required",
@@ -118,13 +128,33 @@ class Inactive:
     """Passkey є, але його вітрина не active: сторінка `rejection`."""
 
 
+@dataclass(frozen=True)
+class Keyed:
+    """Код для Muse видано: сам код (показати один раз), вітрина й нова програма kind key."""
+
+    key: Secret
+    showcase: Id
+    client: Id
+
+
+def connect_seal() -> str:
+    """Печатка поля `flow` сторінки `/connect`: позначка `connect` і час видачі (діє `LIFETIME`)."""
+    return seal_payload({_CONNECT_KEY: True}).value
+
+
 def options(body: bytes) -> Value | None:
     """Параметри створення passkey і печатка `ceremony`; печатка `flow` не годиться чи програми вже немає — None."""
+    return _options(body, False)
+
+
+def connect_options(body: bytes) -> Value | None:
+    """`POST /connect/new/options`: як `options`, для печатки `/connect`."""
+    return _options(body, True)
+
+
+def _options(body: bytes, connect: bool) -> Value | None:
     fields = form_fields(body, ("flow",))
-    if fields is None:
-        return None
-    flow = _flow(fields["flow"])
-    if flow is None:
+    if fields is None or not _begun(fields["flow"], connect):
         return None
     showcase = ids.new(_SHOWCASE)
     challenge = ids.secret()
@@ -145,19 +175,69 @@ def options(body: bytes) -> Value | None:
         supported_pub_key_algs=_ALGS,
     )
     ceremony = seal_payload(
-        {"challenge": challenge, "showcase": showcase, "user": user, "flow": ids.digest(fields["flow"])}
+        {"challenge": challenge, "showcase": showcase, "user": user, _bound(connect): ids.digest(fields["flow"])}
     )
     return {"options": _record(made), "ceremony": ceremony}
 
 
+@dataclass(frozen=True)
+class _Registered:
+    """Відповідь телефона на створення перевірено: нова вітрина, її user handle, ключ і `Flow` (для `/connect` —
+    None)."""
+
+    showcase: Id
+    handle: str
+    credential_id: str
+    public_key: bytes
+    sign_count: int
+    backed_up: bool
+    flow: Flow | None
+
+
 def new(body: bytes) -> Created | None:
     """Перевіряє відповідь телефона й створює вітрину, passkey, події й код в одній транзакції; погано — None."""
-    fields = form_fields(body, ("flow", "ceremony", "credential"))
-    if fields is None:
+    checked = _registered(body, False)
+    if checked is None or checked.flow is None:
         return None
-    flow = _flow(fields["flow"])
-    ceremony = unseal_payload(fields["ceremony"], _CEREMONY)
-    if flow is None or ceremony is None or ceremony["flow"] != ids.digest(fields["flow"]):
+    flow = checked.flow
+    code = ids.secret()
+    try:
+        with db.connect() as conn, db.transaction(conn) as tx:
+            # Час — уже в транзакції: created_at вітрини й `at` її події розходяться менш ніж на секунду (replay).
+            now = datetime.now(UTC)
+            _store(tx, checked, now)
+            _code(tx, code, checked.showcase, flow, now)
+    except psycopg.errors.UniqueViolation:
+        return None
+    return Created(flow.redirect_uri, Secret(code), flow.state, checked.showcase)
+
+
+def connect_new(body: bytes) -> Keyed | None:
+    """`POST /connect/new`: та сама перевірка й вітрина, що в `new`, а в тій самій транзакції — код для Muse."""
+    checked = _registered(body, True)
+    if checked is None:
+        return None
+    try:
+        with db.connect() as conn, db.transaction(conn) as tx:
+            now = datetime.now(UTC)
+            _store(tx, checked, now)
+            program, key = token.key(tx, checked.showcase, now)
+    except psycopg.errors.UniqueViolation:
+        return None
+    return Keyed(key, checked.showcase, program)
+
+
+def _registered(body: bytes, connect: bool) -> _Registered | None:
+    """Форма рівно `flow`, `ceremony`, `credential`: печатки свого виду й `verify_registration_response`. Нічого не
+    пише; погано — None."""
+    fields = form_fields(body, ("flow", "ceremony", "credential"))
+    opened = None if fields is None else _opened(fields["flow"], connect)
+    if fields is None or opened is None:
+        return None
+    flow = opened if isinstance(opened, Flow) else None
+    keys = frozenset(_CEREMONY - {_FLOW_KEY} | {_bound(connect)})
+    ceremony = unseal_payload(fields["ceremony"], keys)
+    if ceremony is None or ceremony[_bound(connect)] != ids.digest(fields["flow"]):
         return None
     challenge, showcase, user = ceremony["challenge"], ceremony["showcase"], ceremony["user"]
     if not isinstance(challenge, str) or not isinstance(showcase, str) or not isinstance(user, str):
@@ -180,39 +260,46 @@ def new(body: bytes) -> Created | None:
         )
     except WebAuthnException:
         return None
-    code = ids.secret()
-    try:
-        with db.connect() as conn, db.transaction(conn) as tx:
-            # Час — уже в транзакції: created_at вітрини й `at` її події розходяться менш ніж на секунду (replay).
-            now = datetime.now(UTC)
-            tx.execute(
-                "INSERT INTO showcase (id, created_at, state, user_handle) VALUES (%s, %s, %s, %s)",
-                (number.value, now, _STATE, handle),
-            )
-            tx.execute(
-                "INSERT INTO passkey (credential_id, showcase, public_key, sign_count, created_at, backed_up)"
-                " VALUES (%s, %s, %s, %s, %s, %s)",
-                (
-                    _b64(verified.credential_id),
-                    number.value,
-                    verified.credential_public_key,
-                    verified.sign_count,
-                    now,
-                    verified.credential_backed_up,
-                ),
-            )
-            append(tx, EventType.SHOWCASE_CREATED, showcase=number)
-            append(tx, EventType.PASSKEY_ADDED, showcase=number)
-            _code(tx, code, number, flow, now)
-    except psycopg.errors.UniqueViolation:
-        return None
-    return Created(flow.redirect_uri, Secret(code), flow.state, number)
+    return _Registered(
+        number,
+        handle,
+        _b64(verified.credential_id),
+        verified.credential_public_key,
+        verified.sign_count,
+        verified.credential_backed_up,
+        flow,
+    )
+
+
+def _store(tx: psycopg.Connection[tuple[object, ...]], checked: _Registered, now: datetime) -> None:
+    """Вітрина (active, user handle), її passkey і події `showcase.created` та `passkey.added` у транзакції `tx`."""
+    number = checked.showcase
+    tx.execute(
+        "INSERT INTO showcase (id, created_at, state, user_handle) VALUES (%s, %s, %s, %s)",
+        (number.value, now, _STATE, checked.handle),
+    )
+    tx.execute(
+        "INSERT INTO passkey (credential_id, showcase, public_key, sign_count, created_at, backed_up)"
+        " VALUES (%s, %s, %s, %s, %s, %s)",
+        (checked.credential_id, number.value, checked.public_key, checked.sign_count, now, checked.backed_up),
+    )
+    append(tx, EventType.SHOWCASE_CREATED, showcase=number)
+    append(tx, EventType.PASSKEY_ADDED, showcase=number)
 
 
 def existing_options(body: bytes) -> Value | None:
     """Параметри входу passkey-ем і печатка `ceremony`; печатка `flow` не годиться чи програми вже немає — None."""
+    return _existing_options(body, False)
+
+
+def connect_existing_options(body: bytes) -> Value | None:
+    """`POST /connect/existing/options`: як `existing_options`, для печатки `/connect`."""
+    return _existing_options(body, True)
+
+
+def _existing_options(body: bytes, connect: bool) -> Value | None:
     fields = form_fields(body, ("flow",))
-    if fields is None or _flow(fields["flow"]) is None:
+    if fields is None or not _begun(fields["flow"], connect):
         return None
     challenge = ids.secret()
     made = generate_authentication_options(
@@ -221,14 +308,25 @@ def existing_options(body: bytes) -> Value | None:
         allow_credentials=[],
         user_verification=UserVerificationRequirement.REQUIRED,
     )
-    ceremony = seal_payload({"challenge": challenge, "flow": ids.digest(fields["flow"])})
+    ceremony = seal_payload({"challenge": challenge, _bound(connect): ids.digest(fields["flow"])})
     return {"options": _request(made), "ceremony": ceremony}
 
 
 def known(body: bytes) -> Value | None:
     """`{"known": так|ні}` — чи є рядок passkey з цим `credential_id`; печатка `flow` чи форма не годиться — None."""
+    return _known(body, False)
+
+
+def connect_known(body: bytes) -> Value | None:
+    """`POST /connect/existing/known`: як `known`, для печатки `/connect`."""
+    return _known(body, True)
+
+
+def _known(body: bytes, connect: bool) -> Value | None:
     fields = form_fields(body, ("flow", "credential"))
-    if fields is None or _CREDENTIAL_ID.fullmatch(fields["credential"]) is None or _flow(fields["flow"]) is None:
+    if fields is None or _CREDENTIAL_ID.fullmatch(fields["credential"]) is None:
+        return None
+    if not _begun(fields["flow"], connect):
         return None
     with db.connect() as conn:
         row = conn.execute("SELECT 1 FROM passkey WHERE credential_id = %s", (fields["credential"],)).fetchone()
@@ -238,16 +336,12 @@ def known(body: bytes) -> Value | None:
 def existing(body: bytes) -> Created | Missing | Inactive | None:
     """Перевіряє підпис passkey вітрини, пише `sign_count`, `backed_up` і код; рядка немає — `Missing`, вітрина не
     active — `Inactive`, погано — None."""
-    fields = form_fields(body, ("flow", "ceremony", "credential"))
-    if fields is None:
+    entered = _entered(body, False)
+    if not isinstance(entered, tuple):
+        return entered
+    verified, flow = entered
+    if flow is None:
         return None
-    flow = _flow(fields["flow"])
-    ceremony = unseal_payload(fields["ceremony"], _EXISTING)
-    if flow is None or ceremony is None or ceremony["flow"] != ids.digest(fields["flow"]):
-        return None
-    verified = _verified(fields["credential"], ceremony["challenge"])
-    if not isinstance(verified, _Verified):
-        return verified
     code = ids.secret()
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
@@ -257,6 +351,40 @@ def existing(body: bytes) -> Created | Missing | Inactive | None:
     if not moved:
         return None
     return Created(flow.redirect_uri, Secret(code), flow.state, verified.showcase)
+
+
+def connect_existing(body: bytes) -> Keyed | Missing | Inactive | None:
+    """`POST /connect/existing`: та сама перевірка, що в `existing`; у тій самій транзакції, що й новий лічильник, —
+    код для Muse тій самій вітрині."""
+    entered = _entered(body, True)
+    if not isinstance(entered, tuple):
+        return entered
+    verified = entered[0]
+    with db.connect() as conn, db.transaction(conn) as tx:
+        moved = _counted(tx, verified)
+        if not moved:
+            raise psycopg.Rollback()
+        program, key = token.key(tx, verified.showcase, datetime.now(UTC))
+    if not moved:
+        return None
+    return Keyed(key, verified.showcase, program)
+
+
+def _entered(body: bytes, connect: bool) -> tuple["_Verified", Flow | None] | Missing | Inactive | None:
+    """Форма рівно `flow`, `ceremony`, `credential`: печатки свого виду й підпис (`_verified`); нічого не пише."""
+    fields = form_fields(body, ("flow", "ceremony", "credential"))
+    opened = None if fields is None else _opened(fields["flow"], connect)
+    if fields is None or opened is None:
+        return None
+    flow = opened if isinstance(opened, Flow) else None
+    keys = frozenset(_EXISTING - {_FLOW_KEY} | {_bound(connect)})
+    ceremony = unseal_payload(fields["ceremony"], keys)
+    if ceremony is None or ceremony[_bound(connect)] != ids.digest(fields["flow"]):
+        return None
+    verified = _verified(fields["credential"], ceremony["challenge"])
+    if not isinstance(verified, _Verified):
+        return verified
+    return verified, flow
 
 
 @dataclass(frozen=True)
@@ -500,6 +628,29 @@ def _code(tx: psycopg.Connection[tuple[object, ...]], code: str, showcase: Id, f
             now,
         ),
     )
+
+
+def _bound(connect: bool) -> str:
+    """Ключ печатки церемонії, що прив'язує її до сторінки: `connect` для `/connect`, `flow` для OAuth."""
+    return _CONNECT_KEY if connect else _FLOW_KEY
+
+
+@dataclass(frozen=True)
+class _Connect:
+    """Печатка поля `flow` сторінки `/connect` годиться."""
+
+
+def _opened(sealed: str, connect: bool) -> Flow | _Connect | None:
+    """Печатка поля `flow`: для `/connect` — позначка `connect`, не старша за 10 хвилин (`_Connect`); для OAuth —
+    `_flow` (програма ще активна). Не годиться — None."""
+    if not connect:
+        return _flow(sealed)
+    payload = unseal_payload(sealed, _CONNECT)
+    return _Connect() if payload is not None and payload[_CONNECT_KEY] is True else None
+
+
+def _begun(sealed: str, connect: bool) -> bool:
+    return _opened(sealed, connect) is not None
 
 
 def _flow(sealed: str) -> Flow | None:

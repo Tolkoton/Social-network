@@ -14,7 +14,8 @@ data-state>`, серед них «Getting ready…»: скрипт бере те
 
 Назва — чужий текст (`client_name`): лише тут, очищена й екранована. Інших слів, крім `pages/words.py`, немає.
 Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`); `data-lifetime` форми — скільки секунд діє
-печатка. Кнопки — `static/passkey.js` (без сторонніх бібліотек). Сама сторінка нічого не пише ні в базу, ні в
+печатка, `data-base` — звідки скрипт бере параметри й куди шле форму (`/passkey`; сторінка коду для Muse — `/connect`,
+`pages/muse.py`). Блок від рядка стану до скрипту — `actions(печатка, основа)`, спільний для обох сторінок. Кнопки — `static/passkey.js` (без сторонніх бібліотек). Сама сторінка нічого не пише ні в базу, ні в
 журнал. Відмова authorize (`refused`) і відмова passkey (`rejected`) — сторінки 400 `pages/frame.py: refusal`.
 """
 
@@ -110,6 +111,15 @@ def page(flow: Flow) -> HTMLResponse:
     lines += [
         f"<p>{frame.word('login.stranger' if back is not None else 'login.stranger_local')}</p>",
         f"<p>{frame.word('login.sentence')}</p>",
+        *actions(seal(flow), "/passkey"),
+    ]
+    return HTMLResponse(frame.document("\n".join(lines) + "\n"), headers=frame.HEADERS)
+
+
+def actions(sealed: str, base: str) -> list[str]:
+    """Рядок стану, сховані «Copy address», адреса й «Start again», дві кнопки passkey, рядки станів, `noscript`,
+    форма з печаткою `sealed` (`data-base` — `base`) і `static/passkey.js`."""
+    return [
         '<p id="status" role="status" tabindex="-1"></p>',
         f'<p><button type="button" id="copy" class="secondary" hidden>{frame.word("login.copy")}</button></p>',
         '<p id="address" class="address" hidden></p>',
@@ -122,14 +132,13 @@ def page(flow: Flow) -> HTMLResponse:
         "</div>",
         *(f'<p hidden data-state="{state}">{frame.word("login." + state)}</p>' for state in _STATES),
         f"<noscript><p>{frame.word('login.noscript')}</p></noscript>",
-        f'<form id="login" method="post" action="/passkey/new" data-lifetime="{LIFETIME}">',
-        f'<input type="hidden" name="flow" value="{seal(flow)}">',
+        f'<form id="login" method="post" action="{base}/new" data-lifetime="{LIFETIME}" data-base="{base}">',
+        f'<input type="hidden" name="flow" value="{sealed}">',
         '<input type="hidden" name="ceremony" value="">',
         '<input type="hidden" name="credential" value="">',
         "</form>",
         '<script src="/static/passkey.js"></script>',
     ]
-    return HTMLResponse(frame.document("\n".join(lines) + "\n"), headers=frame.HEADERS)
 
 
 def refused(error: Fixed) -> HTMLResponse:

@@ -15,7 +15,7 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import agents, frame, login
+from vitryny.pages import agents, frame, login, muse
 from vitryny.pages import session as page_session
 
 
@@ -104,6 +104,44 @@ def _issued(created: passkey.Created) -> Response:
     return redirect_response(created.redirect, query, 303)
 
 
+async def connect_page(request: Request) -> Response:
+    """Код для Muse: та сама сторінка входу без OAuth; рядок запиту не читається."""
+    return await run_in_threadpool(muse.page)
+
+
+async def connect_options(request: Request) -> Response:
+    """Параметри створення passkey для `/connect`; печатка не годиться — 400 `rejection`."""
+    return _options(await run_in_threadpool(passkey.connect_options, await request.body()))
+
+
+async def connect_existing_options(request: Request) -> Response:
+    """Параметри входу passkey-ем для `/connect`; печатка не годиться — 400 `rejection`."""
+    return _options(await run_in_threadpool(passkey.connect_existing_options, await request.body()))
+
+
+async def connect_known(request: Request) -> Response:
+    """Чи знає сервер ключ — для `/connect`; печатка не годиться — 400 `rejection`."""
+    return _options(await run_in_threadpool(passkey.connect_known, await request.body()))
+
+
+async def connect_new(request: Request) -> Response:
+    """Нова вітрина й код для Muse: сторінка коду (200, `no-store`) або сторінка `rejection`."""
+    keyed = await run_in_threadpool(passkey.connect_new, await request.body())
+    return login.rejected() if keyed is None else muse.issued(keyed)
+
+
+async def connect_existing(request: Request) -> Response:
+    """Наявна вітрина й код для Muse: сторінка коду (200, `no-store`) або сторінка `rejection`."""
+    keyed = await run_in_threadpool(passkey.connect_existing, await request.body())
+    return muse.issued(keyed) if isinstance(keyed, passkey.Keyed) else login.rejected()
+
+
+def _options(record: Value | None) -> Response:
+    if record is None:
+        return json_response(refusal_record(OutRefusal(ErrorCode.REJECTION)), 400)
+    return json_response(record)
+
+
 async def signin_page(request: Request) -> Response:
     """Вхід на сторінки під ключем: сторінка з кнопкою passkey і печаткою на `next`."""
     return await run_in_threadpool(page_session.page, request)
@@ -140,6 +178,10 @@ async def apps_script(request: Request) -> Response:
     return agents.script()
 
 
+async def muse_script(request: Request) -> Response:
+    return muse.script()
+
+
 async def passkey_script(request: Request) -> Response:
     return login.script()
 
@@ -166,6 +208,12 @@ ROUTES: list[BaseRoute] = [
     Route("/passkey/existing/options", passkey_existing_options, methods=["POST"]),
     Route("/passkey/existing/known", passkey_known, methods=["POST"]),
     Route("/passkey/existing", passkey_existing, methods=["POST"]),
+    Route("/connect", connect_page, methods=["GET"]),
+    Route("/connect/new/options", connect_options, methods=["POST"]),
+    Route("/connect/new", connect_new, methods=["POST"]),
+    Route("/connect/existing/options", connect_existing_options, methods=["POST"]),
+    Route("/connect/existing/known", connect_known, methods=["POST"]),
+    Route("/connect/existing", connect_existing, methods=["POST"]),
     Route("/signin", signin_page, methods=["GET"]),
     Route("/signin", signin, methods=["POST"]),
     Route("/agents", apps_page, methods=["GET"]),
@@ -174,6 +222,7 @@ ROUTES: list[BaseRoute] = [
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/signin.js", signin_script, methods=["GET"]),
     Route("/static/apps.js", apps_script, methods=["GET"]),
+    Route("/static/muse.js", muse_script, methods=["GET"]),
     Route("/static/page.css", page_style, methods=["GET"]),
     Route("/robots.txt", robots, methods=["GET"]),
 ]

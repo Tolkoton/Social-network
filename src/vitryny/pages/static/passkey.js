@@ -1,4 +1,6 @@
 // Сторінка входу (pages/login.py; слова — англійською, з <p data-state>). Без сторонніх бібліотек; байти WebAuthn ходять base64url.
+// Основа шляхів — data-base форми: /passkey для входу OAuth, /connect для коду Muse (pages/muse.py); нижче —
+// шляхи для /passkey, для /connect вони ті самі з іншою основою.
 //
 // Крок 0, завантаження. Немає PublicKeyCredential — стан «Passkeys don’t work here» і «Copy address».
 //   Інакше в рядку стану «Getting ready…» і одразу беремо параметри обох видів: POST /passkey/new/options і
@@ -38,6 +40,7 @@
   if (!form || !actions || !create || !existing || !status || !copy || !address || !restart) {
     return;
   }
+  const base = form.dataset.base || "/passkey";
   let failures = 0;
   let finished = false;
 
@@ -170,8 +173,8 @@
     say("preparing", false);
     const flow = form.elements.flow.value;
     const [made, got, works] = await Promise.all([
-      post("/passkey/new/options", { flow: flow }),
-      post("/passkey/existing/options", { flow: flow }),
+      post(base + "/new/options", { flow: flow }),
+      post(base + "/existing/options", { flow: flow }),
       capable(),
     ]);
     const createKey = Object.assign({}, made.options, {
@@ -236,7 +239,7 @@
         return;
       }
       const response = made.response;
-      send("/passkey/new", given.create.ceremony, {
+      send(base + "/new", given.create.ceremony, {
         id: made.id,
         rawId: text(made.rawId),
         type: made.type,
@@ -269,7 +272,7 @@
       }
       let known = true;
       try {
-        const answer = await post("/passkey/existing/known", { flow: form.elements.flow.value, credential: made.id });
+        const answer = await post(base + "/existing/known", { flow: form.elements.flow.value, credential: made.id });
         known = answer.known !== false;
       } catch (error) {
         if (error.status === 400) {
@@ -288,7 +291,7 @@
         return;
       }
       const response = made.response;
-      send("/passkey/existing", given.get.ceremony, {
+      send(base + "/existing", given.get.ceremony, {
         id: made.id,
         rawId: text(made.rawId),
         type: made.type,

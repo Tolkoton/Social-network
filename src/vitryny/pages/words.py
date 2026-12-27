@@ -17,6 +17,12 @@
 лишаються пропозицією, картка 18 каже про них при здачі): `signin.expired`, `signin.cancel`, `signin.absence`,
 `apps.empty`, `refusal.ownership.title`, `refusal.ownership.line`, `refusal.absence.title`, `refusal.absence.line`
 (картка 19: відмова `POST /agents/off`, коли програма вже не підключена). `{date}` — дата словами (`pages/agents.py`).
+
+`muse.*` і `apps.muse` — з тієї самої канви (MuseLogin і Muse; картка 20): `muse.title`, `muse.copy`, `muse.where`,
+`muse.once`, `muse.lost`, `apps.muse`; до входу — ті самі `login.*`. Поза канвою, з English-колонки
+Docs/page-words.md (у чернетці — пропозиція): `muse.copied`, `muse.copy_failed`. `{field}` — назва поля в Muse
+(`pages/muse.py: MUSE_FIELD`; поки невідома — речення `muse.where` сторінка не показує), `{address}` — адреса
+`/connect` від `BASE_URL`.
 """
 
 WORDS: dict[str, str] = {
@@ -88,8 +94,16 @@ WORDS: dict[str, str] = {
     "apps.one_device": "Your passkey is saved on one device only. Add another so you don’t lose access.",
     "apps.add_passkey": "Add a passkey on another device",
     "apps.delete": "Remove me from Connect by Interests",
+    "apps.muse": "Muse (via code)",
     "refusal.ownership.title": "This page is for a different passkey",
     "refusal.ownership.line": "If it’s yours, sign in with a different passkey.",
     "refusal.absence.title": "This page no longer exists",
     "refusal.absence.line": "Ask in the chat for a new link.",
+    "muse.title": "Code for Muse",
+    "muse.copy": "Copy",
+    "muse.copied": "Copied.",
+    "muse.copy_failed": "Couldn’t copy. Select the code and copy it.",
+    "muse.where": "Paste the code into Muse, in the “{field}” field. This is not your passkey.",
+    "muse.once": "Once you close or refresh this page, you won’t see this code again. Don’t show it to anyone.",
+    "muse.lost": "Lost it? Open this address again and get a new code: {address}",
 }

@@ -7,8 +7,9 @@ cookie людини (`pages/session.py`). `showcase(secret)` — вітрина 
 дії, а не від входу. Подій немає: вхід людини на свою сторінку в журнал не йде.
 
 `apps(showcase)` — програми вітрини для сторінки «Your apps»: ті, що мають невідкликаний token kind access, refresh
-чи key; назва з реєстрації чи документа CIMD (чужий текст — лише для сторінки), адреса документа CIMD чи перша
-адреса повернення (з неї сторінка бере хост, коли назви немає) і останній `last_seen` її token. `keys(showcase)` —
+чи key; вид програми (`client.kind`: dcr, cimd, key — код для Muse), назва з реєстрації чи документа CIMD (чужий
+текст — лише для сторінки), адреса документа CIMD чи перша адреса повернення (з неї сторінка бере хост, коли назви
+немає) і останній `last_seen` її token. `keys(showcase)` —
 `credential_id` passkey вітрини й чи синхронізується хоч один.
 
 `disconnect(showcase, client)` — вимкнути програму вітрини (картка 19): в одній транзакції `revoked_at` усім
@@ -40,6 +41,7 @@ class App:
     """Програма вітрини на сторінці «Your apps»."""
 
     client: Id
+    kind: str
     name: str | None
     address: str | None
     last_seen: datetime | None
@@ -87,13 +89,14 @@ def apps(owner: Id) -> list[App]:
     """Програми вітрини з невідкликаним token kind access, refresh чи key; найсвіжіші згори."""
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT c.id, c.name, COALESCE(c.cimd_url, c.redirect_uris[1]), max(t.last_seen) FROM token t"
+            "SELECT c.id, c.kind, c.name, COALESCE(c.cimd_url, c.redirect_uris[1]), max(t.last_seen) FROM token t"
             " JOIN client c ON c.id = t.client WHERE t.showcase = %s AND t.kind = ANY(%s) AND t.revoked_at IS NULL"
-            " GROUP BY c.id, c.name, c.cimd_url, c.redirect_uris ORDER BY max(t.last_seen) DESC NULLS LAST, c.id",
+            " GROUP BY c.id, c.kind, c.name, c.cimd_url, c.redirect_uris"
+            " ORDER BY max(t.last_seen) DESC NULLS LAST, c.id",
             (owner.value, list(_APP_KINDS)),
         ).fetchall()
     found: list[App] = []
-    for client, name, address, seen in rows:
+    for client, kind, name, address, seen in rows:
         try:
             number = Id("k", str(client))
         except ValueError:
@@ -101,6 +104,7 @@ def apps(owner: Id) -> list[App]:
         found.append(
             App(
                 number,
+                str(kind),
                 name if isinstance(name, str) else None,
                 address if isinstance(address, str) else None,
                 seen if isinstance(seen, datetime) else None,

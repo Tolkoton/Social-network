@@ -12,8 +12,14 @@
 секундах; події `token.issued` і `token.refreshed` (refs a-, k-). Відмова — 400 `{"error": КОД}` без опису,
 нічого не змінено. Відповідь `/token` (і відмова) — з `Cache-Control: no-store` (`web/routes.py`).
 
-`bearer`: заголовок `Authorization: Bearer …` → `Access` (вітрина й програма) для живого access token з
-`resource` BASE_URL + `/mcp`; той самий запит оновлює `last_seen` і `calls`. Строк — `TOKEN_DAYS` від `last_seen`.
+`bearer`: заголовок `Authorization: Bearer …` → `Access` (вітрина й програма) для живого access token чи коду
+для Muse (kind key) з `resource` BASE_URL + `/mcp`; той самий запит оновлює `last_seen` і `calls`. Строк —
+`TOKEN_DAYS` від `last_seen`.
+
+`key` — код для Muse (картка 20; Docs/architecture.md, «Запасний шлях для Muse»): у транзакції `tx` нова програма
+`client` kind key з номером k-… (без назви й адрес) і token kind key (`ids.secret()`, у базі sha256, `resource`
+BASE_URL + `/mcp`, без refresh), події `client.registered` (вид key) і `token.issued` (refs a-, k-). Кожен новий
+код — нова програма: попередні коди діють, доки людина не вимкне їх на «Your apps».
 """
 
 import base64
@@ -32,7 +38,7 @@ from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Id, Link, Num, Secret
+from vitryny.out.values import Code, Id, Link, Num, Secret
 from vitryny.settings.start import TOKEN_DAYS
 from vitryny.store import db
 
@@ -42,6 +48,9 @@ CODE_LIFETIME = timedelta(minutes=10)  # RFC 6749, розділ 4.1.2: код ж
 CODE_KIND = "code"
 ACCESS_KIND = "access"
 REFRESH_KIND = "refresh"
+KEY_KIND = "key"  # код для Muse: і вид програми в `client`, і вид token
+_BEARER_KINDS = (ACCESS_KIND, KEY_KIND)
+_ACTIVE = "active"
 _VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")  # RFC 7636, розділ 4.1
 _SECONDS_HI = 2**31 - 1
 
@@ -95,9 +104,9 @@ def bearer(header: str) -> Access | None:
     now = datetime.now(UTC)
     with db.connect() as conn:
         row = conn.execute(
-            "UPDATE token SET last_seen = %s, calls = calls + 1 WHERE hash = %s AND kind = %s AND revoked_at IS NULL"
-            " AND last_seen > %s AND resource = %s RETURNING showcase, client",
-            (now, ids.digest(secret.value), ACCESS_KIND, now - timedelta(days=TOKEN_DAYS), Link("/mcp").url),
+            "UPDATE token SET last_seen = %s, calls = calls + 1 WHERE hash = %s AND kind = ANY(%s)"
+            " AND revoked_at IS NULL AND last_seen > %s AND resource = %s RETURNING showcase, client",
+            (now, ids.digest(secret.value), list(_BEARER_KINDS), now - timedelta(days=TOKEN_DAYS), Link("/mcp").url),
         ).fetchone()
     if row is None:
         return None
@@ -105,6 +114,26 @@ def bearer(header: str) -> Access | None:
         return Access(Id("a", str(row[0])), Id("k", str(row[1])))
     except ValueError:
         return None
+
+
+def key(tx: psycopg.Connection[tuple[object, ...]], showcase: Id, now: datetime) -> tuple[Id, Secret]:
+    """Код для Muse вітрині `showcase` у транзакції `tx`: нова програма kind key, token kind key і дві події;
+    повертає номер програми й сам код (у базі — лише sha256)."""
+    program = Id("k", ids.new("k"))
+    secret = ids.secret()
+    tx.execute(
+        "INSERT INTO client (id, kind, name, redirect_uris, cimd_url, state, created_at)"
+        " VALUES (%s, %s, NULL, '{}', NULL, %s, %s)",
+        (program.value, KEY_KIND, _ACTIVE, now),
+    )
+    append(tx, EventType.CLIENT_REGISTERED, refs=(program,), codes=(Code(KEY_KIND),))
+    tx.execute(
+        "INSERT INTO token (hash, kind, showcase, client, resource, challenge, redirect_uri, created_at,"
+        " last_seen, calls, revoked_at) VALUES (%s, %s, %s, %s, %s, NULL, NULL, %s, %s, 0, NULL)",
+        (ids.digest(secret), KEY_KIND, showcase.value, program.value, Link("/mcp").url, now, now),
+    )
+    append(tx, EventType.TOKEN_ISSUED, showcase=showcase, refs=(showcase, program))
+    return program, Secret(secret)
 
 
 def _from_code(fields: dict[str, str]) -> Answer:

@@ -90,7 +90,7 @@
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
 | Заголовок | Мої програми | Your apps | погоджено 2026-12-27 (канва) (у Docs — «Мої agents»; адреса сторінки — `/agents`) |
-| Рядок списку, перший | `{назва програми}` (для Muse — «Muse (через код)») | `{app name}` (for Muse — “Muse (via code)”) | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
+| Рядок списку, перший | `{назва програми}` (для Muse — «Muse (через код)») | `{app name}` (for Muse — “Muse (via code)”) | погоджено 2026-12-27 (канва) (у `pages/words.py` — `apps.muse`) |
 | Рядок списку, другий | Востаннє працювала: `{27 грудня 2026}` | Last active: `{27 December 2026}` | погоджено 2026-12-27 (канва) (дату пишемо словами) |
 | Кнопка в рядку (обведена, з aria-label «Вимкнути `{назва програми}`») | Вимкнути | Disconnect (aria-label “Disconnect `{app name}`”) | погоджено 2026-12-27 (канва); гайд: https://support.google.com/accounts/answer/13533235 |
 | Підтвердження в тому самому рядку (блок у рамці, як рядок стану) | Вимкнути «`{назва програми}`»? Програма одразу втратить доступ. Твої вітрини й картки лишаться, а підключити її знову можна будь-коли. | Disconnect “`{app name}`”? It will lose access straight away. Your points of interest and cards will stay, and you can connect it again at any time. | погоджено 2026-12-27 (канва); гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
@@ -119,15 +119,15 @@
 
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
-| Заголовок | Код для Muse | Code for Muse | пропозиція |
-| До входу | Той самий блок, що на сторінці входу: «Створити ключ доступу», «Один ключ — для всіх твоїх програм.», «Уже маєш ключ?», «Увійти з ключем доступу» | “Create a passkey”, “One passkey works for all your apps.”, “Already have a passkey?”, “Sign in with a passkey” | пропозиція |
-| Код | `{код}` видимим текстом, один раз — у `<p>`, не в полі вводу, на тлі #f3f2f1, без рамки | `{code}` | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://docs.stripe.com/keys |
-| Кнопка | Скопіювати | Copy | пропозиція |
+| Заголовок | Код для Muse | Code for Muse | погоджено 2026-12-27 (канва) |
+| До входу | Той самий блок, що на сторінці входу: «Створити ключ доступу», «Один ключ — для всіх твоїх програм.», «Уже маєш ключ?», «Увійти з ключем доступу» | “Create a passkey”, “Your phone or computer will ask for your face, fingerprint or screen lock — no password needed.”, “One passkey works for all your apps.”, “Already have a passkey?”, “Sign in with a passkey” | погоджено 2026-12-27 (канва) (у `pages/words.py` — наявні `login.*`) |
+| Код | `{код}` видимим текстом, один раз — у `<p>`, не в полі вводу, на тлі #f3f2f1, без рамки | `{code}` (без слова) | погоджено 2026-12-27 (канва); гайд: https://docs.stripe.com/keys |
+| Кнопка | Скопіювати | Copy | погоджено 2026-12-27 (канва) |
 | Після кнопки | Скопійовано. | Copied. | пропозиція |
 | Копіювання не вдалося | Не вдалося скопіювати. Виділи код і скопіюй його. | Couldn’t copy. Select the code and copy it. | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText |
-| Куди вставити | Встав код у Muse, у поле «`{назва поля в Muse}`». Це не твій ключ доступу. | Paste the code into Muse, in the “`{Muse field name}`” field. This isn’t your passkey. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (назву поля звірити в справжньому Muse) |
-| Застереження | Закриєш чи оновиш сторінку — код більше не побачиш. Нікому його не показуй. | If you close or refresh this page, you won’t see the code again. Don’t show it to anyone. | пропозиція; гайд: https://docs.gitlab.com/user/profile/personal_access_tokens/, https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key |
-| Якщо загубиться | Загубиш — відкрий цю адресу знову й візьми новий код: `{адреса сторінки}` | Lost it? Open this address again and get a new code: `{page address}` | пропозиція |
+| Куди вставити | Встав код у Muse, у поле «`{назва поля в Muse}`». Це не твій ключ доступу. | Paste the code into Muse, in the “`{field}`” field. This is not your passkey. | погоджено 2026-12-27 (канва) (назву поля звірити в справжньому Muse; поки невідома — сторінка речення не показує, `pages/muse.py: MUSE_FIELD`) |
+| Застереження | Закриєш чи оновиш сторінку — код більше не побачиш. Нікому його не показуй. | Once you close or refresh this page, you won’t see this code again. Don’t show it to anyone. | погоджено 2026-12-27 (канва); гайд: https://docs.gitlab.com/user/profile/personal_access_tokens/, https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key |
+| Якщо загубиться | Загубиш — відкрий цю адресу знову й візьми новий код: `{адреса сторінки}` | Lost it? Open this address again and get a new code: `{address}` | погоджено 2026-12-27 (канва) (`{address}` — `/connect` від `BASE_URL`) |
 
 ## Сторінка оригіналу (`/v/…`)
 

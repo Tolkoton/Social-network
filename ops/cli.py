@@ -147,7 +147,7 @@ def main() -> None:
         "--redirect", default=DEFAULT_REDIRECT, metavar="АДРЕСА", help=f"адреса повернення (типово {DEFAULT_REDIRECT})"
     )
     login = commands.add_parser(
-        "login", help="вхід програми agent: new (нова вітрина), existing (вітрина вже є) чи refresh"
+        "login", help="вхід програми agent: new (нова вітрина), existing (вітрина вже є), refresh чи key (код для Muse)"
     )
     login_commands = login.add_subparsers(dest="login_command", required=True)
     login_new = login_commands.add_parser(
@@ -184,6 +184,17 @@ def main() -> None:
         metavar="ІМ'Я_PASSKEY",
         help="passkey з vn login new; незнайомий vn створює сам, не реєструючи (успіх — «ключ відомий: ні» і"
         " сторінка rejection)",
+    )
+    login_key = login_commands.add_parser(
+        "key",
+        parents=[at],
+        help="код для Muse: GET /connect, програмний passkey (новий — нова вітрина; --passkey — наявний) і сторінка"
+        " коду; друкує коди, Cache-Control, слова сторінок, a-…, k-… і «ключ отримано» (самого ключа — ні); ключ —"
+        " у .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json (600)",
+    )
+    login_key.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я програми: [a-z0-9_-], до 64 знаків")
+    login_key.add_argument(
+        "--passkey", metavar="ІМ'Я_PASSKEY", help="passkey з vn login new (типово — новий passkey ІМ'Я і нова вітрина)"
     )
     login_refresh = login_commands.add_parser(
         "refresh",
@@ -356,6 +367,8 @@ def main() -> None:
         sys.exit(_oauth_register(args.at, args.name, args.redirect))
     if args.command == "login" and args.login_command == "refresh":
         sys.exit(_login_refresh(args.at, args.agent, args.old))
+    if args.command == "login" and args.login_command == "key":
+        sys.exit(_login_key(args.at, args.name, args.passkey))
     if args.command == "login" and args.login_command == "existing":
         sys.exit(_login_existing(args.at, args.name, args.passkey))
     if args.command == "login":
@@ -1733,6 +1746,134 @@ def _login_existing(profile: str, name: str, key_name: str) -> int:
     same = after[0] == signed.showcase and fields.get("state") == [state]
     print(f"та сама вітрина: {'так' if after[0] == signed.showcase else 'ні'}")
     return 0 if grew and same and iss and known is True and showcases_after == showcases_before else 1
+
+
+_DATA_KEY = re.compile(r'data-key="([A-Za-z0-9_-]{43})"')
+
+
+@dataclass(frozen=True)
+class _Keyed:
+    """Відповіді сервера на `vn login key` по кроках; None — до кроку не дійшло."""
+
+    page: httpx.Response
+    options: httpx.Response | None = None
+    known: httpx.Response | None = None
+    issued: httpx.Response | None = None
+    made: passkey.Made | None = None
+    rp_id: str = ""
+    refused: str = ""
+
+
+def _login_key(profile: str, name: str, key_name: str | None) -> int:
+    """Код для Muse (картка 20): `GET /connect`, тоді без `--passkey` — `/connect/new/options`, новий програмний
+    passkey ІМ'Я (`ops/passkey.py: create`) і `/connect/new` (нова вітрина); з `--passkey` — `/connect/existing/options`,
+    підпис наявним passkey, `/connect/existing/known` і `/connect/existing`. Ключ — з елемента `data-key` сторінки;
+    a-… і k-… — з бази за sha256 ключа (рядок `token` kind key і вид програми в `client`). Друкує коди,
+    `Cache-Control`, «знайдено» чи «немає» для слів `muse.*` і кнопок входу, a-…, k-…, вид програми і «ключ
+    отримано»; самого ключа — ні. Ключ, a-… і `client_id` — у .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json (600), поле `token`
+    (для `vn mcp --as`); новий passkey — у .cache/vn/ПРОФІЛЬ/passkeys/ІМ'Я.json."""
+    command = "vn login key"
+    try:
+        _agent_path(profile, name)
+        if key_name is not None:
+            _agent_path(profile, key_name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    folder = ROOT / ".cache" / "vn" / profile / "passkeys"
+    existing = folder / f"{key_name}.json" if key_name is not None else None
+    if existing is not None and not existing.is_file():
+        print(f"{command}: немає .cache/vn/{profile}/passkeys/{key_name}.json (спершу vn login new)", file=sys.stderr)
+        return 2
+
+    def send(base_url: str) -> _Keyed:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            page = client.get("/connect")
+            found = _FLOW_FIELD.search(page.text) if page.status_code == 200 else None
+            if found is None:
+                return _Keyed(page, refused="на сторінці немає поля flow")
+            flow = found.group(1)
+            step = "new" if existing is None else "existing"
+            options = client.post(f"/connect/{step}/options", data={"flow": flow})
+            given = options.json() if options.status_code == 200 else None
+            if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+                return _Keyed(page, options, refused="у відповіді немає параметрів")
+            form = {"flow": flow, "ceremony": given["ceremony"]}
+            try:
+                if existing is None:
+                    made = passkey.create(given.get("options"), base_url)
+                    issued = client.post("/connect/new", data={**form, "credential": json.dumps(made.credential)})
+                    rp = given["options"]["rp"]["id"]
+                    return _Keyed(page, options, issued=issued, made=made, rp_id=str(rp))
+                signed = passkey.sign(existing, given.get("options"), base_url)
+            except passkey.PasskeyRefused as refused:
+                return _Keyed(page, options, refused=str(refused))
+            known = client.post("/connect/existing/known", data={"flow": flow, "credential": str(signed.credential["id"])})
+            issued = client.post("/connect/existing", data={**form, "credential": json.dumps(signed.credential)})
+            return _Keyed(page, options, known, issued)
+
+    steps = _reach(profile, command, send)
+    if isinstance(steps, int):
+        return steps
+    page = steps.page
+    print("connect:")
+    print(f"GET /connect: код {page.status_code}")
+    print(f"Cache-Control: {page.headers.get('cache-control', 'немає')}")
+    for key in ("muse.title", "login.sentence", "login.create", "login.how", "login.one_key", "login.existing_ask", "login.existing"):
+        print(f"{WORDS[key]}: {'знайдено' if _has_word(page.text, WORDS[key]) else 'немає'}")
+    print(f"позначка connect: {'так' if 'data-base="/connect"' in page.text else 'ні'}")
+    print("passkey:")
+    step = "new" if existing is None else "existing"
+    if steps.options is not None:
+        print(f"/connect/{step}/options: код {steps.options.status_code}")
+    if steps.issued is None:
+        print(f"{command}: {steps.refused}", file=sys.stderr)
+        return 1
+    if steps.known is not None:
+        known = _known(steps.known)
+        print(f"ключ відомий: {'так' if known is True else 'ні' if known is False else 'не відповів'}")
+    issued = steps.issued
+    print(f"/connect/{step}: код {issued.status_code}")
+    print(f"Cache-Control: {issued.headers.get('cache-control', 'немає')}")
+    if issued.status_code != 200:
+        print(f"код сторінки: {_page_code(issued.text) or 'немає'}")
+        return 1
+    for key in ("muse.title", "muse.copy", "muse.once", "muse.lost", "muse.copied", "muse.copy_failed", "muse.where"):
+        print(f"{WORDS[key]}: {'знайдено' if _has_word(issued.text, WORDS[key]) else 'немає'}")
+    address = config.load().base_url + "/connect"
+    print(f"адреса /connect у реченні: {'так' if html.escape(address, quote=True) in issued.text else 'ні'}")
+    found_key = _DATA_KEY.findall(issued.text)
+    if len(found_key) != 1:
+        print("ключа на сторінці немає")
+        return 1
+    key_value = found_key[0]
+    try:
+        with db.connect() as conn:
+            row = conn.execute(
+                "SELECT t.showcase, t.client, c.kind, t.resource FROM token t JOIN client c ON c.id = t.client"
+                " WHERE t.hash = %s AND t.kind = 'key' AND t.revoked_at IS NULL",
+                (ids.digest(key_value),),
+            ).fetchone()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: база не прочитана ({type(error).__name__})", file=sys.stderr)
+        return 1
+    if row is None:
+        print("у базі ключа немає")
+        return 1
+    showcase, client_id, kind, resource = (str(value) for value in row)
+    print("ключ отримано")
+    print(f"вітрина: {showcase}")
+    print(f"програма: {client_id}")
+    print(f"вид програми: {kind}")
+    print(f"resource: {'BASE_URL/mcp' if resource == config.load().base_url + '/mcp' else 'інший'}")
+    if steps.made is not None:
+        passkey.save(folder / f"{name}.json", steps.made, steps.rp_id)
+        print(f"вітрина passkey: {steps.made.showcase} ({'та сама' if steps.made.showcase == showcase else 'інша'})")
+        print(f"збережено: .cache/vn/{profile}/passkeys/{name}.json")
+    _save_agent(_agent_path(profile, name), {"client_id": client_id, "showcase": showcase, "token": key_value})
+    print(f"збережено: .cache/vn/{profile}/agents/{name}.json (права 600)")
+    no_store = all(response.headers.get("cache-control") == "no-store" for response in (page, issued))
+    return 0 if kind == "key" and no_store else 1
 
 
 def _known(response: httpx.Response | None) -> bool | None:

@@ -187,3 +187,14 @@ input[type="text"] {
 .apps .confirm p:last-child {
   margin: 0;
 }
+
+/* Код для Muse (pages/muse.py, картка 20): видимий текст у <p>, моноширинний, на тлі #f3f2f1, без рамки — щоб не
+   схожий ні на поле вводу, ні на кнопку; виділяється весь одним дотиком. */
+.code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  padding: 0.75rem 1rem;
+  background: #f3f2f1;
+  border: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+}

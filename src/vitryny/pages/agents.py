@@ -3,7 +3,8 @@
 `GET /agents` без живої сесії — 302 на `/signin?next=/agents`. Із сесією — 200, `Cache-Control: no-store`
 (`frame.HEADERS`): заголовок «Your apps»; список програм вітрини (`auth/session.py: apps` — з невідкликаним token
 kind access, refresh чи key), рядок — два рядки: назва (з реєстрації чи документа CIMD, очищена як на сторінці входу,
-`pages/login.py: shown_name`, і екранована; назви немає — хост адреси програми) і «Last active: 27 December 2026»
+`pages/login.py: shown_name`, і екранована; назви немає — хост адреси програми; код для Muse, kind key, — «Muse (via
+code)», картка 20) і «Last active: 27 December 2026»
 (останній `last_seen` її token, UTC, дата словами); порожній — «No apps connected.». Колонки «вид» немає (уточнення
 10a). Далі рядок «Your passkey is saved on one device only…», коли жоден ключ вітрини не синхронізується
 (`passkey.backed_up`), рядок стану `#status` і обведена кнопка «Add a passkey on another device» (`static/apps.js`):
@@ -39,6 +40,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 from vitryny.auth import passkey
 from vitryny.auth import session as sessions
 from vitryny.auth.flow import LIFETIME, seal_payload, unseal_payload
+from vitryny.auth.token import KEY_KIND
 from vitryny.out.errors import ErrorCode
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Id, Link
@@ -183,7 +185,10 @@ def _row(app: sessions.App, sealed: str) -> list[str]:
 
 
 def _name(app: sessions.App) -> str:
-    """Назва програми для рядка (не екранована): очищена; назви немає — хост її адреси (чи «this device»)."""
+    """Назва програми для рядка (не екранована): код для Muse — «Muse (via code)»; інакше очищена назва, а назви
+    немає — хост її адреси (чи «this device»)."""
+    if app.kind == KEY_KIND:
+        return WORDS["apps.muse"]
     name = shown_name(app.name)
     if name is not None:
         return name

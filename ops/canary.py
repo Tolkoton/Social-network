@@ -22,7 +22,10 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
 `redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
 `client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
-повернення не з документа, невідома адреса в `/token`; далі `/mcp`: `Authorization`, `id`
+повернення не з документа, невідома адреса в `/token`; далі код для Muse (картка 20): `GET /connect` (мітка як назва
+й значення невідомого поля), `/connect/new/options` і `/connect/new` новим passkey, `/connect/existing/options`,
+`/connect/existing/known` і `/connect/existing` тим самим passkey — мітки, як у `/passkey/…`, а добрі кроки дають
+сторінку коду; далі `/mcp`: `Authorization`, `id`
 JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
 кожному рядковому полі, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
 сам; новий ендпойнт картка дописує сюди.
@@ -109,6 +112,7 @@ _LOGIN_NAMES = {
 _SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
 _CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
 _DATA = re.compile(r'data-([a-z-]+)="([^"]*)"')
+_DATA_KEY = re.compile(r'data-key="[A-Za-z0-9_-]{43}"')
 _OFF_FIELD = re.compile(r'<input type="hidden" name="(client|form)" value="([^"]*)">')
 
 
@@ -275,6 +279,9 @@ def _walk(state: _Run) -> str:
         return str(unserved)
     if broken:
         return broken
+    broken = _connect(state)
+    if broken:
+        return broken
     _mcp(state, agent)
     return ""
 
@@ -392,16 +399,28 @@ def _passkey(state: _Run, flow: str, auth_state: str) -> tuple[str, passkey.Made
 
     Повертає одноразовий код, ключ програмного passkey і rp id (для входу наявним passkey) або None.
     """
-    target = "/passkey/new/options"
-    state.send(target, "POST", "/passkey/new/options", data={"flow": state.mark(target, "flow")})
+    made = _create(state, "/passkey", flow)
+    if made is None:
+        return None
+    created, key, rp_id = made
+    _, _, query = created.headers.get("location", "").partition("?")
+    fields = dict(parse_qsl(query, keep_blank_values=True))
+    code = fields.get("code", "")
+    if _CODE.fullmatch(code) is None or fields.get("state") != auth_state:
+        return None
+    return code, key, rp_id
+
+
+def _create(state: _Run, base: str, flow: str) -> tuple[httpx.Response, passkey.Made, str] | None:
+    """`БАЗА/new/options` і `БАЗА/new` (`/passkey` чи `/connect`): мітки в `flow`, невідомому полі, `ceremony` і
+    полях `credential`; тоді добре створення. Повертає добру відповідь (303 для `/passkey`, сторінка коду 200 для
+    `/connect`), ключ програмного passkey і rp id; не вийшло — None."""
+    done = 303 if base == "/passkey" else 200
+    target = f"{base}/new/options"
+    state.send(target, "POST", target, data={"flow": state.mark(target, "flow")})
     unknown = state.mark(target, "невідоме поле (назва)")
-    state.send(
-        target,
-        "POST",
-        "/passkey/new/options",
-        data={"flow": flow, unknown: state.mark(target, "невідоме поле (значення)")},
-    )
-    options = state.send(target, "POST", "/passkey/new/options", data={"flow": flow})
+    state.send(target, "POST", target, data={"flow": flow, unknown: state.mark(target, "невідоме поле (значення)")})
+    options = state.send(target, "POST", target, data={"flow": flow})
     try:
         given = options.json() if options.status_code == 200 else None
     except ValueError:
@@ -413,12 +432,12 @@ def _passkey(state: _Run, flow: str, auth_state: str) -> tuple[str, passkey.Made
         made = passkey.create(given.get("options"), state.base_url)
     except passkey.PasskeyRefused:
         return None
-    target = "/passkey/new"
+    target = f"{base}/new"
 
     def post(form_flow: str, form_ceremony: str, credential: object) -> httpx.Response:
         text = credential if isinstance(credential, str) else json.dumps(credential)
         return state.send(
-            target, "POST", "/passkey/new", data={"flow": form_flow, "ceremony": form_ceremony, "credential": text}
+            target, "POST", target, data={"flow": form_flow, "ceremony": form_ceremony, "credential": text}
         )
 
     good = made.credential
@@ -439,75 +458,78 @@ def _passkey(state: _Run, flow: str, auth_state: str) -> tuple[str, passkey.Made
     post(
         flow, ceremony, {**good, "response": {**response, "attestationObject": state.mark(target, "attestationObject")}}
     )
-    # Ці дві py_webauthn може прийняти (303, церемонію використано), тож вони — після відмов.
+    # Ці дві py_webauthn може прийняти (303 чи сторінка коду, церемонію використано), тож вони — після відмов.
     post(flow, ceremony, {**good, "response": {**response, "transports": [state.mark(target, "transports")]}})
     post(flow, ceremony, {**good, state.mark(target, "credential: невідоме поле"): 1})
     created = next(
-        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == 303), None
+        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == done), None
     )
     if created is None:
         created = post(flow, ceremony, good)
-    if created.status_code != 303:
-        return None
-    _, _, query = created.headers.get("location", "").partition("?")
-    fields = dict(parse_qsl(query, keep_blank_values=True))
-    code = fields.get("code", "")
-    if _CODE.fullmatch(code) is None or fields.get("state") != auth_state:
+    if created.status_code != done:
         return None
     options_record = given.get("options")
     rp = options_record.get("rp") if isinstance(options_record, dict) else None
     rp_id = rp.get("id") if isinstance(rp, dict) else None
-    return (code, made, rp_id) if isinstance(rp_id, str) else None
+    return (created, made, rp_id) if isinstance(rp_id, str) else None
 
 
 def _existing(state: _Run, flow: str, auth_state: str, path: Path) -> bool:
     """`/passkey/existing/options` і `/passkey/existing`: мітки в `flow`, `ceremony` і полях `credential`; чи є код."""
-    target = "/passkey/existing/options"
-    state.send(target, "POST", "/passkey/existing/options", data={"flow": state.mark(target, "flow")})
+    entered = _enter(state, "/passkey", flow, path)
+    if entered is None:
+        return False
+    _, _, query = entered.headers.get("location", "").partition("?")
+    fields = dict(parse_qsl(query, keep_blank_values=True))
+    return _CODE.fullmatch(fields.get("code", "")) is not None and fields.get("state") == auth_state
+
+
+def _enter(state: _Run, base: str, flow: str, path: Path) -> httpx.Response | None:
+    """`БАЗА/existing/options`, `БАЗА/existing/known` і `БАЗА/existing` (`/passkey` чи `/connect`): мітки у `flow`,
+    невідомому полі, `ceremony`, `credential` і його полях; тоді добрий вхід passkey-ем `path`. Повертає добру
+    відповідь (303 для `/passkey`, сторінка коду 200 для `/connect`); не вийшло — None."""
+    done = 303 if base == "/passkey" else 200
+    target = f"{base}/existing/options"
+    state.send(target, "POST", target, data={"flow": state.mark(target, "flow")})
     unknown = state.mark(target, "невідоме поле (назва)")
-    state.send(
-        target,
-        "POST",
-        "/passkey/existing/options",
-        data={"flow": flow, unknown: state.mark(target, "невідоме поле (значення)")},
-    )
-    options = state.send(target, "POST", "/passkey/existing/options", data={"flow": flow})
+    state.send(target, "POST", target, data={"flow": flow, unknown: state.mark(target, "невідоме поле (значення)")})
+    options = state.send(target, "POST", target, data={"flow": flow})
     try:
         given = options.json() if options.status_code == 200 else None
     except ValueError:
         given = None
     if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
-        return False
+        return None
     ceremony = given["ceremony"]
     try:
         good = passkey.sign(path, given.get("options"), state.base_url).credential
     except passkey.PasskeyRefused:
-        return False
-    target = "/passkey/existing/known"
+        return None
+    target = f"{base}/existing/known"
     identifier = str(good.get("id"))
-    state.send(target, "POST", "/passkey/existing/known", data={"flow": state.mark(target, "flow"), "credential": identifier})
-    state.send(target, "POST", "/passkey/existing/known", data={"flow": flow, "credential": state.mark(target, "credential")})
+    state.send(target, "POST", target, data={"flow": state.mark(target, "flow"), "credential": identifier})
+    state.send(target, "POST", target, data={"flow": flow, "credential": state.mark(target, "credential")})
     unknown = state.mark(target, "невідоме поле (назва)")
     state.send(
         target,
         "POST",
-        "/passkey/existing/known",
+        target,
         data={"flow": flow, "credential": identifier, unknown: state.mark(target, "невідоме поле (значення)")},
     )
-    known = state.send(target, "POST", "/passkey/existing/known", data={"flow": flow, "credential": identifier})
+    known = state.send(target, "POST", target, data={"flow": flow, "credential": identifier})
     if known.status_code != 200:
-        return False
-    target = "/passkey/existing"
+        return None
+    target = f"{base}/existing"
 
     def post(form_flow: str, form_ceremony: str, credential: object) -> httpx.Response:
         text = credential if isinstance(credential, str) else json.dumps(credential)
         return state.send(
-            target, "POST", "/passkey/existing", data={"flow": form_flow, "ceremony": form_ceremony, "credential": text}
+            target, "POST", target, data={"flow": form_flow, "ceremony": form_ceremony, "credential": text}
         )
 
     response = good.get("response")
     if not isinstance(response, dict):
-        return False
+        return None
     client_data = json.loads(_unb64(str(response["clientDataJSON"])))
     post(state.mark(target, "flow"), ceremony, good)
     post(flow, state.mark(target, "ceremony"), good)
@@ -521,19 +543,41 @@ def _existing(state: _Run, flow: str, auth_state: str, path: Path) -> bool:
     post(flow, ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(origin)}})
     for name in ("authenticatorData", "signature"):
         post(flow, ceremony, {**good, "response": {**response, name: state.mark(target, f"credential.{name}")}})
-    # Ці дві py_webauthn може прийняти (303, лічильник використано), тож вони — після відмов.
+    # Ці дві py_webauthn може прийняти (303 чи сторінка коду, лічильник використано), тож вони — після відмов.
     post(flow, ceremony, {**good, "response": {**response, "userHandle": state.mark(target, "userHandle")}})
     post(flow, ceremony, {**good, state.mark(target, "credential: невідоме поле"): 1})
     entered = next(
-        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == 303), None
+        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == done), None
     )
     if entered is None:
         entered = post(flow, ceremony, good)
-    if entered.status_code != 303:
-        return False
-    _, _, query = entered.headers.get("location", "").partition("?")
-    fields = dict(parse_qsl(query, keep_blank_values=True))
-    return _CODE.fullmatch(fields.get("code", "")) is not None and fields.get("state") == auth_state
+    return entered if entered.status_code == done else None
+
+
+def _connect(state: _Run) -> str:
+    """Код для Muse (картка 20): `GET /connect` з міткою як назвою й значенням невідомого поля, тоді `/connect/new*`
+    (`_create`) новим passkey і `/connect/existing*` (`_enter`) тим самим passkey; ключ — у тимчасовій теці. На
+    сторінці коду — елемент `data-key`. На чому обірвався — рядок, інакше порожньо."""
+    target = "/connect"
+    unknown = state.mark(target, "невідоме поле (назва)")
+    page = state.send(target, "GET", "/connect", params={unknown: state.mark(target, "невідоме поле (значення)")})
+    found = _FLOW_FIELD.search(page.text) if page.status_code == 200 else None
+    if found is None:
+        return "сторінки /connect немає"
+    flow = found.group(1)
+    made = _create(state, "/connect", flow)
+    if made is None:
+        return "/connect/new не дав коду для Muse"
+    created, key, rp_id = made
+    if _DATA_KEY.search(created.text) is None:
+        return "на сторінці /connect/new немає коду"
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "connect.json"
+        passkey.save(path, key, rp_id)
+        entered = _enter(state, "/connect", flow, path)
+    if entered is None or _DATA_KEY.search(entered.text) is None:
+        return "/connect/existing не дав коду для Muse"
+    return ""
 
 
 def _signin(state: _Run, path: Path) -> str:
