@@ -1,7 +1,7 @@
 """Один вихід (замок 4): кожна відповідь JSON складається тут із типів `out`, без типу «довільний рядок».
 
-`Code`, `Id`, `Day`, `Moment` уже є в `out/values.py`, а `Label` ще немає (Docs/conventions.md, «Вихід»);
-у `Value` вони стануть з першою tool, яка їх віддасть.
+`Code`, `Day`, `Moment` уже є в `out/values.py`, а `Label` ще немає (Docs/conventions.md, «Вихід»);
+у `Value` вони стануть з першою tool, яка їх віддасть. `Id` віддає реєстрація програми (`client_id`).
 """
 
 import json
@@ -13,11 +13,11 @@ from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, Flag, Link, Num
+from vitryny.out.values import Echo, Flag, Id, Link, Num
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
-    ErrorCode | FieldName | Link | Fixed | Num | Flag | Echo | Encoded | None | tuple[Value, ...] | Mapping[str, Value]
+    ErrorCode | FieldName | Link | Fixed | Num | Flag | Echo | Id | Encoded | None | tuple[Value, ...] | Mapping[str, Value]
 )
 type HeaderValue = Fixed | Link | tuple[Fixed | Link, ...]
 
@@ -66,7 +66,7 @@ def _plain(value: object) -> _Plain:
         return value.text
     if isinstance(value, Link):
         return value.url
-    if isinstance(value, Num | Flag | Echo):
+    if isinstance(value, Num | Flag | Echo | Id):
         return value.value
     if isinstance(value, Encoded):
         return encode(value.record).decode("utf-8")

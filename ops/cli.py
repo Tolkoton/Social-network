@@ -30,6 +30,7 @@ from vitryny.web.app import create_app
 ROOT = Path(__file__).resolve().parent.parent
 PROFILES = ("local", "dev")
 MCP_VERSION = "2026-07-28"
+DEFAULT_REDIRECT = "http://127.0.0.1:8766/cb"
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
@@ -59,6 +60,15 @@ def main() -> None:
     mcp.add_argument("payload", nargs="?", metavar="JSON", help="аргументи tool чи params методу, об'єкт JSON")
     mcp.add_argument("--method", metavar="М", help="будь-який метод JSON-RPC із params із JSON")
     mcp.add_argument("--as", dest="agent", metavar="ІМ'Я", help="token з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json")
+    oauth = commands.add_parser("oauth", help="вхід програми agent: register")
+    oauth_commands = oauth.add_subparsers(dest="oauth_command", required=True)
+    oauth_register = oauth_commands.add_parser(
+        "register", parents=[at], help="POST /register (DCR): код і тіло; client_id — у .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json"
+    )
+    oauth_register.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я програми: [a-z0-9_-], до 64 знаків")
+    oauth_register.add_argument(
+        "--redirect", default=DEFAULT_REDIRECT, metavar="АДРЕСА", help=f"адреса повернення (типово {DEFAULT_REDIRECT})"
+    )
     database = commands.add_parser("db", help="база: status чи migrate")
     database_commands = database.add_subparsers(dest="db_command", required=True)
     database_commands.add_parser(
@@ -90,6 +100,8 @@ def main() -> None:
         sys.exit(_call(args.at, args.method, args.path, args.param, args.find))
     if args.command == "mcp":
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
+    if args.command == "oauth":
+        sys.exit(_oauth_register(args.at, args.name, args.redirect))
     if args.command == "db":
         sys.exit(_db(args.db_command))
     if args.command == "log":
@@ -486,11 +498,60 @@ def _mcp(profile: str, first: str, payload: str | None, method: str | None, agen
     return 0
 
 
-def _agent_token(profile: str, name: str) -> str:
-    """Token програми з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json (поле token; файл створить vn login, картка 12)."""
+def _agent_path(profile: str, name: str) -> Path:
+    """.cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json; ім'я не [a-z0-9_-] до 64 знаків — AgentMissing."""
     if _AGENT_NAME.fullmatch(name) is None:
         raise AgentMissing("ІМ'Я — [a-z0-9_-], до 64 знаків")
-    path = ROOT / ".cache" / "vn" / profile / "agents" / f"{name}.json"
+    return ROOT / ".cache" / "vn" / profile / "agents" / f"{name}.json"
+
+
+def _oauth_register(profile: str, name: str, redirect: str) -> int:
+    """POST /register як програма agent ІМ'Я; друкує код і тіло. На 201 — client_id і адресу у файл програми.
+
+    Файл програми пишеться наново: нова реєстрація — нова програма, token старої до неї не пасує.
+    """
+    try:
+        path = _agent_path(profile, name)
+    except AgentMissing as missing:
+        print(f"vn oauth register: {missing}", file=sys.stderr)
+        return 2
+    message = {
+        "client_name": name,
+        "redirect_uris": [redirect],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+    }
+
+    def send(base_url: str) -> httpx.Response:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            return client.post("/register", json=message)
+
+    response = _reach(profile, "vn oauth register", send)
+    if isinstance(response, int):
+        return response
+    print(f"код: {response.status_code}")
+    content_type = response.headers.get("content-type", "")
+    if content_type.split(";")[0].strip() != "application/json":
+        print(f"тіло: {'немає' if not response.content else 'не JSON'}")
+        return 1
+    print(f"тіло: {response.text}")
+    if response.status_code != 201:
+        return 0
+    body = response.json()
+    client_id = body.get("client_id") if isinstance(body, dict) else None
+    if not isinstance(client_id, str) or not client_id.startswith("k-"):
+        print("vn oauth register: у відповіді немає client_id", file=sys.stderr)
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"client_id": client_id, "redirect_uri": redirect}) + "\n", encoding="utf-8")
+    print(f"збережено: .cache/vn/{profile}/agents/{name}.json")
+    return 0
+
+
+def _agent_token(profile: str, name: str) -> str:
+    """Token програми з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json (поле token; файл створить vn login, картка 12)."""
+    path = _agent_path(profile, name)
     if not path.is_file():
         raise AgentMissing(f"немає .cache/vn/{profile}/agents/{name}.json")
     try:

@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from enum import Enum
 
 from vitryny.base import config, ids
 
@@ -60,6 +61,8 @@ class Moment:
         if self.value.tzinfo is not UTC:
             raise ValueError("Moment: не в UTC")
 _ECHO_TEXT = re.compile(r"[A-Za-z0-9_-]{1,64}")
+# RFC 3986: unreserved, reserved без `#`, і `%` для кодування.
+_ECHO_URI = re.compile(r"[A-Za-z0-9._~:/?\[\]@!$&'()*+,;=%-]{1,512}")
 _ECHO_INT = 2**53 - 1
 
 
@@ -94,19 +97,32 @@ class EchoRefused(ValueError):
     """Значення програми не годиться, щоб повернути його їй самій."""
 
 
+class EchoForm(Enum):
+    """Котре з місць протоколу: від нього залежить, яке значення `Echo` приймає."""
+
+    ID = "id"  # `id` запиту JSON-RPC
+    REDIRECT_URI = "redirect_uri"  # адреса з `redirect_uris` реєстрації RFC 7591
+
+
 @dataclass(frozen=True)
 class Echo:
-    """Значення програми, яке протокол велить повернути їй самій: `id` запиту JSON-RPC (далі так підуть
-    `redirect_uris` і `state`; canary знає ці місця як виняток).
+    """Значення програми, яке протокол велить повернути їй самій: `id` запиту JSON-RPC і `redirect_uris`
+    реєстрації (далі так піде `state`; canary знає ці місця як виняток).
 
     Повертається лише у відповідь на той самий запит, у журнал і вивід сервера не йде.
-    Для `id`: ціле в ±(2^53−1) або рядок 1–64 знаки `[A-Za-z0-9_-]`.
+    Для `id`: ціле в ±(2^53−1) або рядок 1–64 знаки `[A-Za-z0-9_-]`. Для адреси: рядок 1–512 знаків
+    із дозволених у URI RFC 3986, без `#`; чи адреса годиться для входу, вирішує `auth`.
     """
 
     value: int | str
+    form: EchoForm = EchoForm.ID
 
     def __post_init__(self) -> None:
         value = self.value
+        if self.form is EchoForm.REDIRECT_URI:
+            if not isinstance(value, str) or _ECHO_URI.fullmatch(value) is None:
+                raise EchoRefused("Echo: адреса не з дозволених знаків URI чи довша за 512")
+            return
         if isinstance(value, bool):
             raise EchoRefused("Echo: не ціле і не рядок")
         if isinstance(value, int):

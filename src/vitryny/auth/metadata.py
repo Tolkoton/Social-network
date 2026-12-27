@@ -1,0 +1,22 @@
+"""Метадані сервера входу, RFC 8414: де вхід, де token, де реєстрація і що сервер приймає."""
+
+from vitryny.out.encode import Value
+from vitryny.out.texts import Fixed
+from vitryny.out.values import Link
+
+
+def record() -> Value:
+    """`issuer` — сама адреса BASE_URL; PKCE лише S256, програми без секрету (`none`)."""
+    return {
+        "issuer": Link(""),
+        "authorization_endpoint": Link("/authorize"),
+        "token_endpoint": Link("/token"),
+        "registration_endpoint": Link("/register"),
+        "response_types_supported": (Fixed("oauth.response_type.code"),),
+        "grant_types_supported": (
+            Fixed("oauth.grant_type.authorization_code"),
+            Fixed("oauth.grant_type.refresh_token"),
+        ),
+        "code_challenge_methods_supported": (Fixed("oauth.pkce.s256"),),
+        "token_endpoint_auth_methods_supported": (Fixed("oauth.auth_method.none"),),
+    }

@@ -13,6 +13,14 @@ TEXTS: dict[str, str] = {
     # RFC 9728, розділ 5.1: WWW-Authenticate: Bearer resource_metadata="АДРЕСА".
     "oauth.challenge.resource_metadata": ' resource_metadata="',
     "oauth.challenge.close": '"',
+    # RFC 8414: метадані сервера входу; RFC 7591: значення реєстрації й коди відмови (без опису).
+    "oauth.response_type.code": "code",
+    "oauth.grant_type.authorization_code": "authorization_code",
+    "oauth.grant_type.refresh_token": "refresh_token",
+    "oauth.pkce.s256": "S256",
+    "oauth.auth_method.none": "none",
+    "oauth.error.invalid_redirect_uri": "invalid_redirect_uri",
+    "oauth.error.invalid_client_metadata": "invalid_client_metadata",
     # RFC 9110, заголовок Allow для 405.
     "http.method.post": "POST",
     # JSON-RPC 2.0: версія і повідомлення помилок (розділ 5.1).
