@@ -2,252 +2,252 @@
 # Код не перейменовується: ним підписані чужі картки. Змінити можна лише label.
 
 [countries]
-"AD" = { label = "Андорра" }
-"AE" = { label = "Обʼєднані Арабські Емірати" }
-"AF" = { label = "Афганістан" }
-"AG" = { label = "Антигуа і Барбуда" }
-"AI" = { label = "Ангілья" }
-"AL" = { label = "Албанія" }
-"AM" = { label = "Вірменія" }
-"AO" = { label = "Ангола" }
-"AQ" = { label = "Антарктика" }
-"AR" = { label = "Аргентина" }
-"AS" = { label = "Американське Самоа" }
-"AT" = { label = "Австрія" }
-"AU" = { label = "Австралія" }
-"AW" = { label = "Аруба" }
-"AX" = { label = "Аландські Острови" }
-"AZ" = { label = "Азербайджан" }
-"BA" = { label = "Боснія і Герцеговина" }
-"BB" = { label = "Барбадос" }
-"BD" = { label = "Бангладеш" }
-"BE" = { label = "Бельгія" }
-"BF" = { label = "Буркіна-Фасо" }
-"BG" = { label = "Болгарія" }
-"BH" = { label = "Бахрейн" }
-"BI" = { label = "Бурунді" }
-"BJ" = { label = "Бенін" }
-"BL" = { label = "Сен-Бартелемі" }
-"BM" = { label = "Бермудські Острови" }
-"BN" = { label = "Бруней" }
-"BO" = { label = "Болівія" }
-"BQ" = { label = "Карибські Нідерланди" }
-"BR" = { label = "Бразилія" }
-"BS" = { label = "Багамські Острови" }
-"BT" = { label = "Бутан" }
-"BV" = { label = "Острів Буве" }
-"BW" = { label = "Ботсвана" }
-"BY" = { label = "Білорусь" }
-"BZ" = { label = "Беліз" }
-"CA" = { label = "Канада" }
-"CC" = { label = "Кокосові (Кілінг) Острови" }
-"CD" = { label = "Конго – Кіншаса" }
-"CF" = { label = "Центральноафриканська Республіка" }
-"CG" = { label = "Конго – Браззавіль" }
-"CH" = { label = "Швейцарія" }
-"CI" = { label = "Кот-дʼІвуар" }
-"CK" = { label = "Острови Кука" }
-"CL" = { label = "Чилі" }
-"CM" = { label = "Камерун" }
-"CN" = { label = "Китай" }
-"CO" = { label = "Колумбія" }
-"CR" = { label = "Коста-Рика" }
-"CU" = { label = "Куба" }
-"CV" = { label = "Кабо-Верде" }
-"CW" = { label = "Кюрасао" }
-"CX" = { label = "Острів Різдва" }
-"CY" = { label = "Кіпр" }
-"CZ" = { label = "Чехія" }
-"DE" = { label = "Німеччина" }
-"DJ" = { label = "Джибуті" }
-"DK" = { label = "Данія" }
-"DM" = { label = "Домініка" }
-"DO" = { label = "Домініканська Республіка" }
-"DZ" = { label = "Алжир" }
-"EC" = { label = "Еквадор" }
-"EE" = { label = "Естонія" }
-"EG" = { label = "Єгипет" }
-"EH" = { label = "Західна Сахара" }
-"ER" = { label = "Еритрея" }
-"ES" = { label = "Іспанія" }
-"ET" = { label = "Ефіопія" }
-"FI" = { label = "Фінляндія" }
-"FJ" = { label = "Фіджі" }
-"FK" = { label = "Фолклендські Острови" }
-"FM" = { label = "Мікронезія" }
-"FO" = { label = "Фарерські Острови" }
-"FR" = { label = "Франція" }
-"GA" = { label = "Габон" }
-"GB" = { label = "Велика Британія" }
-"GD" = { label = "Гренада" }
-"GE" = { label = "Грузія" }
-"GF" = { label = "Французька Гвіана" }
-"GG" = { label = "Гернсі" }
-"GH" = { label = "Гана" }
-"GI" = { label = "Гібралтар" }
-"GL" = { label = "Гренландія" }
-"GM" = { label = "Гамбія" }
-"GN" = { label = "Гвінея" }
-"GP" = { label = "Гваделупа" }
-"GQ" = { label = "Екваторіальна Гвінея" }
-"GR" = { label = "Греція" }
-"GS" = { label = "Південна Джорджія та Південні Сандвічеві Острови" }
-"GT" = { label = "Гватемала" }
-"GU" = { label = "Гуам" }
-"GW" = { label = "Гвінея-Бісау" }
-"GY" = { label = "Гаяна" }
-"HK" = { label = "Гонконг, ОАР Китаю" }
-"HM" = { label = "Острови Герд і Макдоналд" }
-"HN" = { label = "Гондурас" }
-"HR" = { label = "Хорватія" }
-"HT" = { label = "Гаїті" }
-"HU" = { label = "Угорщина" }
-"ID" = { label = "Індонезія" }
-"IE" = { label = "Ірландія" }
-"IL" = { label = "Ізраїль" }
-"IM" = { label = "Острів Мен" }
-"IN" = { label = "Індія" }
-"IO" = { label = "Британська територія в Індійському океані" }
-"IQ" = { label = "Ірак" }
-"IR" = { label = "Іран" }
-"IS" = { label = "Ісландія" }
-"IT" = { label = "Італія" }
-"JE" = { label = "Джерсі" }
-"JM" = { label = "Ямайка" }
-"JO" = { label = "Йорданія" }
-"JP" = { label = "Японія" }
-"KE" = { label = "Кенія" }
-"KG" = { label = "Киргизстан" }
-"KH" = { label = "Камбоджа" }
-"KI" = { label = "Кірибаті" }
-"KM" = { label = "Комори" }
-"KN" = { label = "Сент-Кітс і Невіс" }
-"KP" = { label = "Північна Корея" }
-"KR" = { label = "Південна Корея" }
-"KW" = { label = "Кувейт" }
-"KY" = { label = "Кайманові Острови" }
-"KZ" = { label = "Казахстан" }
-"LA" = { label = "Лаос" }
-"LB" = { label = "Ліван" }
-"LC" = { label = "Сент-Люсія" }
-"LI" = { label = "Ліхтенштейн" }
-"LK" = { label = "Шрі-Ланка" }
-"LR" = { label = "Ліберія" }
-"LS" = { label = "Лесото" }
-"LT" = { label = "Литва" }
-"LU" = { label = "Люксембург" }
-"LV" = { label = "Латвія" }
-"LY" = { label = "Лівія" }
-"MA" = { label = "Марокко" }
-"MC" = { label = "Монако" }
-"MD" = { label = "Молдова" }
-"ME" = { label = "Чорногорія" }
-"MF" = { label = "Сен-Мартен" }
-"MG" = { label = "Мадагаскар" }
-"MH" = { label = "Маршаллові Острови" }
-"MK" = { label = "Північна Македонія" }
-"ML" = { label = "Малі" }
-"MM" = { label = "Мʼянма (Бірма)" }
-"MN" = { label = "Монголія" }
-"MO" = { label = "Макао, ОАР Китаю" }
-"MP" = { label = "Північні Маріанські Острови" }
-"MQ" = { label = "Мартиніка" }
-"MR" = { label = "Мавританія" }
-"MS" = { label = "Монтсеррат" }
-"MT" = { label = "Мальта" }
-"MU" = { label = "Маврикій" }
-"MV" = { label = "Мальдіви" }
-"MW" = { label = "Малаві" }
-"MX" = { label = "Мексика" }
-"MY" = { label = "Малайзія" }
-"MZ" = { label = "Мозамбік" }
-"NA" = { label = "Намібія" }
-"NC" = { label = "Нова Каледонія" }
-"NE" = { label = "Нігер" }
-"NF" = { label = "Острів Норфолк" }
-"NG" = { label = "Нігерія" }
-"NI" = { label = "Нікарагуа" }
-"NL" = { label = "Нідерланди" }
-"NO" = { label = "Норвегія" }
-"NP" = { label = "Непал" }
-"NR" = { label = "Науру" }
-"NU" = { label = "Ніуе" }
-"NZ" = { label = "Нова Зеландія" }
-"OM" = { label = "Оман" }
-"PA" = { label = "Панама" }
-"PE" = { label = "Перу" }
-"PF" = { label = "Французька Полінезія" }
-"PG" = { label = "Папуа-Нова Гвінея" }
-"PH" = { label = "Філіппіни" }
-"PK" = { label = "Пакистан" }
-"PL" = { label = "Польща" }
-"PM" = { label = "Сен-Пʼєр і Мікелон" }
-"PN" = { label = "Острови Піткерн" }
-"PR" = { label = "Пуерто-Рико" }
-"PS" = { label = "Палестинські території" }
-"PT" = { label = "Португалія" }
-"PW" = { label = "Палау" }
-"PY" = { label = "Парагвай" }
-"QA" = { label = "Катар" }
-"RE" = { label = "Реюньйон" }
-"RO" = { label = "Румунія" }
-"RS" = { label = "Сербія" }
-"RU" = { label = "Росія" }
-"RW" = { label = "Руанда" }
-"SA" = { label = "Саудівська Аравія" }
-"SB" = { label = "Соломонові Острови" }
-"SC" = { label = "Сейшельські Острови" }
-"SD" = { label = "Судан" }
-"SE" = { label = "Швеція" }
-"SG" = { label = "Сінгапур" }
-"SH" = { label = "Острів Святої Єлени" }
-"SI" = { label = "Словенія" }
-"SJ" = { label = "Шпіцберген та Ян-Маєн" }
-"SK" = { label = "Словаччина" }
-"SL" = { label = "Сьєрра-Леоне" }
-"SM" = { label = "Сан-Марино" }
-"SN" = { label = "Сенегал" }
-"SO" = { label = "Сомалі" }
-"SR" = { label = "Суринам" }
-"SS" = { label = "Південний Судан" }
-"ST" = { label = "Сан-Томе і Принсіпі" }
-"SV" = { label = "Сальвадор" }
-"SX" = { label = "Сінт-Мартен" }
-"SY" = { label = "Сирія" }
-"SZ" = { label = "Есватіні" }
-"TC" = { label = "Острови Теркс і Кайкос" }
-"TD" = { label = "Чад" }
-"TF" = { label = "Французькі Південні Території" }
-"TG" = { label = "Того" }
-"TH" = { label = "Таїланд" }
-"TJ" = { label = "Таджикистан" }
-"TK" = { label = "Токелау" }
-"TL" = { label = "Тимор-Лешті" }
-"TM" = { label = "Туркменістан" }
-"TN" = { label = "Туніс" }
-"TO" = { label = "Тонга" }
-"TR" = { label = "Туреччина" }
-"TT" = { label = "Тринідад і Тобаго" }
-"TV" = { label = "Тувалу" }
-"TW" = { label = "Тайвань" }
-"TZ" = { label = "Танзанія" }
-"UA" = { label = "Україна" }
-"UG" = { label = "Уганда" }
-"UM" = { label = "Віддалені острови США" }
-"US" = { label = "Сполучені Штати" }
-"UY" = { label = "Уругвай" }
-"UZ" = { label = "Узбекистан" }
-"VA" = { label = "Ватикан" }
-"VC" = { label = "Сент-Вінсент і Гренадіни" }
-"VE" = { label = "Венесуела" }
-"VG" = { label = "Британські Віргінські Острови" }
-"VI" = { label = "Віргінські Острови (США)" }
-"VN" = { label = "Вʼєтнам" }
-"VU" = { label = "Вануату" }
-"WF" = { label = "Уолліс і Футуна" }
-"WS" = { label = "Самоа" }
-"YE" = { label = "Ємен" }
-"YT" = { label = "Майотта" }
-"ZA" = { label = "Південно-Африканська Республіка" }
-"ZM" = { label = "Замбія" }
-"ZW" = { label = "Зімбабве" }
+"AD" = { label = "Andorra" }
+"AE" = { label = "United Arab Emirates" }
+"AF" = { label = "Afghanistan" }
+"AG" = { label = "Antigua & Barbuda" }
+"AI" = { label = "Anguilla" }
+"AL" = { label = "Albania" }
+"AM" = { label = "Armenia" }
+"AO" = { label = "Angola" }
+"AQ" = { label = "Antarctica" }
+"AR" = { label = "Argentina" }
+"AS" = { label = "American Samoa" }
+"AT" = { label = "Austria" }
+"AU" = { label = "Australia" }
+"AW" = { label = "Aruba" }
+"AX" = { label = "Åland Islands" }
+"AZ" = { label = "Azerbaijan" }
+"BA" = { label = "Bosnia & Herzegovina" }
+"BB" = { label = "Barbados" }
+"BD" = { label = "Bangladesh" }
+"BE" = { label = "Belgium" }
+"BF" = { label = "Burkina Faso" }
+"BG" = { label = "Bulgaria" }
+"BH" = { label = "Bahrain" }
+"BI" = { label = "Burundi" }
+"BJ" = { label = "Benin" }
+"BL" = { label = "St. Barthélemy" }
+"BM" = { label = "Bermuda" }
+"BN" = { label = "Brunei" }
+"BO" = { label = "Bolivia" }
+"BQ" = { label = "Caribbean Netherlands" }
+"BR" = { label = "Brazil" }
+"BS" = { label = "Bahamas" }
+"BT" = { label = "Bhutan" }
+"BV" = { label = "Bouvet Island" }
+"BW" = { label = "Botswana" }
+"BY" = { label = "Belarus" }
+"BZ" = { label = "Belize" }
+"CA" = { label = "Canada" }
+"CC" = { label = "Cocos (Keeling) Islands" }
+"CD" = { label = "Congo - Kinshasa" }
+"CF" = { label = "Central African Republic" }
+"CG" = { label = "Congo - Brazzaville" }
+"CH" = { label = "Switzerland" }
+"CI" = { label = "Côte d’Ivoire" }
+"CK" = { label = "Cook Islands" }
+"CL" = { label = "Chile" }
+"CM" = { label = "Cameroon" }
+"CN" = { label = "China" }
+"CO" = { label = "Colombia" }
+"CR" = { label = "Costa Rica" }
+"CU" = { label = "Cuba" }
+"CV" = { label = "Cape Verde" }
+"CW" = { label = "Curaçao" }
+"CX" = { label = "Christmas Island" }
+"CY" = { label = "Cyprus" }
+"CZ" = { label = "Czechia" }
+"DE" = { label = "Germany" }
+"DJ" = { label = "Djibouti" }
+"DK" = { label = "Denmark" }
+"DM" = { label = "Dominica" }
+"DO" = { label = "Dominican Republic" }
+"DZ" = { label = "Algeria" }
+"EC" = { label = "Ecuador" }
+"EE" = { label = "Estonia" }
+"EG" = { label = "Egypt" }
+"EH" = { label = "Western Sahara" }
+"ER" = { label = "Eritrea" }
+"ES" = { label = "Spain" }
+"ET" = { label = "Ethiopia" }
+"FI" = { label = "Finland" }
+"FJ" = { label = "Fiji" }
+"FK" = { label = "Falkland Islands" }
+"FM" = { label = "Micronesia" }
+"FO" = { label = "Faroe Islands" }
+"FR" = { label = "France" }
+"GA" = { label = "Gabon" }
+"GB" = { label = "United Kingdom" }
+"GD" = { label = "Grenada" }
+"GE" = { label = "Georgia" }
+"GF" = { label = "French Guiana" }
+"GG" = { label = "Guernsey" }
+"GH" = { label = "Ghana" }
+"GI" = { label = "Gibraltar" }
+"GL" = { label = "Greenland" }
+"GM" = { label = "Gambia" }
+"GN" = { label = "Guinea" }
+"GP" = { label = "Guadeloupe" }
+"GQ" = { label = "Equatorial Guinea" }
+"GR" = { label = "Greece" }
+"GS" = { label = "South Georgia & South Sandwich Islands" }
+"GT" = { label = "Guatemala" }
+"GU" = { label = "Guam" }
+"GW" = { label = "Guinea-Bissau" }
+"GY" = { label = "Guyana" }
+"HK" = { label = "Hong Kong SAR China" }
+"HM" = { label = "Heard Island & McDonald Islands" }
+"HN" = { label = "Honduras" }
+"HR" = { label = "Croatia" }
+"HT" = { label = "Haiti" }
+"HU" = { label = "Hungary" }
+"ID" = { label = "Indonesia" }
+"IE" = { label = "Ireland" }
+"IL" = { label = "Israel" }
+"IM" = { label = "Isle of Man" }
+"IN" = { label = "India" }
+"IO" = { label = "British Indian Ocean Territory" }
+"IQ" = { label = "Iraq" }
+"IR" = { label = "Iran" }
+"IS" = { label = "Iceland" }
+"IT" = { label = "Italy" }
+"JE" = { label = "Jersey" }
+"JM" = { label = "Jamaica" }
+"JO" = { label = "Jordan" }
+"JP" = { label = "Japan" }
+"KE" = { label = "Kenya" }
+"KG" = { label = "Kyrgyzstan" }
+"KH" = { label = "Cambodia" }
+"KI" = { label = "Kiribati" }
+"KM" = { label = "Comoros" }
+"KN" = { label = "St. Kitts & Nevis" }
+"KP" = { label = "North Korea" }
+"KR" = { label = "South Korea" }
+"KW" = { label = "Kuwait" }
+"KY" = { label = "Cayman Islands" }
+"KZ" = { label = "Kazakhstan" }
+"LA" = { label = "Laos" }
+"LB" = { label = "Lebanon" }
+"LC" = { label = "St. Lucia" }
+"LI" = { label = "Liechtenstein" }
+"LK" = { label = "Sri Lanka" }
+"LR" = { label = "Liberia" }
+"LS" = { label = "Lesotho" }
+"LT" = { label = "Lithuania" }
+"LU" = { label = "Luxembourg" }
+"LV" = { label = "Latvia" }
+"LY" = { label = "Libya" }
+"MA" = { label = "Morocco" }
+"MC" = { label = "Monaco" }
+"MD" = { label = "Moldova" }
+"ME" = { label = "Montenegro" }
+"MF" = { label = "St. Martin" }
+"MG" = { label = "Madagascar" }
+"MH" = { label = "Marshall Islands" }
+"MK" = { label = "North Macedonia" }
+"ML" = { label = "Mali" }
+"MM" = { label = "Myanmar (Burma)" }
+"MN" = { label = "Mongolia" }
+"MO" = { label = "Macao SAR China" }
+"MP" = { label = "Northern Mariana Islands" }
+"MQ" = { label = "Martinique" }
+"MR" = { label = "Mauritania" }
+"MS" = { label = "Montserrat" }
+"MT" = { label = "Malta" }
+"MU" = { label = "Mauritius" }
+"MV" = { label = "Maldives" }
+"MW" = { label = "Malawi" }
+"MX" = { label = "Mexico" }
+"MY" = { label = "Malaysia" }
+"MZ" = { label = "Mozambique" }
+"NA" = { label = "Namibia" }
+"NC" = { label = "New Caledonia" }
+"NE" = { label = "Niger" }
+"NF" = { label = "Norfolk Island" }
+"NG" = { label = "Nigeria" }
+"NI" = { label = "Nicaragua" }
+"NL" = { label = "Netherlands" }
+"NO" = { label = "Norway" }
+"NP" = { label = "Nepal" }
+"NR" = { label = "Nauru" }
+"NU" = { label = "Niue" }
+"NZ" = { label = "New Zealand" }
+"OM" = { label = "Oman" }
+"PA" = { label = "Panama" }
+"PE" = { label = "Peru" }
+"PF" = { label = "French Polynesia" }
+"PG" = { label = "Papua New Guinea" }
+"PH" = { label = "Philippines" }
+"PK" = { label = "Pakistan" }
+"PL" = { label = "Poland" }
+"PM" = { label = "St. Pierre & Miquelon" }
+"PN" = { label = "Pitcairn Islands" }
+"PR" = { label = "Puerto Rico" }
+"PS" = { label = "Palestinian Territories" }
+"PT" = { label = "Portugal" }
+"PW" = { label = "Palau" }
+"PY" = { label = "Paraguay" }
+"QA" = { label = "Qatar" }
+"RE" = { label = "Réunion" }
+"RO" = { label = "Romania" }
+"RS" = { label = "Serbia" }
+"RU" = { label = "Russia" }
+"RW" = { label = "Rwanda" }
+"SA" = { label = "Saudi Arabia" }
+"SB" = { label = "Solomon Islands" }
+"SC" = { label = "Seychelles" }
+"SD" = { label = "Sudan" }
+"SE" = { label = "Sweden" }
+"SG" = { label = "Singapore" }
+"SH" = { label = "St. Helena, Ascension & Tristan da Cunha" }
+"SI" = { label = "Slovenia" }
+"SJ" = { label = "Svalbard & Jan Mayen" }
+"SK" = { label = "Slovakia" }
+"SL" = { label = "Sierra Leone" }
+"SM" = { label = "San Marino" }
+"SN" = { label = "Senegal" }
+"SO" = { label = "Somalia" }
+"SR" = { label = "Suriname" }
+"SS" = { label = "South Sudan" }
+"ST" = { label = "São Tomé & Príncipe" }
+"SV" = { label = "El Salvador" }
+"SX" = { label = "Sint Maarten" }
+"SY" = { label = "Syria" }
+"SZ" = { label = "Eswatini" }
+"TC" = { label = "Turks & Caicos Islands" }
+"TD" = { label = "Chad" }
+"TF" = { label = "French Southern and Antarctic Lands" }
+"TG" = { label = "Togo" }
+"TH" = { label = "Thailand" }
+"TJ" = { label = "Tajikistan" }
+"TK" = { label = "Tokelau" }
+"TL" = { label = "Timor-Leste" }
+"TM" = { label = "Turkmenistan" }
+"TN" = { label = "Tunisia" }
+"TO" = { label = "Tonga" }
+"TR" = { label = "Türkiye" }
+"TT" = { label = "Trinidad & Tobago" }
+"TV" = { label = "Tuvalu" }
+"TW" = { label = "Taiwan" }
+"TZ" = { label = "Tanzania" }
+"UA" = { label = "Ukraine" }
+"UG" = { label = "Uganda" }
+"UM" = { label = "U.S. Outlying Islands" }
+"US" = { label = "United States" }
+"UY" = { label = "Uruguay" }
+"UZ" = { label = "Uzbekistan" }
+"VA" = { label = "Vatican City" }
+"VC" = { label = "St. Vincent & Grenadines" }
+"VE" = { label = "Venezuela" }
+"VG" = { label = "British Virgin Islands" }
+"VI" = { label = "U.S. Virgin Islands" }
+"VN" = { label = "Vietnam" }
+"VU" = { label = "Vanuatu" }
+"WF" = { label = "Wallis & Futuna" }
+"WS" = { label = "Samoa" }
+"YE" = { label = "Yemen" }
+"YT" = { label = "Mayotte" }
+"ZA" = { label = "South Africa" }
+"ZM" = { label = "Zambia" }
+"ZW" = { label = "Zimbabwe" }

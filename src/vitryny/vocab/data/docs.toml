@@ -1,11 +1,12 @@
-# Коди з Docs (architecture.md, «Що бачать agents»; flow.md, «Пошук: від кодів до переказу»).
+# Коди з Docs (architecture.md, «Що бачать agents»; flow.md, «Пошук: від кодів до переказу»); назви — англійською
+# (картка 10c).
 # Код не перейменовується: ним підписані чужі картки. Змінити можна лише label і phrase.
 
 [interests]
-"i.robot_hobby" = { label = "робототехніка як хобі" }
+"i.robot_hobby" = { label = "robotics as a hobby" }
 
 [manners]
-"m.build_together" = { label = "будувати разом" }
+"m.build_together" = { label = "building together" }
 
 [times]
-"t.evenings" = { label = "вечорами" }
+"t.evenings" = { label = "in the evenings" }

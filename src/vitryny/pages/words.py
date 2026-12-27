@@ -2,55 +2,58 @@
 
 Розділи Docs/page-words.md «Слова для всіх сторінок», «Сторінка входу (OAuth)» і «Сторінки відмов входу» —
 дослівно, за дорученням власника 2026-12-27 (Docs/answers.md; картки 10a і 10b): «Ту то логін. Візьми почитай
-гайди по ux і зроби простий мінімум кнопок». Назва мережі — з Docs; вона ж `<title>` сторінок. `{name}` і `{host}` —
+гайди по ux і зроби простий мінімум кнопок». Слова — англійською, колонка English тих самих розділів (картка 10c,
+власник 2026-12-27: «на серваку воно має бути англійською для людей»); назва мережі — Showcase Network (тимчасова,
+поки власник не назве іншу), вона ж `<title>` сторінок. Лапки навколо `{name}` — “ ”: `shown_name` прибирає й їх
+з назви програми. `{name}` і `{host}` —
 місця, які заповнює сервер (`pages/frame.py: word`, значення екрановані; `{host}` у `login.address` і
 `login.returns` міняє на жирний хост `pages/login.py: _host`).
 """
 
 WORDS: dict[str, str] = {
-    "site.title": "Мережа вітрин",
-    "login.title": "«{name}» підключається до Мережі вітрин",
-    "login.title_nameless": "Програма підключається до Мережі вітрин",
-    "login.address": "Адреса програми: {host}",
-    "login.returns": "Повертається на: {host}",
-    "login.this_device": "цей пристрій",
+    "site.title": "Showcase Network",
+    "login.title": "“{name}” is connecting to Showcase Network",
+    "login.title_nameless": "An app is connecting to Showcase Network",
+    "login.address": "App address: {host}",
+    "login.returns": "Returns to: {host}",
+    "login.this_device": "this device",
     "login.sentence": (
-        "Програма зможе від твого імені шукати людей, вести твої вітрини, пропонувати ідеї й голосувати за них"
-        " чи проти. Просити про знайомство з кимось вона буде лише після твого «так». Доступ діє, доки ти його не"
-        " вимкнеш."
+        "The app will be able to search for people, manage your showcases, suggest ideas and vote for or against them"
+        " on your behalf. It will ask to introduce you to someone only after you say yes. Access lasts until you turn"
+        " it off."
     ),
-    "login.create": "Створити ключ доступу",
-    "login.how": "Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана — пароля не треба.",
-    "login.one_key": "Один ключ — для всіх твоїх програм.",
-    "login.existing_ask": "Уже маєш ключ?",
-    "login.existing": "Увійти з ключем доступу",
-    "login.stranger": "Не впізнаєш цю програму? Закрий сторінку — нічого не створиться.",
-    "login.stranger_local": (
-        "Будь-яка програма на цьому пристрої може так назватися. Не чекаєш підключення — закрий сторінку."
-    ),
-    "login.cancel_create": "Ключ не створено. Спробуй ще раз.",
+    "login.create": "Create a passkey",
+    "login.how": "Your phone or computer will ask for your face, fingerprint or screen lock — no password needed.",
+    "login.one_key": "One passkey works for all your apps.",
+    "login.existing_ask": "Already have a passkey?",
+    "login.existing": "Sign in with a passkey",
+    "login.stranger": "Don’t recognize this app? Close this page — nothing will be created.",
+    "login.stranger_local": "Any app on this device can use this name. Not expecting to connect? Close this page.",
+    "login.cancel_create": "Passkey not created. Please try again.",
     "login.cancel_get": (
-        "Вхід не відбувся. Ключа ще немає? Натисни «Створити ключ доступу». Ключ на іншому пристрої? У вікні входу"
-        " вибери інший пристрій."
+        "You weren’t signed in. No passkey yet? Tap “Create a passkey”. Passkey on another device? In the sign-in"
+        " window, choose another device."
     ),
-    "login.absence": "Цей ключ доступу більше не працює. Можна створити новий.",
-    "login.again": "Не виходить — натисни «Скопіювати адресу», відкрий Safari чи Chrome і встав адресу в рядок угорі.",
+    "login.absence": "This passkey no longer works. You can create a new one.",
+    "login.again": (
+        "Still not working? Tap “Copy address”, open Safari or Chrome and paste the address into the bar at the top."
+    ),
     "login.unsupported": (
-        "Тут ключі доступу не працюють. Натисни «Скопіювати адресу», відкрий Safari чи Chrome і встав адресу в рядок"
-        " угорі."
+        "Passkeys don’t work here. Tap “Copy address”, open Safari or Chrome and paste the address into the bar at"
+        " the top."
     ),
-    "login.copy": "Скопіювати адресу",
-    "login.copied": "Адресу скопійовано.",
-    "login.copy_failed": "Не вдалося скопіювати. Виділи адресу нижче й скопіюй її.",
-    "login.noscript": "Тут вхід не працює. Відкрий цю сторінку в Safari чи Chrome.",
-    "login.preparing": "Готую вхід…",
-    "login.expired": "Час вийшов. Нічого не створено — натисни «Почати знову».",
-    "login.unready": "Не вдалося підготувати вхід. Натисни «Почати знову».",
-    "login.restart": "Почати знову",
-    "refusal.client.title": "Програму не впізнано",
-    "refusal.client.line": "Повернися в чат, звідки прийшло посилання, і попроси підключитися ще раз.",
-    "refusal.request.title": "Програма надіслала неправильний запит",
-    "refusal.request.line": "Повернися в чат і попроси підключитися ще раз.",
-    "refusal.login.title": "Вхід не вдався",
-    "refusal.login.line": "Нічого не створено. Повернися в чат і попроси підключитися ще раз.",
+    "login.copy": "Copy address",
+    "login.copied": "Address copied.",
+    "login.copy_failed": "Couldn’t copy. Select the address below and copy it.",
+    "login.noscript": "Sign-in doesn’t work here. Open this page in Safari or Chrome.",
+    "login.preparing": "Getting ready…",
+    "login.expired": "Time’s up. Nothing was created — tap “Start again”.",
+    "login.unready": "Couldn’t get sign-in ready. Tap “Start again”.",
+    "login.restart": "Start again",
+    "refusal.client.title": "App not recognized",
+    "refusal.client.line": "Go back to the chat the link came from and ask to connect again.",
+    "refusal.request.title": "The app sent an invalid request",
+    "refusal.request.line": "Go back to the chat and ask to connect again.",
+    "refusal.login.title": "Sign-in failed",
+    "refusal.login.line": "Nothing was created. Go back to the chat and ask to connect again.",
 }

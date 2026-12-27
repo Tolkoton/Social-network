@@ -2,22 +2,24 @@
 
 Стан: друга чернетка від 2026-12-27, за дорученням власника 2026-12-27: «Ту то логін. Візьми почитай гайди по ux і зроби простий мінімум кнопок». Розділи «Слова для всіх сторінок», «Сторінка входу (OAuth)» і «Сторінки відмов входу» картка 10a будує за цим дорученням; власник може змінити їх будь-коли. Картка 10b за тим самим дорученням доробила ці розділи після перевірки на канві (рядок стану, хост жирним, порядок рядків, нові слова) і дописала пропозиції в розділи нижче. Решта розділів чекає «так» власника; після «так» слова переходять у `pages/words.py` (Docs/conventions.md, «Правила»).
 
+Мова (картка 10c, власник 2026-12-27: «Ну добре, але то все має бути англійською.» і «на серваку воно має бути англійською для людей»): колонка **English** іде на сервер, українська — переклад для власника. Розділи «Сторінка входу (OAuth)» і «Сторінки відмов входу» в колонці English — дослівно те, що лежить у `pages/words.py`. Англійські слова решти розділів — пропозиція, як і українські поруч: чекають «так». Назва мережі англійською — Showcase Network, тимчасово, поки власник не назве іншу.
+
 Позначки: **з Docs** — дослівно з Docs/flow.md чи Docs/architecture.md; **пропозиція** — написали ми, чекає «так»; **гайд: URL** — настанова, на якій стоїть рішення.
 `{…}` — місце, яке сервер заповнює сам: назва програми, адреса, число, дата.
 
 ## Слова для всіх сторінок
 
-| Що | Як пишемо | Звідки |
-| --- | --- | --- |
-| Учасник мережі (один на людину, з усіма вітринами й довірою) | Окремого слова немає: пишемо «ти», «я» і повну назву «Мережа вітрин» | пропозиція |
-| Вітрина | Лише тематична: «твої вітрини», «вітрина акварелей». Їх скільки завгодно, створює agent у розмові | пропозиція (за запереченням власника 2026-12-27) |
-| Passkey | ключ доступу | пропозиція; гайд: https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/app/resources/generated_resources_uk.xtb (так пишуть Chrome і Android; Apple пише «ключ допуску») |
-| Token для Muse | код | пропозиція (щоб не плутати з ключем доступу) |
-| Програма agent (ChatGPT, OpenClaw, Muse…) | програма, з її власною назвою в лапках | пропозиція |
-| Звертання | на «ти», як agent у Docs/flow.md, «Як це звучить» | пропозиція (питання власникові: «ти» чи «ви») |
-| Знак «·» | не вживаємо, бо читач екрана його вимовляє | пропозиція |
-| Номер a-… | на наших сторінках не показуємо | пропозиція |
-| Ім'я ключа у вікні телефона чи комп'ютера | поки номер a-… | питання власникові: писати людську назву, наприклад «Мережа вітрин з 27 грудня 2026»? |
+| Що | Як пишемо | English | Звідки |
+| --- | --- | --- | --- |
+| Учасник мережі (один на людину, з усіма вітринами й довірою) | Окремого слова немає: пишемо «ти», «я» і повну назву «Мережа вітрин» | on pages, you; in texts for agents, member | пропозиція |
+| Вітрина | Лише тематична: «твої вітрини», «вітрина акварелей». Їх скільки завгодно, створює agent у розмові | showcase (only themed: “your showcases”, “a watercolor showcase”) | пропозиція (за запереченням власника 2026-12-27) |
+| Passkey | ключ доступу | passkey (FIDO радить англійське слово, малими літерами) | пропозиція; гайд: https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/app/resources/generated_resources_uk.xtb (так пишуть Chrome і Android; Apple пише «ключ допуску») |
+| Token для Muse | код | code | пропозиція (щоб не плутати з ключем доступу) |
+| Програма agent (ChatGPT, OpenClaw, Muse…) | програма, з її власною назвою в лапках | app, with its own name in quotes | пропозиція |
+| Звертання | на «ти», як agent у Docs/flow.md, «Як це звучить» | you (в англійській різниці ти/ви немає) | пропозиція (питання власникові: «ти» чи «ви») |
+| Знак «·» | не вживаємо, бо читач екрана його вимовляє | — | пропозиція |
+| Номер a-… | на наших сторінках не показуємо | — | пропозиція |
+| Ім'я ключа у вікні телефона чи комп'ютера | поки номер a-… | приклад людської назви: Showcase Network since 27 December 2026 | питання власникові: писати людську назву, наприклад «Мережа вітрин з 27 грудня 2026»? |
 
 Вигляд усіх сторінок. Текст 19 px з інтервалом 1,5. Кнопки на телефоні на всю ширину, заввишки від 48 px, з жирним текстом. Головна кнопка залита синім, друга обведена й такого самого розміру. Контраст тексту — від 4,5:1, меж кнопок і рамки фокуса — від 3:1. Масштаб не заборонено. Повідомлення з'являються в одному рядку стану, і читач екрана їх оголошує. Рядок стану — у рамці 3 px, текст жирний; для невдач рамка червона (#b91c1c), і фокус переходить на рядок, щоб людина бачила, що сталося. Посилання окремим рядком — з площею натискання від 48 px. Поля вводу — текст 19 px, рамка 2 px #0b0c0c, на всю ширину, підпис жирним над полем. Гайд: https://design-system.service.gov.uk/styles/type-scale/, https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html, https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html, https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html, https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions, https://design-system.service.gov.uk/components/button/, https://design-system.service.gov.uk/components/inset-text/, https://design-system.service.gov.uk/components/error-summary/, https://design-system.service.gov.uk/components/text-input/, https://www.w3.org/WAI/WCAG22/Understanding/focus-order.html, https://www.w3.org/WAI/WCAG22/Understanding/error-identification.html
 
@@ -25,34 +27,34 @@
 
 Відкривається, коли програма agent підключається (Docs/flow.md, «Що роблять програми», крок 3). Буває три випадки: людина тут уперше, підключає другу програму або підключає програму знову після «Вимкнути». Зазвичай людина бачить дві кнопки. Решта рядків з'являється, лише коли щось пішло не так. Рядки таблиці стоять у тому порядку, в якому їх видно згори вниз: заголовок, адреса, «Не впізнаєш…» (чи попередження), речення, рядок стану, кнопки.
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| `<title>` | Мережа вітрин | з Docs |
-| Заголовок | «`{назва програми}`» підключається до Мережі вітрин | пропозиція («підключається до Мережі вітрин» — з першої чернетки). Назва — та, якою програма назвала себе (CIMD чи DCR). З неї прибрано лапки, «·», «/», «:», керівні й bidi-знаки, далі NFKC (повноширинні «ＣｈａｔＧＰＴ» — «ChatGPT») і та сама чистка ще раз; довша за 40 знаків — перші 39 і «…». Гайд: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03 (10.6, 10.10) |
-| Заголовок, коли назви немає | Програма підключається до Мережі вітрин | пропозиція |
-| Під заголовком | Адреса програми: **`{хост}`** (хост жирним) | пропозиція. Для CIMD хост береться з `client_id`, для DCR — з адреси повернення. Гайд: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations («MUST clearly display the redirect URI hostname»); CIMD draft-03, 10.6 |
-| Ще рядок, коли програма повертається на інший хост | Повертається на: **`{хост}`** | пропозиція; гайд: MCP (той самий) |
-| Замість хоста 127.0.0.1 чи localhost | цей пристрій | пропозиція (наше тлумачення вимоги MUST показати хост) |
-| Під адресою | Не впізнаєш цю програму? Закрий сторінку — нічого не створиться. | пропозиція (за Docs/flow.md, «Інші варіанти»: «Нічого не створено, можна почати знову»); стоїть до кнопок, щоб людина прочитала його до натискання; гайд: https://www.nngroup.com/articles/reset-and-cancel-buttons/ |
-| Під адресою, коли програма повертається на цей пристрій | Будь-яка програма на цьому пристрої може так назватися. Не чекаєш підключення — закрий сторінку. | пропозиція; гайд: MCP («SHOULD display additional warnings for localhost-only redirect URIs») |
-| Речення | Програма зможе від твого імені шукати людей, вести твої вітрини, пропонувати ідеї й голосувати за них чи проти. Просити про знайомство з кимось вона буде лише після твого «так». Доступ діє, доки ти його не вимкнеш. | пропозиція; зміст — з Docs/architecture.md, «Що відкриває token, а що passkey»; гайд: https://www.rfc-editor.org/rfc/rfc6749.html#section-10.2 |
-| Поки сторінка готує вхід (кнопок ще немає), у рядку стану | Готую вхід… | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions |
-| Головна кнопка (залита) | Створити ключ доступу | пропозиція; гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts, рядок Chrome «Створити ключ доступу для входу в …» |
-| Під головною кнопкою, одним абзацом | Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана — пароля не треба. Один ключ — для всіх твоїх програм. | пропозиція (перше речення — щоб людина знала, що таке ключ доступу і що пароля не буде; друге — щоб друга програма не створила другого тебе); гайд: https://developers.google.com/identity/passkeys/ux/user-journeys («fingerprint, face or screen lock») |
-| Питання | Уже маєш ключ? | пропозиція |
-| Друга кнопка (обведена) | Увійти з ключем доступу | пропозиція; гайд: https://developer.chrome.com/docs/identity/ux-quick-signins, https://design-system.service.gov.uk/components/button/ |
-| Людина скасувала створення | Ключ не створено. Спробуй ще раз. | пропозиція; гайд: https://www.passkeycentral.org/design-user-journeys/principles |
-| Людина скасувала вхід | Вхід не відбувся. Ключа ще немає? Натисни «Створити ключ доступу». Ключ на іншому пристрої? У вікні входу вибери інший пристрій. | пропозиція; гайд: https://www.passkeycentral.org/design-user-journeys/communications-and-messaging/messaging-guidelines-for-passkey-failure-states |
-| Сервер не знає вибраного ключа | Цей ключ доступу більше не працює. Можна створити новий. | пропозиція; гайд: FIDO (той самий), https://developer.chrome.com/docs/identity/webauthn-signal-api |
-| Не вийшло двічі поспіль (дописується до рядка) | Не виходить — натисни «Скопіювати адресу», відкрий Safari чи Chrome і встав адресу в рядок угорі. | пропозиція |
-| Ключі доступу тут не працюють (вбудований браузер програми; чи браузер відмовив з NotSupportedError чи SecurityError — тоді кнопки ховаються) | Тут ключі доступу не працюють. Натисни «Скопіювати адресу», відкрий Safari чи Chrome і встав адресу в рядок угорі. | пропозиція; гайд: https://www.rfc-editor.org/rfc/rfc8252.html (8.12), https://passkeys.dev/docs/reference/ios/, https://developer.android.com/identity/passkeys/architecture |
-| Кнопка в цих двох випадках | Скопіювати адресу | пропозиція |
-| Після копіювання | Адресу скопійовано. | пропозиція |
-| Копіювання не вдалося (нижче з'являється адреса текстом) | Не вдалося скопіювати. Виділи адресу нижче й скопіюй її. | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText |
-| Без JavaScript | Тут вхід не працює. Відкрий цю сторінку в Safari чи Chrome. | пропозиція |
-| Коли час сторінки вийшов (через 9 хвилин: LIFETIME мінус timeout вікна), замість кнопок; так само, коли печатка вже застаріла на кроці перед входом | Час вийшов. Нічого не створено — натисни «Почати знову». | пропозиція; гайд: https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html |
-| Сторінка не підготувала вхід (замість кнопок) | Не вдалося підготувати вхід. Натисни «Почати знову». | пропозиція |
-| Кнопка в цих двох випадках | Почати знову | пропозиція |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| `<title>` | Мережа вітрин | Showcase Network | з Docs |
+| Заголовок | «`{назва програми}`» підключається до Мережі вітрин | “`{app name}`” is connecting to Showcase Network | пропозиція («підключається до Мережі вітрин» — з першої чернетки). Назва — та, якою програма назвала себе (CIMD чи DCR). З неї прибрано лапки, «·», «/», «:», керівні й bidi-знаки, далі NFKC (повноширинні «ＣｈａｔＧＰＴ» — «ChatGPT») і та сама чистка ще раз; довша за 40 знаків — перші 39 і «…». Гайд: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03 (10.6, 10.10) |
+| Заголовок, коли назви немає | Програма підключається до Мережі вітрин | An app is connecting to Showcase Network | пропозиція |
+| Під заголовком | Адреса програми: **`{хост}`** (хост жирним) | App address: **`{host}`** | пропозиція. Для CIMD хост береться з `client_id`, для DCR — з адреси повернення. Гайд: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations («MUST clearly display the redirect URI hostname»); CIMD draft-03, 10.6 |
+| Ще рядок, коли програма повертається на інший хост | Повертається на: **`{хост}`** | Returns to: **`{host}`** | пропозиція; гайд: MCP (той самий) |
+| Замість хоста 127.0.0.1 чи localhost | цей пристрій | this device | пропозиція (наше тлумачення вимоги MUST показати хост) |
+| Під адресою | Не впізнаєш цю програму? Закрий сторінку — нічого не створиться. | Don’t recognize this app? Close this page — nothing will be created. | пропозиція (за Docs/flow.md, «Інші варіанти»: «Нічого не створено, можна почати знову»); стоїть до кнопок, щоб людина прочитала його до натискання; гайд: https://www.nngroup.com/articles/reset-and-cancel-buttons/ |
+| Під адресою, коли програма повертається на цей пристрій | Будь-яка програма на цьому пристрої може так назватися. Не чекаєш підключення — закрий сторінку. | Any app on this device can use this name. Not expecting to connect? Close this page. | пропозиція; гайд: MCP («SHOULD display additional warnings for localhost-only redirect URIs») |
+| Речення | Програма зможе від твого імені шукати людей, вести твої вітрини, пропонувати ідеї й голосувати за них чи проти. Просити про знайомство з кимось вона буде лише після твого «так». Доступ діє, доки ти його не вимкнеш. | The app will be able to search for people, manage your showcases, suggest ideas and vote for or against them on your behalf. It will ask to introduce you to someone only after you say yes. Access lasts until you turn it off. | пропозиція; зміст — з Docs/architecture.md, «Що відкриває token, а що passkey»; гайд: https://www.rfc-editor.org/rfc/rfc6749.html#section-10.2 |
+| Поки сторінка готує вхід (кнопок ще немає), у рядку стану | Готую вхід… | Getting ready… | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions |
+| Головна кнопка (залита) | Створити ключ доступу | Create a passkey | пропозиція; гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts, рядок Chrome «Створити ключ доступу для входу в …» |
+| Під головною кнопкою, одним абзацом | Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана — пароля не треба. Один ключ — для всіх твоїх програм. | Your phone or computer will ask for your face, fingerprint or screen lock — no password needed. One passkey works for all your apps. | пропозиція (перше речення — щоб людина знала, що таке ключ доступу і що пароля не буде; друге — щоб друга програма не створила другого тебе); гайд: https://developers.google.com/identity/passkeys/ux/user-journeys («fingerprint, face or screen lock») |
+| Питання | Уже маєш ключ? | Already have a passkey? | пропозиція |
+| Друга кнопка (обведена) | Увійти з ключем доступу | Sign in with a passkey | пропозиція; гайд: https://developer.chrome.com/docs/identity/ux-quick-signins, https://design-system.service.gov.uk/components/button/ |
+| Людина скасувала створення | Ключ не створено. Спробуй ще раз. | Passkey not created. Please try again. | пропозиція; гайд: https://www.passkeycentral.org/design-user-journeys/principles |
+| Людина скасувала вхід | Вхід не відбувся. Ключа ще немає? Натисни «Створити ключ доступу». Ключ на іншому пристрої? У вікні входу вибери інший пристрій. | You weren’t signed in. No passkey yet? Tap “Create a passkey”. Passkey on another device? In the sign-in window, choose another device. | пропозиція; гайд: https://www.passkeycentral.org/design-user-journeys/communications-and-messaging/messaging-guidelines-for-passkey-failure-states |
+| Сервер не знає вибраного ключа | Цей ключ доступу більше не працює. Можна створити новий. | This passkey no longer works. You can create a new one. | пропозиція; гайд: FIDO (той самий), https://developer.chrome.com/docs/identity/webauthn-signal-api |
+| Не вийшло двічі поспіль (дописується до рядка) | Не виходить — натисни «Скопіювати адресу», відкрий Safari чи Chrome і встав адресу в рядок угорі. | Still not working? Tap “Copy address”, open Safari or Chrome and paste the address into the bar at the top. | пропозиція |
+| Ключі доступу тут не працюють (вбудований браузер програми; чи браузер відмовив з NotSupportedError чи SecurityError — тоді кнопки ховаються) | Тут ключі доступу не працюють. Натисни «Скопіювати адресу», відкрий Safari чи Chrome і встав адресу в рядок угорі. | Passkeys don’t work here. Tap “Copy address”, open Safari or Chrome and paste the address into the bar at the top. | пропозиція; гайд: https://www.rfc-editor.org/rfc/rfc8252.html (8.12), https://passkeys.dev/docs/reference/ios/, https://developer.android.com/identity/passkeys/architecture |
+| Кнопка в цих двох випадках | Скопіювати адресу | Copy address | пропозиція |
+| Після копіювання | Адресу скопійовано. | Address copied. | пропозиція |
+| Копіювання не вдалося (нижче з'являється адреса текстом) | Не вдалося скопіювати. Виділи адресу нижче й скопіюй її. | Couldn’t copy. Select the address below and copy it. | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText |
+| Без JavaScript | Тут вхід не працює. Відкрий цю сторінку в Safari чи Chrome. | Sign-in doesn’t work here. Open this page in Safari or Chrome. | пропозиція |
+| Коли час сторінки вийшов (через 9 хвилин: LIFETIME мінус timeout вікна), замість кнопок; так само, коли печатка вже застаріла на кроці перед входом | Час вийшов. Нічого не створено — натисни «Почати знову». | Time’s up. Nothing was created — tap “Start again”. | пропозиція; гайд: https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html |
+| Сторінка не підготувала вхід (замість кнопок) | Не вдалося підготувати вхід. Натисни «Почати знову». | Couldn’t get sign-in ready. Tap “Start again”. | пропозиція |
+| Кнопка в цих двох випадках | Почати знову | Start again | пропозиція |
 
 **Чому дві кнопки, а не одна.** Однією кнопкою на обидва випадки надійно не обійтися. Тиха перевірка «чи є ключ на цьому пристрої» є лише в Chrome, а ключа на телефоні поруч вона не бачить. Коли ключ є, Chrome одразу показує вікно входу. Тобто людина натискає «Створити», бачить незнайоме вікно, закриває його і отримує другого учасника. Chrome сам радить не ставити таку перевірку на кнопку сторінки входу. Тому кнопок дві, з різними дієсловами, і друга так само помітна, як перша. Гайд: https://developer.chrome.com/docs/identity/immediate-ui-mode, https://developer.chrome.com/docs/identity/ux-quick-signins
 
@@ -62,70 +64,70 @@
 
 Без кнопок і без переходу на адресу програми. Гайд: https://www.rfc-editor.org/rfc/rfc9700.html (4.11.2), https://design-system.service.gov.uk/patterns/problem-with-the-service-pages/
 
-| Коли | Заголовок | Рядок | Звідки |
-| --- | --- | --- | --- |
-| Програму не впізнано (`invalid_client`) | Програму не впізнано | Повернися в чат, звідки прийшло посилання, і попроси підключитися ще раз. | пропозиція |
-| Решта помилок у запиті програми до `/authorize` | Програма надіслала неправильний запит | Повернися в чат і попроси підключитися ще раз. | пропозиція; гайд: RFC 9700, 4.11.2 |
-| Печатка застаріла чи ключ не прийнято (`invalid_request`, `rejection` після дотику) | Вхід не вдався | Нічого не створено. Повернися в чат і попроси підключитися ще раз. | пропозиція («Нічого не створено» — з Docs/flow.md) |
+| Коли | Заголовок | Рядок | English: заголовок | English: рядок | Звідки |
+| --- | --- | --- | --- | --- | --- |
+| Програму не впізнано (`invalid_client`) | Програму не впізнано | Повернися в чат, звідки прийшло посилання, і попроси підключитися ще раз. | App not recognized | Go back to the chat the link came from and ask to connect again. | пропозиція |
+| Решта помилок у запиті програми до `/authorize` | Програма надіслала неправильний запит | Повернися в чат і попроси підключитися ще раз. | The app sent an invalid request | Go back to the chat and ask to connect again. | пропозиція; гайд: RFC 9700, 4.11.2 |
+| Печатка застаріла чи ключ не прийнято (`invalid_request`, `rejection` після дотику) | Вхід не вдався | Нічого не створено. Повернися в чат і попроси підключитися ще раз. | Sign-in failed | Nothing was created. Go back to the chat and ask to connect again. | пропозиція («Нічого не створено» — з Docs/flow.md) |
 
 ## Вхід на сторінки під ключем (`/signin`)
 
 Відкривається перед будь-якою сторінкою під ключем: «Мої програми», оригінал, чат, малюнок, код для Muse.
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Вхід | пропозиція |
-| Під заголовком | Ця сторінка лише для тебе. Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
-| Кнопка (єдина) | Увійти з ключем доступу | пропозиція; гайд: https://developer.chrome.com/docs/identity/ux-quick-signins, https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
-| Коли вхід минув | Час вийшов. Увійди знову. | пропозиція; гайд: https://design.homeoffice.gov.uk/design-system/patterns/help-users-to/manage-service-timing-out |
-| Людина скасувала вхід | Вхід не відбувся. Ключ на іншому пристрої? У вікні входу вибери інший пристрій. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: FIDO (вище) |
-| Сервер не знає ключа | Цей ключ доступу більше не працює. Спробуй інший. | пропозиція; гайд: https://developer.chrome.com/docs/identity/webauthn-signal-api |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Вхід | Sign in | пропозиція |
+| Під заголовком | Ця сторінка лише для тебе. Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана. | This page is only for you. Your phone or computer will ask for your face, fingerprint or screen lock. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
+| Кнопка (єдина) | Увійти з ключем доступу | Sign in with a passkey | пропозиція; гайд: https://developer.chrome.com/docs/identity/ux-quick-signins, https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
+| Коли вхід минув | Час вийшов. Увійди знову. | Time’s up. Sign in again. | пропозиція; гайд: https://design.homeoffice.gov.uk/design-system/patterns/help-users-to/manage-service-timing-out |
+| Людина скасувала вхід | Вхід не відбувся. Ключ на іншому пристрої? У вікні входу вибери інший пристрій. | You weren’t signed in. Passkey on another device? In the sign-in window, choose another device. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: FIDO (вище) |
+| Сервер не знає ключа | Цей ключ доступу більше не працює. Спробуй інший. | This passkey no longer works. Try another one. | пропозиція; гайд: https://developer.chrome.com/docs/identity/webauthn-signal-api |
 
 Скільки діє вхід: **одна година від останньої дії** — пропозиція. Після входу людина повертається на ту саму сторінку. Зворотного відліку й попереджень наперед немає. Гайд: https://design.homeoffice.gov.uk/design-system/patterns/help-users-to/manage-service-timing-out
 
 ## «Мої програми» (у Docs — «Мої agents»)
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Мої програми | пропозиція (у Docs — «Мої agents»; питання власникові) |
-| Рядок списку, перший | `{назва програми}` (для Muse — «Muse (через код)») | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
-| Рядок списку, другий | Востаннє працювала: `{27 грудня 2026}` | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (дату пишемо словами) |
-| Кнопка в рядку (обведена, з aria-label «Вимкнути `{назва програми}`») | Вимкнути | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://support.google.com/accounts/answer/13533235 |
-| Підтвердження в тому самому рядку (блок у рамці, як рядок стану) | Вимкнути «`{назва програми}`»? Програма одразу втратить доступ. Твої вітрини й картки лишаться, а підключити її знову можна будь-коли. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
-| Кнопка підтвердження (головна, залита; не червона) | Вимкнути | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: NN/g (той самий), https://design-system.service.gov.uk/components/button/ |
-| Поруч — кнопка, що виглядає як посилання | Скасувати | пропозиція |
-| Після вимкнення, зверху | Програму «`{назва програми}`» вимкнено. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://design-patterns.service.justice.gov.uk/patterns/confirm-an-action/ |
-| Порожній список | Жодної програми не підключено. | пропозиція |
-| Коли жоден ключ не синхронізується | Твій ключ доступу збережено лише на одному пристрої. Додай ще один, щоб не загубити вхід. | пропозиція; гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
-| Друга кнопка (обведена) | Додати ключ доступу на іншому пристрої | пропозиція; гайд: Google (той самий) |
-| Посилання внизу | Видалити мене з Мережі вітрин | пропозиція; гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Мої програми | My apps | пропозиція (у Docs — «Мої agents»; питання власникові) |
+| Рядок списку, перший | `{назва програми}` (для Muse — «Muse (через код)») | `{app name}` (for Muse — “Muse (via code)”) | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
+| Рядок списку, другий | Востаннє працювала: `{27 грудня 2026}` | Last active: `{27 December 2026}` | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (дату пишемо словами) |
+| Кнопка в рядку (обведена, з aria-label «Вимкнути `{назва програми}`») | Вимкнути | Turn off (aria-label “Turn off `{app name}`”) | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://support.google.com/accounts/answer/13533235 |
+| Підтвердження в тому самому рядку (блок у рамці, як рядок стану) | Вимкнути «`{назва програми}`»? Програма одразу втратить доступ. Твої вітрини й картки лишаться, а підключити її знову можна будь-коли. | Turn off “`{app name}`”? The app will lose access right away. Your showcases and cards will stay, and you can connect it again any time. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
+| Кнопка підтвердження (головна, залита; не червона) | Вимкнути | Turn off | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: NN/g (той самий), https://design-system.service.gov.uk/components/button/ |
+| Поруч — кнопка, що виглядає як посилання | Скасувати | Cancel | пропозиція |
+| Після вимкнення, зверху | Програму «`{назва програми}`» вимкнено. | “`{app name}`” turned off. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://design-patterns.service.justice.gov.uk/patterns/confirm-an-action/ |
+| Порожній список | Жодної програми не підключено. | No apps connected. | пропозиція |
+| Коли жоден ключ не синхронізується | Твій ключ доступу збережено лише на одному пристрої. Додай ще один, щоб не загубити вхід. | Your passkey is saved on only one device. Add another one so you don’t lose access. | пропозиція; гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
+| Друга кнопка (обведена) | Додати ключ доступу на іншому пристрої | Add a passkey on another device | пропозиція; гайд: Google (той самий) |
+| Посилання внизу | Видалити мене з Мережі вітрин | Remove me from Showcase Network | пропозиція; гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
 
 ## Видалити мене з Мережі вітрин (окрема сторінка під ключем)
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Видалити тебе з Мережі вітрин? | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/patterns/confirm-an-action/ |
-| Список, кожен пункт окремим рядком | Вітрин: `{n}` / Карток: `{m}` / Підключених програм: `{k}` | пропозиція; гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
-| Речення | Усе це зникне, а програми буде вимкнено. Повернути не можна: якщо прийдеш знову, почнеш з нуля. | пропозиція (звірити з тим, що справді стирає видалення: журнал подій лишається) |
-| Кнопка (червона, єдина; знову просить ключ доступу) | Видалити назавжди | пропозиція; гайд: https://design-system.service.gov.uk/components/button/ |
-| Обведена кнопка того самого розміру, що й червона | Назад | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://design-system.service.gov.uk/patterns/interruption-pages/ |
-| Після видалення | Тебе видалено з Мережі вітрин. Ключ доступу на пристрої тепер можна видалити в налаштуваннях паролів. | пропозиція; гайд: https://developer.chrome.com/docs/identity/webauthn-signal-api |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Видалити тебе з Мережі вітрин? | Remove you from Showcase Network? | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/patterns/confirm-an-action/ |
+| Список, кожен пункт окремим рядком | Вітрин: `{n}` / Карток: `{m}` / Підключених програм: `{k}` | Showcases: `{n}` / Cards: `{m}` / Connected apps: `{k}` | пропозиція; гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
+| Речення | Усе це зникне, а програми буде вимкнено. Повернути не можна: якщо прийдеш знову, почнеш з нуля. | All of this will be gone and your apps will be turned off. This can’t be undone: if you come back, you’ll start from scratch. | пропозиція (звірити з тим, що справді стирає видалення: журнал подій лишається) |
+| Кнопка (червона, єдина; знову просить ключ доступу) | Видалити назавжди | Delete forever | пропозиція; гайд: https://design-system.service.gov.uk/components/button/ |
+| Обведена кнопка того самого розміру, що й червона | Назад | Back | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://design-system.service.gov.uk/patterns/interruption-pages/ |
+| Після видалення | Тебе видалено з Мережі вітрин. Ключ доступу на пристрої тепер можна видалити в налаштуваннях паролів. | You’ve been removed from Showcase Network. You can now delete the passkey on your device in your password settings. | пропозиція; гайд: https://developer.chrome.com/docs/identity/webauthn-signal-api |
 
 ## Код для Muse
 
 Запасний шлях, коли Muse не проходить OAuth (Docs/architecture.md, «Запасний шлях для Muse»; Docs/flow.md, «Інші варіанти»).
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Код для Muse | пропозиція |
-| До входу | Той самий блок, що на сторінці входу: «Створити ключ доступу», «Один ключ — для всіх твоїх програм.», «Уже маєш ключ?», «Увійти з ключем доступу» | пропозиція |
-| Код | `{код}` видимим текстом, один раз — у `<p>`, не в полі вводу, на тлі #f3f2f1, без рамки | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://docs.stripe.com/keys |
-| Кнопка | Скопіювати | пропозиція |
-| Після кнопки | Скопійовано. | пропозиція |
-| Копіювання не вдалося | Не вдалося скопіювати. Виділи код і скопіюй його. | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText |
-| Куди вставити | Встав код у Muse, у поле «`{назва поля в Muse}`». Це не твій ключ доступу. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (назву поля звірити в справжньому Muse) |
-| Застереження | Закриєш чи оновиш сторінку — код більше не побачиш. Нікому його не показуй. | пропозиція; гайд: https://docs.gitlab.com/user/profile/personal_access_tokens/, https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key |
-| Якщо загубиться | Загубиш — відкрий цю адресу знову й візьми новий код: `{адреса сторінки}` | пропозиція |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Код для Muse | Code for Muse | пропозиція |
+| До входу | Той самий блок, що на сторінці входу: «Створити ключ доступу», «Один ключ — для всіх твоїх програм.», «Уже маєш ключ?», «Увійти з ключем доступу» | “Create a passkey”, “One passkey works for all your apps.”, “Already have a passkey?”, “Sign in with a passkey” | пропозиція |
+| Код | `{код}` видимим текстом, один раз — у `<p>`, не в полі вводу, на тлі #f3f2f1, без рамки | `{code}` | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://docs.stripe.com/keys |
+| Кнопка | Скопіювати | Copy | пропозиція |
+| Після кнопки | Скопійовано. | Copied. | пропозиція |
+| Копіювання не вдалося | Не вдалося скопіювати. Виділи код і скопіюй його. | Couldn’t copy. Select the code and copy it. | пропозиція; гайд: https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/writeText |
+| Куди вставити | Встав код у Muse, у поле «`{назва поля в Muse}`». Це не твій ключ доступу. | Paste the code into Muse, in the “`{Muse field name}`” field. This isn’t your passkey. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (назву поля звірити в справжньому Muse) |
+| Застереження | Закриєш чи оновиш сторінку — код більше не побачиш. Нікому його не показуй. | If you close or refresh this page, you won’t see the code again. Don’t show it to anyone. | пропозиція; гайд: https://docs.gitlab.com/user/profile/personal_access_tokens/, https://help.openai.com/en/articles/4936850-where-do-i-find-my-openai-api-key |
+| Якщо загубиться | Загубиш — відкрий цю адресу знову й візьми новий код: `{адреса сторінки}` | Lost it? Open this address again and get a new code: `{page address}` | пропозиція |
 
 ## Сторінка оригіналу (`/v/…`)
 
@@ -133,73 +135,73 @@
 
 ### Ідея (картка 32)
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Ідея №`{номер}` | пропозиція (вигляд «Ідея №57» — з Docs) |
-| Підпис речення ідеї | Речення ідеї | пропозиція |
-| Підпис слів автора | Слова автора | пропозиція |
-| Слів немає | Слів автора немає. | пропозиція |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Ідея №`{номер}` | Idea #`{number}` | пропозиція (вигляд «Ідея №57» — з Docs) |
+| Підпис речення ідеї | Речення ідеї | Idea sentence | пропозиція |
+| Підпис слів автора | Слова автора | Author’s words | пропозиція |
+| Слів немає | Слів автора немає. | No words from the author. | пропозиція |
 
 ### Картка (картка 40)
 
-| Поле | Назва на сторінці | Звідки |
-| --- | --- | --- |
-| Вид | Вид | з Docs (назва поля, «З чого складається картка») |
-| Коди | Коди | з Docs |
-| Мови | Мови | пропозиція (у Docs «Мови й країна» — одне поле) |
-| Країна | Країна | пропозиція |
-| Строк | Строк, днів | пропозиція (поле «Строк» — з Docs) |
-| До якого дня | Діє до | пропозиція |
-| Слова людини | Слова людини | з Docs |
-| Малюнки | Малюнки | пропозиція |
-| Слів немає | Слів людини немає. | пропозиція |
+| Поле | Назва на сторінці | English | Звідки |
+| --- | --- | --- | --- |
+| Вид | Вид | Kind | з Docs (назва поля, «З чого складається картка») |
+| Коди | Коди | Codes | з Docs |
+| Мови | Мови | Languages | пропозиція (у Docs «Мови й країна» — одне поле) |
+| Країна | Країна | Country | пропозиція |
+| Строк | Строк, днів | Term, days | пропозиція (поле «Строк» — з Docs) |
+| До якого дня | Діє до | Valid until | пропозиція |
+| Слова людини | Слова людини | Their words | з Docs |
+| Малюнки | Малюнки | Pictures | пропозиція |
+| Слів немає | Слів людини немає. | No words from them. | пропозиція |
 
 ## Додати малюнок (картка 44)
 
 Для agent, який не вміє передати файл (Docs/flow.md, «Малюнок»).
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Додати малюнок | пропозиція |
-| Підказка над кнопкою | Фото чи малюнок, до `{v.image_mb}` МБ. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (межа — з Docs); гайд: https://design-system.dwp.gov.uk/contribute/file-upload/upload-submit |
-| Кнопка до вибору | Вибрати малюнок | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/components/multi-file-upload/ |
-| Після вибору | Сторінка показує вибране фото; головна кнопка «Надіслати» (і з JavaScript) і посилання «Вибрати інший» — щоб випадково не надіслати особисте фото. Фото, більше за межу, сторінка сама зменшує перед надсиланням | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
-| Поки надсилається | Надсилання… | пропозиція |
-| Після | Малюнок отримано. Він з'явиться на картці після перевірки. | пропозиція |
-| Помилки, над кнопкою | Файл має бути JPEG, PNG або BMP. / Файл має бути до `{v.image_mb}` МБ. (лише коли зменшити не вдалося) / Файл порожній. / Цей малюнок не пройшов перевірку. Вибери інший. / Не вдалося надіслати. Спробуй ще раз. | пропозиція; гайд: https://design-system.service.gov.uk/components/file-upload/ |
-| Головна кнопка після вибору (з JavaScript і без) | Надіслати | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: MOJ (вище) |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Додати малюнок | Add a picture | пропозиція |
+| Підказка над кнопкою | Фото чи малюнок, до `{v.image_mb}` МБ. | Photo or picture, up to `{v.image_mb}` MB. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (межа — з Docs); гайд: https://design-system.dwp.gov.uk/contribute/file-upload/upload-submit |
+| Кнопка до вибору | Вибрати малюнок | Choose a picture | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/components/multi-file-upload/ |
+| Після вибору | Сторінка показує вибране фото; головна кнопка «Надіслати» (і з JavaScript) і посилання «Вибрати інший» — щоб випадково не надіслати особисте фото. Фото, більше за межу, сторінка сама зменшує перед надсиланням | Send / Choose another | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
+| Поки надсилається | Надсилання… | Sending… | пропозиція |
+| Після | Малюнок отримано. Він з'явиться на картці після перевірки. | Picture received. It will appear on the card after it’s checked. | пропозиція |
+| Помилки, над кнопкою | Файл має бути JPEG, PNG або BMP. / Файл має бути до `{v.image_mb}` МБ. (лише коли зменшити не вдалося) / Файл порожній. / Цей малюнок не пройшов перевірку. Вибери інший. / Не вдалося надіслати. Спробуй ще раз. | File must be JPEG, PNG or BMP. / File must be up to `{v.image_mb}` MB. / The file is empty. / This picture didn’t pass the check. Choose another one. / Couldn’t send. Please try again. | пропозиція; гайд: https://design-system.service.gov.uk/components/file-upload/ |
+| Головна кнопка після вибору (з JavaScript і без) | Надіслати | Send | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: MOJ (вище) |
 
 ## Чат (`/chat/r-…`, картка 53)
 
-| Де | Слова | Звідки |
-| --- | --- | --- |
-| Заголовок | Чат | пропозиція |
-| Підпис свого повідомлення (19 px жирним; повідомлення на тлі #e8effd) | Ти | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
-| Підпис повідомлення іншої сторони (19 px жирним; повідомлення на тлі #f3f2f1) | Інша сторона | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
-| Порожній чат | Повідомлень ще немає. | пропозиція |
-| Підпис над полем (видимий) | Твоє повідомлення | пропозиція; гайд: https://design-system.service.gov.uk/components/text-input/ |
-| Під полем | До `{N}` знаків. | пропозиція; гайд: https://design-system.service.gov.uk/components/character-count/ |
-| Кнопка (єдина) | Надіслати | пропозиція |
-| Задовге | Повідомлення має бути до `{N}` знаків. Скороти його. | пропозиція; гайд: GOV.UK character count (той самий) |
-| Не пройшло перевірку | Це повідомлення не пройшло перевірку. Перепиши його. | пропозиція |
-| Вхід минув (текст у полі лишається) | Час вийшов. Увійди знову. + кнопка «Увійти з ключем доступу» | пропозиція; гайд: https://www.w3.org/WAI/WCAG22/Understanding/re-authenticating.html |
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок | Чат | Chat | пропозиція |
+| Підпис свого повідомлення (19 px жирним; повідомлення на тлі #e8effd) | Ти | You | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
+| Підпис повідомлення іншої сторони (19 px жирним; повідомлення на тлі #f3f2f1) | Інша сторона | The other person | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
+| Порожній чат | Повідомлень ще немає. | No messages yet. | пропозиція |
+| Підпис над полем (видимий) | Твоє повідомлення | Your message | пропозиція; гайд: https://design-system.service.gov.uk/components/text-input/ |
+| Під полем | До `{N}` знаків. | Up to `{N}` characters. | пропозиція; гайд: https://design-system.service.gov.uk/components/character-count/ |
+| Кнопка (єдина) | Надіслати | Send | пропозиція |
+| Задовге | Повідомлення має бути до `{N}` знаків. Скороти його. | Message must be up to `{N}` characters. Please shorten it. | пропозиція; гайд: GOV.UK character count (той самий) |
+| Не пройшло перевірку | Це повідомлення не пройшло перевірку. Перепиши його. | This message didn’t pass the check. Please rewrite it. | пропозиція |
+| Вхід минув (текст у полі лишається) | Час вийшов. Увійди знову. + кнопка «Увійти з ключем доступу» | Time’s up. Sign in again. + button “Sign in with a passkey” | пропозиція; гайд: https://www.w3.org/WAI/WCAG22/Understanding/re-authenticating.html |
 
 ## Сторінки відмов (сторінки під ключем)
 
 Під заголовком — рядок про те, що робити. Рядок не повторює введеного (Docs/architecture.md, «П'ять замків»). Кнопок немає, крім `ownership`. Гайд: https://design-system.service.gov.uk/patterns/problem-with-the-service-pages/, https://design-system.service.gov.uk/patterns/page-not-found-pages/
 
-| Код | Заголовок | Рядок |
-| --- | --- | --- |
-| `absence` | Такої сторінки вже немає | Попроси в чаті нове посилання. |
-| `ownership` | Ця сторінка для іншого ключа доступу | Якщо вона твоя, увійди іншим ключем. + кнопка «Увійти з ключем доступу» (спершу знімає поточний вхід) |
-| `closure` | Це вже закрито | Строк минув або одна зі сторін сказала «ні». Нічого робити не треба. |
-| `state` | Зараз цього зробити не можна | Спробуй пізніше або спитай у чаті. |
-| `limit` | Ліміт на сьогодні вичерпано | Спробуй завтра. |
-| `repetition` | Це вже зроблено | Нічого робити не треба. |
-| `fault` | У нас щось зламалося | Спробуй пізніше. |
-| `field`, `type`, `range`, `code` | Не вийшло | Відкрий посилання з чату ще раз. |
-| `token` | — | Це не сторінка відмови: `/signin` з рядком «Час вийшов. Увійди знову.» |
-| `format`, `size`, `length`, `rejection` для тексту й малюнка | — | Рядок на самій сторінці малюнка чи чату |
+| Код | Заголовок | Рядок | English: заголовок | English: рядок |
+| --- | --- | --- | --- | --- |
+| `absence` | Такої сторінки вже немає | Попроси в чаті нове посилання. | This page no longer exists | Ask in the chat for a new link. |
+| `ownership` | Ця сторінка для іншого ключа доступу | Якщо вона твоя, увійди іншим ключем. + кнопка «Увійти з ключем доступу» (спершу знімає поточний вхід) | This page is for a different passkey | If it’s yours, sign in with a different passkey. + button “Sign in with a passkey” |
+| `closure` | Це вже закрито | Строк минув або одна зі сторін сказала «ні». Нічого робити не треба. | This is already closed | The time ran out or one side said no. Nothing to do. |
+| `state` | Зараз цього зробити не можна | Спробуй пізніше або спитай у чаті. | You can’t do this right now | Try later or ask in the chat. |
+| `limit` | Ліміт на сьогодні вичерпано | Спробуй завтра. | Today’s limit is used up | Try tomorrow. |
+| `repetition` | Це вже зроблено | Нічого робити не треба. | This is already done | Nothing to do. |
+| `fault` | У нас щось зламалося | Спробуй пізніше. | Something broke on our side | Please try later. |
+| `field`, `type`, `range`, `code` | Не вийшло | Відкрий посилання з чату ще раз. | That didn’t work | Open the link from the chat again. |
+| `token` | — | Це не сторінка відмови: `/signin` з рядком «Час вийшов. Увійди знову.» | — | Not a refusal page: `/signin` with “Time’s up. Sign in again.” |
+| `format`, `size`, `length`, `rejection` для тексту й малюнка | — | Рядок на самій сторінці малюнка чи чату | — | A line on the picture or chat page itself |
 
 Усі рядки — пропозиції.
 

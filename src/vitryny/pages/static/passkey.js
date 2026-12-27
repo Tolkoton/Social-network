@@ -1,28 +1,29 @@
-// Сторінка входу (pages/login.py). Без сторонніх бібліотек; байти WebAuthn ходять base64url.
+// Сторінка входу (pages/login.py; слова — англійською, з <p data-state>). Без сторонніх бібліотек; байти WebAuthn ходять base64url.
 //
-// Крок 0, завантаження. Немає PublicKeyCredential — стан «Тут ключі доступу не працюють» і «Скопіювати адресу».
-//   Інакше в рядку стану «Готую вхід…» і одразу беремо параметри обох видів: POST /passkey/new/options і
-//   POST /passkey/existing/options (форма з flow). Не вийшло — «Не вдалося підготувати вхід» і «Почати знову».
+// Крок 0, завантаження. Немає PublicKeyCredential — стан «Passkeys don’t work here» і «Copy address».
+//   Інакше в рядку стану «Getting ready…» і одразу беремо параметри обох видів: POST /passkey/new/options і
+//   POST /passkey/existing/options (форма з flow). Не вийшло — «Couldn’t get sign-in ready» і «Start again».
 //   getClientCapabilities (де є) — лише щоб сказати «тут не працює», коли браузер прямо каже, що немає ні ключів
 //   пристрою, ні телефона поруч. Далі рядок стану чистимо, показуємо #actions і заводимо таймер: data-lifetime
 //   форми мінус найбільший timeout параметрів — щоб печатка не минула посеред дотику. Час вийшов — кнопки
-//   ховаються, «Час вийшов…» і «Почати знову».
-// Крок 1, «Створити ключ доступу»: navigator.credentials.create — перший await у кліку (Safari відкриває Face ID
+//   ховаються, «Time’s up…» і «Start again».
+// Крок 1, «Create a passkey»: navigator.credentials.create — перший await у кліку (Safari відкриває Face ID
 //   лише в жесті людини), без uiMode і mediation. Відповідь — у credential, форма на POST /passkey/new.
-// Крок 2, «Увійти з ключем доступу»: navigator.credentials.get з порожнім allowCredentials — так само першим await.
+// Крок 2, «Sign in with a passkey»: navigator.credentials.get з порожнім allowCredentials — так само першим await.
 //   У catch обох кроків дивимося на error.name: NotSupportedError чи SecurityError — браузер тут ключів не вміє,
-//   тож кнопки ховаються, «Тут ключі доступу не працюють…» і «Скопіювати адресу» (unsupported); решта — скасовано.
+//   тож кнопки ховаються, «Passkeys don’t work here…» і «Copy address» (unsupported); решта — скасовано.
 // Крок 3: перед відправкою — POST /passkey/existing/known (flow і id ключа). «Ні» — signalUnknownCredential (де є),
-//   щоб телефон прибрав ключ, і стан «Цей ключ доступу більше не працює. Можна створити новий.» 400 — печатка
-//   застаріла: «Час вийшов…» і «Почати знову». Інша помилка (мережа) — шлемо форму, сервер сам скаже.
-// Крок 4: форма на POST /passkey/existing; сервер повертає людину в програму (303) або сторінку «Вхід не вдався».
-// Крок 5, невдачі: скасовано — свій рядок для створення й для входу; дві невдачі поспіль — дописуємо «Не виходить —
-//   натисни «Скопіювати адресу»…» і показуємо «Скопіювати адресу». Копіювання не вдалося — адреса текстом. Після
+//   щоб телефон прибрав ключ, і стан «This passkey no longer works. You can create a new one.» 400 — печатка
+//   застаріла: «Time’s up…» і «Start again». Інша помилка (мережа) — шлемо форму, сервер сам скаже.
+// Крок 4: форма на POST /passkey/existing; сервер повертає людину в програму (303) або сторінку «Sign-in failed».
+// Крок 5, невдачі: скасовано — свій рядок для створення й для входу; дві невдачі поспіль — дописуємо «Still not
+//   working? Tap “Copy address”…» і показуємо «Copy address». Копіювання не вдалося — адреса текстом. Після
 //   невдачі фокус переходить на рядок стану (GOV.UK error summary, WCAG 2.4.3, 3.3.1): людина бачить, що сталося.
-//   Невдача, що прийшла, коли час уже вийшов (вікно ключа лишалося відкритим), — «Час вийшов…», не «Ключ не створено».
+//   Невдача, що прийшла, коли час уже вийшов (вікно ключа лишалося відкритим), — «Time’s up…», не «Passkey not
+//   created».
 // Стани — у #status (role=status): textContent рядка <p data-state>; невдачі (cancel_*, absence, unsupported,
 // expired, unready) — з data-tone="bad" (червона рамка, page.css), copied, copy_failed, preparing — без нього.
-// Під час запиту кнопки неактивні. «Почати знову» — location.reload(): нова сторінка, нова печатка.
+// Під час запиту кнопки неактивні. «Start again» — location.reload(): нова сторінка, нова печатка.
 "use strict";
 
 (function () {
@@ -60,7 +61,7 @@
   }
 
   function stop(state) {
-    // Кнопок входу більше немає: стан, «Почати знову», фокус на рядку стану.
+    // Кнопок входу більше немає: стан, «Start again», фокус на рядку стану.
     finished = true;
     actions.hidden = true;
     say(state, false, "bad");
@@ -93,7 +94,7 @@
   }
 
   function unsupported() {
-    // Браузер прямо каже, що ключів тут не буде: кнопок входу більше немає, лише «Скопіювати адресу».
+    // Браузер прямо каже, що ключів тут не буде: кнопок входу більше немає, лише «Copy address».
     finished = true;
     actions.hidden = true;
     say("unsupported", false, "bad");

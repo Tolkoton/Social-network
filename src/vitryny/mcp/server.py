@@ -125,7 +125,11 @@ def _initialize(params: Mapping[str, object]) -> Value:
     return {
         "protocolVersion": Fixed(version),
         "capabilities": {"tools": {}},
-        "serverInfo": {"name": Fixed("mcp.server.name"), "version": Fixed("version")},
+        "serverInfo": {
+            "name": Fixed("mcp.server.name"),
+            "title": Fixed("mcp.server.title"),
+            "version": Fixed("version"),
+        },
     }
 
 

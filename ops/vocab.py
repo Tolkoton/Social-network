@@ -5,8 +5,8 @@
 із бази, якого немає у файлах, — відмова з цим кодом, нічого не записано. Нові коди й нові назви, фрази чи
 групи — одна транзакція: версія словника +1, `version` цих рядків, подія `vocab.loaded`.
 
-`build` пише файли мов і країн: коди — з `pycountry`, назви українською — з `babel` (CLDR), не вигадані; коду без
-назви в CLDR у файлі немає. Обидві бібліотеки — лише в групі `dev`: файли лягають у git, далі `vn vocab load`.
+`build` пише файли мов і країн: коди — з `pycountry`, назви англійською — з `babel` (CLDR, `Locale("en")`), не
+вигадані; коду без назви в CLDR у файлі немає. Обидві бібліотеки — лише в групі `dev`: файли лягають у git, далі `vn vocab load`.
 """
 
 import importlib.metadata
@@ -171,25 +171,25 @@ def show(conn: Connection, grp: str) -> list[str]:
     return lines
 
 
-# Перелік → (файл, група, коди з pycountry, назви з CLDR для `uk`).
+# Перелік → (файл, група, коди з pycountry, назви з CLDR для `en`).
 type _Source = Callable[[], tuple[Iterable[str], Mapping[str, str]]]
 
 
 def _langs() -> tuple[Iterable[str], Mapping[str, str]]:
-    """Коди ISO 639-1 (`alpha_2` з `pycountry.languages`) і назви мов з `Locale("uk").languages`."""
+    """Коди ISO 639-1 (`alpha_2` з `pycountry.languages`) і назви мов з `Locale("en").languages`."""
     import pycountry
     from babel import Locale
 
     codes = [str(lang.alpha_2) for lang in pycountry.languages if hasattr(lang, "alpha_2")]
-    return codes, Locale("uk").languages
+    return codes, Locale("en").languages
 
 
 def _countries() -> tuple[Iterable[str], Mapping[str, str]]:
-    """Офіційні коди ISO 3166-1 alpha-2 (`pycountry.countries`) і назви з `Locale("uk").territories`."""
+    """Офіційні коди ISO 3166-1 alpha-2 (`pycountry.countries`) і назви з `Locale("en").territories`."""
     import pycountry
     from babel import Locale
 
-    return [str(country.alpha_2) for country in pycountry.countries], Locale("uk").territories
+    return [str(country.alpha_2) for country in pycountry.countries], Locale("en").territories
 
 
 BUILDS: dict[str, tuple[str, _Source]] = {"langs": ("langs.toml", _langs), "countries": ("countries.toml", _countries)}

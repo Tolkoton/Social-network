@@ -1,8 +1,8 @@
 """Спільна рамка сторінок для людей: заголовки відповіді, документ, слова і сторінка відмови.
 
 `HEADERS` — CSP лише своє (`default-src 'self'`) і без чужих рамок (`frame-ancestors 'none'`, для старих браузерів
-ще `X-Frame-Options: DENY`; RFC 9700, 4.16), без кешу. `document(body)` — `<!doctype>`, мова uk, viewport без
-заборони масштабу, `<title>` «Мережа вітрин», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
+ще `X-Frame-Options: DENY`; RFC 9700, 4.16), без кешу. `document(body)` — `<!doctype>`, мова en, viewport без
+заборони масштабу, `<title>` «Showcase Network», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
 слово `pages/words.py` з місцями `{…}`, заповненими екранованими значеннями (чужий текст — лише так).
 `refusal(code, key)` — сторінка 400: `<main data-code="код">`, заголовок і рядок з `refusal.КЛЮЧ.title|line`;
 кнопок і переходу немає. `style()` — `/static/page.css` (Docs/page-words.md, «Вигляд усіх сторінок»).
@@ -36,7 +36,7 @@ def word(key: str, **values: str) -> str:
 def document(body: str, main: str = "<main>") -> str:
     """Сторінка: шапка з назвою мережі й стилем, `body` всередині `<main>`."""
     return (
-        '<!doctype html>\n<html lang="uk">\n<head>\n<meta charset="utf-8">\n'
+        '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"<title>{word('site.title')}</title>\n"
         '<link rel="stylesheet" href="/static/page.css">\n'

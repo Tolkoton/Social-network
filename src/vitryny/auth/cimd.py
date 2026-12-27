@@ -103,7 +103,7 @@ def resolve(client_id: str, redirect_uri: str) -> Client | Refusal:
 
 
 def host(client_id: str) -> str | None:
-    """Хост адреси документа (для сторінки людини: «Адреса програми»); не розбирається — None."""
+    """Хост адреси документа (для сторінки людини: «App address»); не розбирається — None."""
     address = _address(client_id)
     return None if address is None else address.host.lower()
 

@@ -71,8 +71,8 @@
 
 ```json
 {"topics": [
-  {"code": "w.search", "label": "Пошук", "ideas": 4, "voting": 1},
-  {"code": "w.reputation", "label": "Репутація", "ideas": 2, "voting": 0}],
+  {"code": "w.search", "label": "Search", "ideas": 4, "voting": 1},
+  {"code": "w.reputation", "label": "Reputation", "ideas": 2, "voting": 0}],
  "subscribed": []}
 ```
 

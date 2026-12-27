@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, passkey, ready, replay, vocab
+from ops import armor, canary, cimd, lang, passkey, ready, replay, vocab
 from vitryny.base import config, ids
 from vitryny.human import storage
 from vitryny.human.put import Put, put_text
@@ -49,16 +49,19 @@ _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
 _PAGE_CODE = re.compile(r'<main data-code="([a-z_]+)">')
 _PLACE = re.compile(r"\{[a-z_]+\}")
-# Слова попередніх чернеток, яких на сторінці входу вже не має бути (картки 10a і 10b).
+# Слова попередніх чернеток, яких на сторінці входу вже не має бути (картки 10a, 10b і 10c — українські слова).
 _GONE = (
     "Ім'я та пошта не потрібні.",
     "Створити вітрину",
     "У мене вже є вітрина",
     "у звичайному браузері",
     "вибери телефон",
+    "Мережа вітрин",
+    "Створити ключ доступу",
 )
-# Хост на сторінці входу — жирним (pages/login.py: _host); тега через board try не передати, тож vn шукає сам.
-_BOLD_HOST = "Адреса програми: <strong>"
+# Хост на сторінці входу — жирним (pages/login.py: _host); тега через board try не передати, тож vn шукає сам:
+# «App address: <strong>» — шматок `login.address` до `{host}`, як його екранує `pages/frame.py: word`.
+_BOLD_HOST = html.escape(WORDS["login.address"].split("{host}")[0], quote=False) + "<strong>"
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 BAD_ORIGIN = "https://zq7mark.invalid"
 _SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -142,7 +145,7 @@ def main() -> None:
         "existing",
         parents=[at],
         help="реєстрація нової програми, GET /authorize, вхід програмним passkey з .cache/vn/ПРОФІЛЬ/passkeys/"
-        " («Увійти з ключем доступу»): спершу «ключ відомий», далі номер a-…, sign_count до і після, iss,"
+        " («Sign in with a passkey»): спершу «ключ відомий», далі номер a-…, sign_count до і після, iss,"
         " «token отримано»",
     )
     login_existing.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я нової програми: [a-z0-9_-]")
@@ -238,6 +241,12 @@ def main() -> None:
         parents=[at],
         help="відтворити вітрини, програми й пари з журналу і звірити з таблицями: «збіг» чи розбіжності, код 1",
     )
+    commands.add_parser(
+        "lang",
+        parents=[at],
+        help="кирилиця в тому, що сервер віддає людям і agents: WORDS, TEXTS, vocab/data, static поза коментарями,"
+        " <html lang=\"en\">, label у таблиці code; «кирилиці немає» чи файл, ключ і рядок — код 1",
+    )
     canary_command = commands.add_parser(
         "canary",
         parents=[at],
@@ -314,6 +323,8 @@ def main() -> None:
                 args.display,
             )
         )
+    if args.command == "lang":
+        sys.exit(_lang())
     if args.command == "canary":
         sys.exit(canary.run(args.at, not args.no_exceptions))
     if args.command == "armor":
@@ -542,6 +553,27 @@ def _vocab(command: str, folder: Path | None, group: str) -> int:
     if command == "show":
         return _with_db("vn vocab show", lambda conn: _print_lines(vocab.show(conn, group)))
     return _with_db("vn vocab load", lambda conn: _vocab_load(conn, folder or VOCAB_DATA))
+
+
+def _lang() -> int:
+    """vn lang: знахідки кирилиці у файлах, тоді в базі; немає — «кирилиці немає», код 0, є — код 1."""
+    try:
+        found = lang.files()
+    except vocab.VocabRefused as refused:
+        print(f"vn lang: словник — {refused}", file=sys.stderr)
+        return 1
+
+    def check(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        everything = found + lang.database(conn)
+        for line in everything:
+            print(line)
+        if everything:
+            print(f"кирилиця: {len(everything)}")
+            return 1
+        print("кирилиці немає")
+        return 0
+
+    return _with_db("vn lang", check)
 
 
 def _vocab_build(lists: list[str]) -> int:
@@ -1073,7 +1105,7 @@ def _login_new(
     `--redirect` — адреса в запиті authorize, інша за зареєстровану; `--display` — client_name програми. Друкує
     `Content-Security-Policy` і `X-Frame-Options`; слова — кожен рядок `login.*`, `refusal.*` і `site.title` з
     `pages/words.py` (рядок із місцями `{…}` — його шматки між місцями) і прибрані слова попередніх чернеток
-    (`_GONE`): «знайдено» чи «немає» в тілі; «хост жирним: так | ні» — чи є `Адреса програми: <strong>`;
+    (`_GONE`): «знайдено» чи «немає» в тілі; «хост жирним: так | ні» — чи є `App address: <strong>`;
     «назва на сторінці» — як у реєстрації, очищено (`pages/login.py: shown_name`) чи немає; на сторінці відмови —
     «код сторінки» з `data-code`. Далі options, програмний passkey (`ops/passkey.py`) і
     `POST /passkey/new`: номер a-…, «код отримано», чи збігся `iss`, чи є user handle вітрини і чи ключ
@@ -1328,7 +1360,7 @@ def _showcases() -> int:
 
 
 def _login_existing(profile: str, name: str, key_name: str) -> int:
-    """Нова програма ІМ'Я входить до наявної вітрини passkey-ем ІМ'Я_PASSKEY («Увійти з ключем доступу»).
+    """Нова програма ІМ'Я входить до наявної вітрини passkey-ем ІМ'Я_PASSKEY («Sign in with a passkey»).
 
     Реєстрація як `vn oauth register`, `GET /authorize` з PKCE S256 і `state`, `POST /passkey/existing/options`,
     підпис програмним passkey (`ops/passkey.py: sign`, лічильник +1), `POST /passkey/existing/known` («ключ

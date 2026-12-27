@@ -6,7 +6,7 @@ Level 3 (`clientDataJSON`, `attestationObject`) і та сама перевір�
 attested credential data (AAGUID нулі, credential id 32 випадкові байти, відкритий ключ COSE у CBOR через
 `cbor2`). Ключ лежить у `.cache/vn/ПРОФІЛЬ/passkeys/ІМ'Я.json` з правами 600.
 
-`sign` — `navigator.credentials.get` для «Увійти з ключем доступу»: authenticatorData — rpIdHash, прапорці UP і UV,
+`sign` — `navigator.credentials.get` для «Sign in with a passkey»: authenticatorData — rpIdHash, прапорці UP і UV,
 лічильник (з файлу плюс один, файл пишеться наново), підпис ES256 (DER) над authenticatorData і sha256
 clientDataJSON. `stranger` — новий ключ, про який сервер не знає (не зареєстрований): так перевіряється відмова
 сторінки `rejection` («ключ відомий: ні»).

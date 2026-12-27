@@ -31,8 +31,9 @@ TEXTS: dict[str, str] = {
     "oauth.error.unsupported_grant_type": "unsupported_grant_type",
     "oauth.token_type.bearer": "Bearer",
     "oauth.challenge.invalid_token": ' error="invalid_token",',
-    # WebAuthn Level 3: назва rp (як `site.title` у pages/words.py), значення параметрів створення passkey.
-    "webauthn.rp.name": "Мережа вітрин",
+    # WebAuthn Level 3: назва rp — Showcase Network, як `site.title` у pages/words.py (тимчасова, картка 10c);
+    # значення параметрів створення passkey.
+    "webauthn.rp.name": "Showcase Network",
     "webauthn.type.public_key": "public-key",
     "webauthn.required": "required",
     "webauthn.attestation.none": "none",
@@ -46,7 +47,8 @@ TEXTS: dict[str, str] = {
     "jsonrpc.error.invalid_request": "Invalid Request",
     "jsonrpc.error.method_not_found": "Method not found",
     "jsonrpc.error.invalid_params": "Invalid params",
-    # MCP: версії протоколу, методи, ім'я сервера, тип блоку вмісту.
+    # MCP: версії протоколу, методи, ім'я сервера (`name` — ідентифікатор для програм, `title` — для людей:
+    # Implementation.title, MCP 2025-06-18 і новіші), тип блоку вмісту.
     "mcp.version.2026_07_28": "2026-07-28",
     "mcp.version.2025_11_25": "2025-11-25",
     "mcp.version.2025_06_18": "2025-06-18",
@@ -55,21 +57,26 @@ TEXTS: dict[str, str] = {
     "mcp.method.tools_list": "tools/list",
     "mcp.method.tools_call": "tools/call",
     "mcp.server.name": "vitryny",
+    "mcp.server.title": "Showcase Network",
     "mcp.content.text": "text",
     # JSON Schema: типи в inputSchema.
     "schema.type.object": "object",
     "schema.type.integer": "integer",
     "schema.type.string": "string",
-    # Tools: назва й опис за Docs/architecture.md, «Tools для agents».
+    # Tools: назва й опис за Docs/architecture.md, «Tools для agents»; опис — англійською (картка 10c), учасник —
+    # member, «showcase(s)» — лише тематичні вітрини; назви полів відповіді — коди, не перекладаються.
     "tool.about.name": "about",
-    "tool.about.description": "Версії сервера й словника. Нічого не передає, працює без token.",
+    "tool.about.description": "Server and vocabulary versions. Takes no input and works without a token.",
     "tool.me.name": "me",
-    "tool.me.description": "Свій номер вітрини, її вік у днях, рівень репутації і свої картки. Нічого не передає.",
+    "tool.me.description": (
+        "Your member number (field showcase, a-…), days since joining, reputation level and your cards."
+        " Takes no input."
+    ),
     "tool.vocab.name": "vocab",
     "tool.vocab.description": (
-        "Словник: коди й наші назви, щоб добрати коди до слів людини. Передає назву списку в list:"
-        " kinds — види карток, terms — строки картки в днях, langs — мови, countries — країни,"
-        " groups — групи словника і скільки в кожній кодів, або назву групи з groups."
+        "Vocabulary: codes and our names for them, to match a person’s words to codes. Pass a list name in list:"
+        " kinds — card kinds, terms — card terms in days, langs — languages, countries — countries,"
+        " groups — vocabulary groups and how many codes each has, or a group name from groups."
     ),
 }
 

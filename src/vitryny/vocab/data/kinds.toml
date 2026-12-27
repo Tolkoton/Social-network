@@ -1,9 +1,10 @@
-# Види карток: назви — Docs/architecture.md, «Вітрини й пошук»; код `interest` — Docs/flow.md, відповідь `search`.
+# Види карток: назви англійською — переклад Docs/architecture.md, «Вітрини й пошук» (картка 10c);
+# код `interest` — Docs/flow.md, відповідь `search`.
 # Код не перейменовується: ним підписані чужі картки. Змінити можна лише label.
 
 [kinds]
-"skill" = { label = "Вмію" }
-"need" = { label = "Шукаю" }
-"interest" = { label = "Інтереси" }
-"dating" = { label = "Романтичні знайомства" }
-"custom" = { label = "Власні вітрини" }
+"skill" = { label = "I can" }
+"need" = { label = "I’m looking for" }
+"interest" = { label = "Interests" }
+"dating" = { label = "Romantic connections" }
+"custom" = { label = "Custom showcases" }
