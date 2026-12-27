@@ -32,6 +32,7 @@ from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
 from vitryny.log.verify import verify
 from vitryny.out.errors import ErrorCode, Refusal
+from vitryny.out.texts import TEXTS
 from vitryny.out.values import Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
@@ -63,6 +64,8 @@ _GONE = (
 # Хост на сторінці входу — жирним (pages/login.py: _host); тега через board try не передати, тож vn шукає сам:
 # «App address: <strong>» — шматок `login.address` до `{host}`, як його екранує `pages/frame.py: word`.
 _BOLD_HOST = html.escape(WORDS["login.address"].split("{host}")[0], quote=False) + "<strong>"
+# Тег noindex, як його ставить `pages/frame.py: document` (`out/texts.py`, `http.robots.noindex`).
+_META_NOINDEX = f'<meta name="robots" content="{TEXTS["http.robots.noindex"]}">'
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 BAD_ORIGIN = "https://zq7mark.invalid"
 _SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -84,7 +87,7 @@ def main() -> None:
     commands.add_parser(
         "serve", parents=[at], help="сервер create_app в uvicorn на хості й порті з BASE_URL, без журналу запитів"
     )
-    call = commands.add_parser("call", parents=[at], help="запит до сервера: код, Location, Content-Type, тіло JSON")
+    call = commands.add_parser("call", parents=[at], help="запит до сервера: код, Location, Content-Type, X-Robots-Tag, тіло JSON чи text/plain")
     call.add_argument("method", metavar="МЕТОД", help="GET, POST, …")
     call.add_argument("path", metavar="ШЛЯХ", help="шлях від BASE_URL, з /")
     call.add_argument("--param", action="append", default=[], metavar="k=v", help="GET — рядок запиту, POST — форма")
@@ -776,7 +779,7 @@ class _Background:
 def _call(
     profile: str, method: str, path: str, params: list[str], find: str | None, before: list[list[str]] | None = None
 ) -> int:
-    """Друкує код, Location, Content-Type і тіло JSON; з HTML — лише «знайдено» чи «немає» за --find і «раніше»,
+    """Друкує код, Location, Content-Type, X-Robots-Tag і тіло JSON чи text/plain; з HTML — лише «знайдено» чи «немає» за --find і «раніше»,
     «пізніше» чи «немає» за кожним --before (перше входження РЯДОК1 у тілі — перед першим РЯДОК2; байти, як --find;
     «немає» — котрогось рядка в тілі немає)."""
     if not method.isascii() or not method.isalpha() or not method.isupper():
@@ -799,7 +802,8 @@ def _call(
     print(f"Location: {response.headers.get('location', 'немає')}")
     content_type = response.headers.get("content-type", "")
     print(f"Content-Type: {content_type or 'немає'}")
-    if content_type.split(";")[0].strip() == "application/json":
+    print(f"X-Robots-Tag: {response.headers.get('x-robots-tag', 'немає')}")
+    if content_type.split(";")[0].strip() in ("application/json", "text/plain"):
         print(f"тіло: {response.text}")
     if find is not None:
         seen = find.encode("utf-8")
@@ -1112,7 +1116,8 @@ def _login_new(
 
     PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
     `--redirect` — адреса в запиті authorize, інша за зареєстровану; `--display` — client_name програми. Друкує
-    `Content-Security-Policy` і `X-Frame-Options`; слова — кожен рядок `login.*`, `refusal.*` і `site.title` з
+    `Content-Security-Policy`, `X-Frame-Options`, `X-Robots-Tag` і «meta robots noindex: так | ні» (чи є в тілі
+    рівно `<meta name="robots" content="noindex">`); слова — кожен рядок `login.*`, `refusal.*` і `site.title` з
     `pages/words.py` (рядок із місцями `{…}` — його шматки між місцями) і прибрані слова попередніх чернеток
     (`_GONE`): «знайдено» чи «немає» в тілі; «хост жирним: так | ні» — чи є `App address: <strong>`;
     «назва на сторінці» — як у реєстрації, очищено (`pages/login.py: shown_name`) чи немає; на сторінці відмови —
@@ -1158,7 +1163,9 @@ def _print_page(page: httpx.Response) -> str:
     """Заголовки рамки, слова сторінки («знайдено» чи «немає») і код сторінки відмови; повертає текст сторінки."""
     print(f"Content-Security-Policy: {page.headers.get('content-security-policy', 'немає')}")
     print(f"X-Frame-Options: {page.headers.get('x-frame-options', 'немає')}")
+    print(f"X-Robots-Tag: {page.headers.get('x-robots-tag', 'немає')}")
     text = page.text
+    print(f"meta robots noindex: {'так' if _META_NOINDEX in text else 'ні'}")
     for key, word in WORDS.items():
         if key.startswith(("login.", "refusal.")) or key == "site.title":
             print(f"{word}: {'знайдено' if _has_word(text, word) else 'немає'}")

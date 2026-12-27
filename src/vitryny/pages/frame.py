@@ -2,10 +2,12 @@
 
 `HEADERS` — CSP лише своє (`default-src 'self'`) і без чужих рамок (`frame-ancestors 'none'`, для старих браузерів
 ще `X-Frame-Options: DENY`; RFC 9700, 4.16), без кешу. `document(body)` — `<!doctype>`, мова en, viewport без
-заборони масштабу, `<title>` «Connect by Interests», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
+заборони масштабу, `<meta name="robots" content="noindex">` (у пошук сторінка не йде), `<title>`
+«Connect by Interests», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
 слово `pages/words.py` з місцями `{…}`, заповненими екранованими значеннями (чужий текст — лише так).
 `refusal(code, key)` — сторінка 400: `<main data-code="код">`, заголовок і рядок з `refusal.КЛЮЧ.title|line`;
 кнопок і переходу немає. `style()` — `/static/page.css` (Docs/page-words.md, «Вигляд усіх сторінок»).
+`robots()` — `/robots.txt`: `User-agent: *`, `Allow: /`, нічого не забороняє (`out/texts.py`, `http.robots.txt`).
 Inline-стилів і inline-скриптів немає: CSP їх не пустить.
 """
 
@@ -14,6 +16,7 @@ from pathlib import Path
 
 from starlette.responses import HTMLResponse, Response
 
+from vitryny.out.texts import Fixed
 from vitryny.pages.words import WORDS
 
 HEADERS = {
@@ -38,6 +41,7 @@ def document(body: str, main: str = "<main>") -> str:
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f'<meta name="robots" content="{Fixed("http.robots.noindex").text}">\n'
         f"<title>{word('site.title')}</title>\n"
         '<link rel="stylesheet" href="/static/page.css">\n'
         f"</head>\n<body>\n{main}\n{body}</main>\n</body>\n</html>\n"
@@ -54,3 +58,8 @@ def refusal(code: str, key: str) -> HTMLResponse:
 def style() -> Response:
     """`/static/page.css`."""
     return Response(_STYLE, media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
+def robots() -> Response:
+    """`/robots.txt`: нічого не забороняє — `noindex` ставить кожна відповідь (`web/app.py: _Noindex`)."""
+    return Response(Fixed("http.robots.txt").text, media_type="text/plain", headers={"Cache-Control": "no-cache"})

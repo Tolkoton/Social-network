@@ -41,6 +41,12 @@ TEXTS: dict[str, str] = {
     "http.method.post": "POST",
     # RFC 6749, розділ 5.1: відповідь `/token` не кешується.
     "http.cache.no_store": "no-store",
+    # Google Search Central: «Block Search indexing with noindex», «Robots meta tag, data-nosnippet, and X-Robots-Tag
+    # specifications», «How Google interprets the robots.txt specification». `noindex` — заголовком на кожну відповідь
+    # і тегом у кожній сторінці; robots.txt нічого не забороняє (без `Disallow`: закриту адресу робот не відкриє й
+    # `noindex` не побачить) і без `Sitemap` (карти сайту немає).
+    "http.robots.noindex": "noindex",
+    "http.robots.txt": "User-agent: *\nAllow: /\n",
     # JSON-RPC 2.0: версія і повідомлення помилок (розділ 5.1).
     "jsonrpc.version": "2.0",
     "jsonrpc.error.parse": "Parse error",

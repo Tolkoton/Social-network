@@ -111,6 +111,10 @@ async def page_style(request: Request) -> Response:
     return frame.style()
 
 
+async def robots(request: Request) -> Response:
+    return frame.robots()
+
+
 ROUTES: list[BaseRoute] = [
     # Усі методи йдуть в обробник: GET і решта — 405 `absence` з рядком у виводі сервера.
     Route("/mcp", mcp_endpoint, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]),
@@ -127,4 +131,5 @@ ROUTES: list[BaseRoute] = [
     Route("/passkey/existing", passkey_existing, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/page.css", page_style, methods=["GET"]),
+    Route("/robots.txt", robots, methods=["GET"]),
 ]

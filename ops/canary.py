@@ -12,8 +12,8 @@ Logging запізнюється, тож canary чекає до 60 секунд,
 сервер dev такої адреси не читає (https-документ справжньої програми — картка 21): на dev від CIMD лишаються самі
 відмови з мітками, без входу.
 
-Шлях: новий програмний agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в
-полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
+Шлях: спершу `GET /robots.txt` з міткою як назвою й значенням невідомого поля рядка запиту; далі новий програмний
+agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
 є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі вхід через
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
@@ -207,6 +207,7 @@ def run(profile: str, exceptions: bool) -> int:
 
 def _walk(state: _Run) -> str:
     """Усі виклики прогону; на чому шлях обірвався (без значень із відповіді) або порожньо."""
+    _robots(state)
     agent = _login(state)
     if isinstance(agent, str):
         return agent
@@ -220,6 +221,13 @@ def _walk(state: _Run) -> str:
         return broken
     _mcp(state, agent)
     return ""
+
+
+def _robots(state: _Run) -> None:
+    """`GET /robots.txt` з міткою як назвою й значенням невідомого поля рядка запиту."""
+    target = "/robots.txt"
+    unknown = state.mark(target, "невідоме поле (назва)")
+    state.send(target, "GET", "/robots.txt", params={unknown: state.mark(target, "невідоме поле (значення)")})
 
 
 # --- Вхід програми agent ------------------------------------------------------------------------------------------
