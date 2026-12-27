@@ -1,21 +1,28 @@
 // Сторінка входу (pages/login.py). Без сторонніх бібліотек; байти WebAuthn ходять base64url.
 //
 // Крок 0, завантаження. Немає PublicKeyCredential — стан «Тут ключі доступу не працюють» і «Скопіювати адресу».
-//   Інакше одразу беремо параметри обох видів: POST /passkey/new/options і POST /passkey/existing/options (форма
-//   з flow). Не вийшло — «Не вдалося підготувати вхід» і «Почати знову». getClientCapabilities (де є) — лише щоб
-//   сказати «тут не працює», коли браузер прямо каже, що немає ні ключів пристрою, ні телефона поруч. Далі
-//   показуємо #actions і заводимо таймер: data-lifetime форми мінус найбільший timeout параметрів — щоб печатка не
-//   минула посеред дотику. Час вийшов — кнопки ховаються, «Час вийшов.» і «Почати знову».
+//   Інакше в рядку стану «Готую вхід…» і одразу беремо параметри обох видів: POST /passkey/new/options і
+//   POST /passkey/existing/options (форма з flow). Не вийшло — «Не вдалося підготувати вхід» і «Почати знову».
+//   getClientCapabilities (де є) — лише щоб сказати «тут не працює», коли браузер прямо каже, що немає ні ключів
+//   пристрою, ні телефона поруч. Далі рядок стану чистимо, показуємо #actions і заводимо таймер: data-lifetime
+//   форми мінус найбільший timeout параметрів — щоб печатка не минула посеред дотику. Час вийшов — кнопки
+//   ховаються, «Час вийшов…» і «Почати знову».
 // Крок 1, «Створити ключ доступу»: navigator.credentials.create — перший await у кліку (Safari відкриває Face ID
 //   лише в жесті людини), без uiMode і mediation. Відповідь — у credential, форма на POST /passkey/new.
 // Крок 2, «Увійти з ключем доступу»: navigator.credentials.get з порожнім allowCredentials — так само першим await.
+//   У catch обох кроків дивимося на error.name: NotSupportedError чи SecurityError — браузер тут ключів не вміє,
+//   тож кнопки ховаються, «Тут ключі доступу не працюють…» і «Скопіювати адресу» (unsupported); решта — скасовано.
 // Крок 3: перед відправкою — POST /passkey/existing/known (flow і id ключа). «Ні» — signalUnknownCredential (де є),
-//   щоб телефон прибрав ключ, і стан «Цей ключ доступу більше не працює. Можна створити новий.»
+//   щоб телефон прибрав ключ, і стан «Цей ключ доступу більше не працює. Можна створити новий.» 400 — печатка
+//   застаріла: «Час вийшов…» і «Почати знову». Інша помилка (мережа) — шлемо форму, сервер сам скаже.
 // Крок 4: форма на POST /passkey/existing; сервер повертає людину в програму (303) або сторінку «Вхід не вдався».
 // Крок 5, невдачі: скасовано — свій рядок для створення й для входу; дві невдачі поспіль — дописуємо «Не виходить —
-//   скопіюй адресу…» і показуємо «Скопіювати адресу». Копіювання не вдалося — адреса з'являється текстом.
-// Стани — у #status (role=status): textContent рядка <p data-state>. Під час запиту кнопки неактивні.
-// «Почати знову» — location.reload(): нова сторінка, нова печатка.
+//   натисни «Скопіювати адресу»…» і показуємо «Скопіювати адресу». Копіювання не вдалося — адреса текстом. Після
+//   невдачі фокус переходить на рядок стану (GOV.UK error summary, WCAG 2.4.3, 3.3.1): людина бачить, що сталося.
+//   Невдача, що прийшла, коли час уже вийшов (вікно ключа лишалося відкритим), — «Час вийшов…», не «Ключ не створено».
+// Стани — у #status (role=status): textContent рядка <p data-state>; невдачі (cancel_*, absence, unsupported,
+// expired, unready) — з data-tone="bad" (червона рамка, page.css), copied, copy_failed, preparing — без нього.
+// Під час запиту кнопки неактивні. «Почати знову» — location.reload(): нова сторінка, нова печатка.
 "use strict";
 
 (function () {
@@ -38,15 +45,25 @@
     return found ? found.textContent : "";
   }
 
-  function say(state, again) {
+  function say(state, again, tone) {
     status.textContent = again ? line(state) + " " + line("again") : line(state);
+    if (tone) {
+      status.dataset.tone = tone;
+    } else {
+      delete status.dataset.tone;
+    }
+  }
+
+  function quiet() {
+    status.textContent = "";
+    delete status.dataset.tone;
   }
 
   function stop(state) {
     // Кнопок входу більше немає: стан, «Почати знову», фокус на рядку стану.
     finished = true;
     actions.hidden = true;
-    say(state, false);
+    say(state, false, "bad");
     restart.hidden = false;
     status.focus();
   }
@@ -61,12 +78,31 @@
   }
 
   function failed(state) {
+    if (finished) {
+      // Час вийшов, поки було відкрите вікно ключа: кнопок уже немає.
+      stop("expired");
+      return;
+    }
     failures += 1;
-    say(state, failures >= 2);
+    say(state, failures >= 2, "bad");
     if (failures >= 2) {
       offerCopy();
     }
     hold(false);
+    status.focus();
+  }
+
+  function unsupported() {
+    // Браузер прямо каже, що ключів тут не буде: кнопок входу більше немає, лише «Скопіювати адресу».
+    finished = true;
+    actions.hidden = true;
+    say("unsupported", false, "bad");
+    offerCopy();
+    status.focus();
+  }
+
+  function refused(error) {
+    return error && (error.name === "NotSupportedError" || error.name === "SecurityError");
   }
 
   function bytes(text) {
@@ -89,7 +125,9 @@
       credentials: "same-origin",
     });
     if (!answer.ok) {
-      throw new Error(path);
+      const error = new Error(path);
+      error.status = answer.status;
+      throw error;
     }
     return answer.json();
   }
@@ -110,7 +148,7 @@
   });
 
   if (!window.PublicKeyCredential || !navigator.credentials) {
-    say("unsupported", false);
+    say("unsupported", false, "bad");
     offerCopy();
     return;
   }
@@ -128,6 +166,7 @@
   }
 
   async function prepare() {
+    say("preparing", false);
     const flow = form.elements.flow.value;
     const [made, got, works] = await Promise.all([
       post("/passkey/new/options", { flow: flow }),
@@ -161,8 +200,9 @@
   }
 
   function ready(given) {
+    quiet();
     if (!given.works) {
-      say("unsupported", false);
+      say("unsupported", false, "bad");
       offerCopy();
       return;
     }
@@ -183,6 +223,10 @@
       try {
         made = await navigator.credentials.create({ publicKey: given.create.publicKey });
       } catch (error) {
+        if (refused(error) && !finished) {
+          unsupported();
+          return;
+        }
         failed("cancel_create");
         return;
       }
@@ -211,6 +255,10 @@
       try {
         made = await navigator.credentials.get({ publicKey: given.get.publicKey });
       } catch (error) {
+        if (refused(error) && !finished) {
+          unsupported();
+          return;
+        }
         failed("cancel_get");
         return;
       }
@@ -223,7 +271,11 @@
         const answer = await post("/passkey/existing/known", { flow: form.elements.flow.value, credential: made.id });
         known = answer.known !== false;
       } catch (error) {
-        known = true; // сервер сам скаже на сторінці, якщо печатка минула
+        if (error.status === 400) {
+          stop("expired"); // печатка застаріла
+          return;
+        }
+        known = true; // мережа: сервер сам скаже на сторінці
       }
       if (!known) {
         if (typeof PublicKeyCredential.signalUnknownCredential === "function") {

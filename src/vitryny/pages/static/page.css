@@ -2,7 +2,12 @@
    Текст 19 px з інтервалом 1,5 (GOV.UK type scale); #0b0c0c на #fff. Кнопки від 48 px заввишки (WCAG 2.5.8),
    19 px жирним, рамка 2 px; на екрані до 40rem — на всю ширину (GOV.UK button). Контраст: .primary #1d4ed8 з білим
    6,7:1, .danger #b91c1c з білим 6,47:1, рамки й фокус #0b0c0c — понад 3:1 (WCAG 1.4.3, 1.4.11). Масштаб не
-   заборонено. Inline-стилів немає: CSP default-src 'self'. */
+   заборонено. Inline-стилів немає: CSP default-src 'self'.
+   Рядок стану #status (коли не порожній) — жирний текст у рамці 3 px (GOV.UK inset text, error summary), для
+   невдач (data-tone="bad") рамка червона #b91c1c; фокус на нього ставить скрипт. Посилання — #1d4ed8; окремим
+   рядком — <p class="alone"><a>, площа натискання від 48 px (WCAG 2.5.8). .link — кнопка, що виглядає як
+   посилання: за шириною тексту, текст ліворуч. Поля вводу — 19 px, рамка 2 px #0b0c0c, на всю ширину, підпис
+   <label> жирним над полем (GOV.UK text input). */
 
 html {
   font-size: 100%;
@@ -76,7 +81,18 @@ button:disabled {
   border-color: #b91c1c;
 }
 
+a {
+  color: #1d4ed8;
+}
+
+.alone > a {
+  display: inline-block;
+  padding: 0.75rem 0;
+}
+
 .link {
+  width: auto;
+  text-align: left;
   min-height: 48px;
   padding: 0;
   color: #1d4ed8;
@@ -92,7 +108,38 @@ button:disabled {
 }
 
 .hint {
-  margin-top: 0.5rem;
+  margin-top: -0.5rem;
+}
+
+.ask {
+  margin-top: 2rem;
+}
+
+#status:not(:empty) {
+  font-weight: 700;
+  padding: 0.75rem 1rem;
+  border: 3px solid #0b0c0c;
+}
+
+#status[data-tone="bad"] {
+  border-color: #b91c1c;
+}
+
+label {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 0.25rem;
+}
+
+textarea,
+input:not([type]),
+input[type="text"] {
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  border: 2px solid #0b0c0c;
+  border-radius: 0;
 }
 
 .address {

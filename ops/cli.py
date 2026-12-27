@@ -49,8 +49,16 @@ _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
 _PAGE_CODE = re.compile(r'<main data-code="([a-z_]+)">')
 _PLACE = re.compile(r"\{[a-z_]+\}")
-# Слова першої чернетки, яких на сторінці входу вже не має бути (картка 10a).
-_GONE = ("Ім'я та пошта не потрібні.", "Створити вітрину", "У мене вже є вітрина")
+# Слова попередніх чернеток, яких на сторінці входу вже не має бути (картки 10a і 10b).
+_GONE = (
+    "Ім'я та пошта не потрібні.",
+    "Створити вітрину",
+    "У мене вже є вітрина",
+    "у звичайному браузері",
+    "вибери телефон",
+)
+# Хост на сторінці входу — жирним (pages/login.py: _host); тега через board try не передати, тож vn шукає сам.
+_BOLD_HOST = "Адреса програми: <strong>"
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 BAD_ORIGIN = "https://zq7mark.invalid"
 _SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -77,6 +85,14 @@ def main() -> None:
     call.add_argument("path", metavar="ШЛЯХ", help="шлях від BASE_URL, з /")
     call.add_argument("--param", action="append", default=[], metavar="k=v", help="GET — рядок запиту, POST — форма")
     call.add_argument("--find", metavar="РЯДОК", help="чи є рядок у відповіді: «знайдено» чи «немає»")
+    call.add_argument(
+        "--before",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("РЯДОК1", "РЯДОК2"),
+        help="чи перше входження РЯДОК1 у тілі стоїть перед першим РЯДОК2: «раніше», «пізніше» чи «немає»",
+    )
     mcp = commands.add_parser(
         "mcp",
         parents=[at],
@@ -276,7 +292,7 @@ def main() -> None:
     if args.command == "serve":
         sys.exit(_serve())
     if args.command == "call":
-        sys.exit(_call(args.at, args.method, args.path, args.param, args.find))
+        sys.exit(_call(args.at, args.method, args.path, args.param, args.find, args.before))
     if args.command == "mcp":
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
     if args.command == "oauth":
@@ -716,8 +732,12 @@ class _Background:
         self._thread.join(timeout=10)
 
 
-def _call(profile: str, method: str, path: str, params: list[str], find: str | None) -> int:
-    """Друкує код, Location, Content-Type і тіло JSON; з HTML — лише «знайдено» чи «немає» за --find."""
+def _call(
+    profile: str, method: str, path: str, params: list[str], find: str | None, before: list[list[str]] | None = None
+) -> int:
+    """Друкує код, Location, Content-Type і тіло JSON; з HTML — лише «знайдено» чи «немає» за --find і «раніше»,
+    «пізніше» чи «немає» за кожним --before (перше входження РЯДОК1 у тілі — перед першим РЯДОК2; байти, як --find;
+    «немає» — котрогось рядка в тілі немає)."""
     if not method.isascii() or not method.isalpha() or not method.isupper():
         print("vn call: МЕТОД — великі латинські літери", file=sys.stderr)
         return 2
@@ -744,7 +764,19 @@ def _call(profile: str, method: str, path: str, params: list[str], find: str | N
         seen = find.encode("utf-8")
         headers = b"\n".join(name + b": " + value for name, value in response.headers.raw)
         print(f"{find}: {'знайдено' if seen in headers or seen in response.content else 'немає'}")
+    for first, second in before or []:
+        print(f"{first} перед {second}: {_order(response.content, first, second)}")
     return 0
+
+
+def _order(body: bytes, first: str, second: str) -> str:
+    """«раніше», коли перше входження `first` у тілі стоїть перед першим `second`, «пізніше» — інакше; «немає» —
+    котрогось рядка в тілі немає."""
+    at_first = body.find(first.encode("utf-8"))
+    at_second = body.find(second.encode("utf-8"))
+    if at_first < 0 or at_second < 0:
+        return "немає"
+    return "раніше" if at_first < at_second else "пізніше"
 
 
 def _request(base_url: str, method: str, path: str, fields: list[tuple[str, str]]) -> httpx.Response:
@@ -1040,9 +1072,10 @@ def _login_new(
     PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
     `--redirect` — адреса в запиті authorize, інша за зареєстровану; `--display` — client_name програми. Друкує
     `Content-Security-Policy` і `X-Frame-Options`; слова — кожен рядок `login.*`, `refusal.*` і `site.title` з
-    `pages/words.py` (рядок із місцями `{…}` — його шматки між місцями) і прибрані слова першої чернетки: «знайдено»
-    чи «немає» в тілі; «назва на сторінці» — як у реєстрації, очищено (`pages/login.py: shown_name`) чи немає; на
-    сторінці відмови — «код сторінки» з `data-code`. Далі options, програмний passkey (`ops/passkey.py`) і
+    `pages/words.py` (рядок із місцями `{…}` — його шматки між місцями) і прибрані слова попередніх чернеток
+    (`_GONE`): «знайдено» чи «немає» в тілі; «хост жирним: так | ні» — чи є `Адреса програми: <strong>`;
+    «назва на сторінці» — як у реєстрації, очищено (`pages/login.py: shown_name`) чи немає; на сторінці відмови —
+    «код сторінки» з `data-code`. Далі options, програмний passkey (`ops/passkey.py`) і
     `POST /passkey/new`: номер a-…, «код отримано», чи збігся `iss`, чи є user handle вітрини і чи ключ
     синхронізується (`passkey.backed_up`); `--bad-origin` — clientData з чужим origin, успіх — сторінка з кодом
     `rejection` і вітрини немає. Без `--until` — ще `POST /token`: «token отримано», token і refresh — у файл
@@ -1090,6 +1123,8 @@ def _print_page(page: httpx.Response) -> str:
             print(f"{word}: {'знайдено' if _has_word(text, word) else 'немає'}")
     for word in _GONE:
         print(f"{word}: {'знайдено' if _has_word(text, word) else 'немає'}")
+    if _page_code(text) is None:
+        print(f"хост жирним: {'так' if _BOLD_HOST in text else 'ні'}")
     code = _page_code(text)
     if code is not None:
         print(f"код сторінки: {code}")

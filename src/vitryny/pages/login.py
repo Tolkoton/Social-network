@@ -1,14 +1,16 @@
 """Сторінка входу (Docs/flow.md, «Що роблять програми», крок 3; слова — Docs/page-words.md, «Сторінка входу (OAuth)»).
 
-Згори — хто підключається: назва програми (`shown_name`) у заголовку, під ним «Адреса програми» (`shown_host`: для
-CIMD — хост адреси документа, для DCR — хост адреси повернення) і «Повертається на», коли хост повернення інший
-(MCP 2026-07-28, security considerations: показати хост; CIMD draft-03, 10.6). Хост 127.0.0.1 чи localhost — «цей
-пристрій», а внизу замість «Не впізнаєш цю програму?» — попередження, що так може назватися будь-яка програма
-пристрою. Далі речення про те, що зможе програма, і `#actions` (схований, доки скрипт не готовий): головна кнопка
-«Створити ключ доступу» (`.primary`), «Один ключ — для всіх твоїх програм.», «Уже маєш ключ?» і так само велика
-друга кнопка «Увійти з ключем доступу» (`.secondary`). Кнопки «Скопіювати адресу» й «Почати знову», адреса текстом
-(`#address`) і рядки станів (`<p hidden data-state>`) сховані; скрипт показує стан у `#status` (`role=status` —
-читач екрана його оголошує). Без JavaScript — рядок `noscript`.
+Порядок згори (`page`): заголовок з назвою програми (`shown_name`); «Адреса програми» (`shown_host`: для CIMD — хост
+адреси документа, для DCR — хост адреси повернення) і «Повертається на», коли хост повернення інший (MCP 2026-07-28,
+security considerations: показати хост; CIMD draft-03, 10.6) — хост жирним (`<strong>`), 127.0.0.1 чи localhost —
+«цей пристрій»; одразу під адресою — «Не впізнаєш цю програму?…» або для «цей пристрій» попередження, що так може
+назватися будь-яка програма пристрою (його читають до кнопок); речення про те, що зможе програма; рядок стану
+`#status` (`role=status` — читач екрана його оголошує; `tabindex=-1` — скрипт ставить на нього фокус після невдачі);
+сховані «Скопіювати адресу», адреса текстом (`#address`) і «Почати знову»; `#actions` (схований, доки скрипт не
+готовий): головна кнопка «Створити ключ доступу» (`.primary`), під нею `.hint` — що попросить телефон чи комп'ютер
+(пароля не треба) і «Один ключ — для всіх твоїх програм.», далі `.ask` «Уже маєш ключ?» і так само велика друга
+кнопка «Увійти з ключем доступу» (`.secondary`). Нижче — сховані рядки станів (`<p hidden data-state>`, серед них
+«Готую вхід…»: скрипт бере текст лише з них), рядок `noscript` і форма.
 
 Назва — чужий текст (`client_name`): лише тут, очищена й екранована. Інших слів, крім `pages/words.py`, немає.
 Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`); `data-lifetime` форми — скільки секунд діє
@@ -16,6 +18,7 @@ CIMD — хост адреси документа, для DCR — хост ад�
 журнал. Відмова authorize (`refused`) і відмова passkey (`rejected`) — сторінки 400 `pages/frame.py: refusal`.
 """
 
+import html
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -27,6 +30,7 @@ from vitryny.auth.flow import LIFETIME, seal
 from vitryny.out.errors import ErrorCode
 from vitryny.out.texts import Fixed
 from vitryny.pages import frame
+from vitryny.pages.words import WORDS
 
 NAME_SHOWN = 40  # знаків назви програми в заголовку
 _SCRIPT = (Path(__file__).parent / "static" / "passkey.js").read_bytes()
@@ -42,6 +46,7 @@ _DROP = frozenset(
     "·•‧∙⋅・･·᛫⸱⸳܁܂․‥…﹒．｡。"
 )
 _STATES = (
+    "preparing",
     "cancel_create",
     "cancel_get",
     "absence",
@@ -55,20 +60,30 @@ _STATES = (
 
 
 def shown_name(name: str | None) -> str | None:
-    """Назва програми для заголовка: без знаків `_DROP_CATEGORIES` і `_DROP`, пробіли — по одному, до 40 знаків.
+    """Назва програми для заголовка: без знаків `_DROP_CATEGORIES` і `_DROP`, тоді NFKC і та сама чистка ще раз,
+    пробіли — по одному; довша за `NAME_SHOWN` — перші 39 знаків без пробілу в кінці й «…».
 
-    Нічого не лишилося — None (заголовок «Програма підключається…»).
+    Друга чистка — бо NFKC робить з «…», «．», «․» ASCII-крапки, яких `_DROP` не ловить («evil．com» — «evilcom»), а
+    з повноширинних літер — звичайні («ＣｈａｔＧＰＴ» — «ChatGPT»). Нічого не лишилося — None (заголовок «Програма
+    підключається…»).
     """
     if name is None:
         return None
+    text = " ".join(_clean(unicodedata.normalize("NFKC", _clean(name))).split())
+    if len(text) > NAME_SHOWN:
+        text = text[: NAME_SHOWN - 1].rstrip() + "…"
+    return text or None
+
+
+def _clean(name: str) -> str:
+    """Без знаків `_DROP` і `_DROP_CATEGORIES`; пробільні знаки — звичайний пробіл."""
     kept: list[str] = []
     for ch in name:
         if ch.isspace():
             kept.append(" ")
         elif ch not in _DROP and unicodedata.category(ch) not in _DROP_CATEGORIES:
             kept.append(ch)
-    text = " ".join("".join(kept).split())[:NAME_SHOWN].rstrip()
-    return text or None
+    return "".join(kept)
 
 
 def shown_host(uri: str) -> str | None:
@@ -93,20 +108,20 @@ def page(flow: Flow) -> HTMLResponse:
     if program != back:
         lines.append(f"<p>{_host('login.returns', back)}</p>")
     lines += [
+        f"<p>{frame.word('login.stranger' if back is not None else 'login.stranger_local')}</p>",
         f"<p>{frame.word('login.sentence')}</p>",
-        '<div id="actions" hidden>',
-        f'<p><button type="button" id="create" class="primary">{frame.word("login.create")}</button></p>',
-        f'<p class="hint">{frame.word("login.one_key")}</p>',
-        f"<p>{frame.word('login.existing_ask')}</p>",
-        f'<p><button type="button" id="existing" class="secondary">{frame.word("login.existing")}</button></p>',
-        "</div>",
         '<p id="status" role="status" tabindex="-1"></p>',
-        *(f'<p hidden data-state="{state}">{frame.word("login." + state)}</p>' for state in _STATES),
         f'<p><button type="button" id="copy" class="secondary" hidden>{frame.word("login.copy")}</button></p>',
         '<p id="address" class="address" hidden></p>',
         f'<p><button type="button" id="restart" class="primary" hidden>{frame.word("login.restart")}</button></p>',
+        '<div id="actions" hidden>',
+        f'<p><button type="button" id="create" class="primary">{frame.word("login.create")}</button></p>',
+        f'<p class="hint">{frame.word("login.how")} {frame.word("login.one_key")}</p>',
+        f'<p class="ask">{frame.word("login.existing_ask")}</p>',
+        f'<p><button type="button" id="existing" class="secondary">{frame.word("login.existing")}</button></p>',
+        "</div>",
+        *(f'<p hidden data-state="{state}">{frame.word("login." + state)}</p>' for state in _STATES),
         f"<noscript><p>{frame.word('login.noscript')}</p></noscript>",
-        f"<p>{frame.word('login.stranger' if back is not None else 'login.stranger_local')}</p>",
         f'<form id="login" method="post" action="/passkey/new" data-lifetime="{LIFETIME}">',
         f'<input type="hidden" name="flow" value="{seal(flow)}">',
         '<input type="hidden" name="ceremony" value="">',
@@ -134,5 +149,10 @@ def script() -> Response:
 
 
 def _host(key: str, host: str | None) -> str:
-    """«Адреса програми» чи «Повертається на» з хостом або «цей пристрій»."""
-    return frame.word(key, host=frame.word("login.this_device") if host is None else host)
+    """«Адреса програми» чи «Повертається на» з хостом жирним (`<strong>`) або «цей пристрій».
+
+    `frame.word` екранує значення, тож тег через значення не передається: слово береться без значень, а `{host}`
+    міняється тут на `<strong>` з екранованим хостом (чи сирим «цей пристрій» з `WORDS` — щоб не екранувати двічі).
+    """
+    shown = WORDS["login.this_device"] if host is None else html.escape(host, quote=True)
+    return frame.word(key).replace("{host}", f"<strong>{shown}</strong>")
