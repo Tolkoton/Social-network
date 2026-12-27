@@ -1,5 +1,7 @@
 """Один вихід (замок 4): кожна відповідь JSON складається тут із типів `out`, без типу «довільний рядок».
 
+Перехід на адресу програми (`Location` відмови authorize) складає лише `redirect_response` з `Echo` і `Fixed`.
+
 `Code`, `Day`, `Moment` уже є в `out/values.py`, а `Label` ще немає (Docs/conventions.md, «Вихід»);
 у `Value` вони стануть з першою tool, яка їх віддасть. `Id` віддає реєстрація програми (`client_id`).
 """
@@ -8,12 +10,13 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from urllib.parse import quote, urlencode
 
 from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, Flag, Id, Link, Num
+from vitryny.out.values import Echo, EchoForm, Flag, Id, Link, Num
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
@@ -52,6 +55,28 @@ def json_response(record: Value, status: int = 200, headers: Mapping[str, Header
         headers={name: _header(name, value) for name, value in (headers or {}).items()},
         media_type=_JSON,
     )
+
+
+def redirect_response(to: Echo, query: Mapping[str, Fixed | Echo]) -> Response:
+    """302 на адресу програми (`Echo` адреси) з полями рядка запиту: `Fixed` чи `Echo` `state`. Тіла немає.
+
+    Рядок запиту адреси, якщо він є, лишається: поля дописуються через `&` (RFC 6749, розділ 3.1.2).
+    """
+    if not isinstance(to, Echo) or to.form is not EchoForm.REDIRECT_URI:
+        raise TypeError("redirect_response: адреса — не Echo адреси")
+    fields: list[tuple[str, str]] = []
+    for name, value in query.items():
+        if not isinstance(name, str) or _FIELD_NAME.fullmatch(name) is None:
+            raise TypeError("redirect_response: назва поля не наша")
+        if isinstance(value, Fixed):
+            fields.append((name, value.text))
+        elif isinstance(value, Echo) and value.form is EchoForm.STATE and isinstance(value.value, str):
+            fields.append((name, value.value))
+        else:
+            raise TypeError(f"redirect_response: тип {type(value).__name__} не Fixed і не Echo state")
+    base = str(to.value)
+    separator = "" if base.endswith(("?", "&")) else "&" if "?" in base else "?"
+    return Response(status_code=302, headers={"Location": base + separator + urlencode(fields, quote_via=quote)})
 
 
 def _plain(value: object) -> _Plain:

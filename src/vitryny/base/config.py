@@ -77,6 +77,23 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     )
 
 
+_SECRETS = frozenset({"SIGNING_KEY"})
+
+
+def secret(name: str, environ: Mapping[str, str] = os.environ) -> str:
+    """Значення секрету зі змінної середовища (на Cloud Run її ставить Secret Manager, локально — `vn`).
+
+    Лише назви з переліку (SIGNING_KEY); невідома назва чи порожнє значення — ConfigRefused без значення.
+    У Settings секрета немає, тож `vn about` його не друкує.
+    """
+    if name not in _SECRETS:
+        raise ConfigRefused("секрет не з переліку")
+    value = environ.get(name, "")
+    if not value:
+        raise ConfigRefused(f"{name} порожній")
+    return value
+
+
 def _valid_base_url(value: str) -> bool:
     match = _BASE_URL.fullmatch(value)
     if match is None:

@@ -1,9 +1,12 @@
 """`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml і .env з кореня йдуть у змінні середовища, [ops] ops_account — у IMPERSONATE_SA."""
 
 import argparse
+import base64
+import hashlib
 import json
 import os
 import re
+import secrets as random
 import sys
 import threading
 import time
@@ -24,6 +27,7 @@ from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
 from vitryny.log.verify import verify
 from vitryny.out.values import Num
+from vitryny.pages.words import WORDS
 from vitryny.store import db, migrate
 from vitryny.web.app import create_app
 
@@ -31,6 +35,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PROFILES = ("local", "dev")
 MCP_VERSION = "2026-07-28"
 DEFAULT_REDIRECT = "http://127.0.0.1:8766/cb"
+SIGNING_KEY_BYTES = 32
 _AGENT_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 
 
@@ -69,6 +74,19 @@ def main() -> None:
     oauth_register.add_argument(
         "--redirect", default=DEFAULT_REDIRECT, metavar="АДРЕСА", help=f"адреса повернення (типово {DEFAULT_REDIRECT})"
     )
+    login = commands.add_parser("login", help="вхід програми agent від реєстрації: new")
+    login_commands = login.add_subparsers(dest="login_command", required=True)
+    login_new = login_commands.add_parser(
+        "new",
+        parents=[at],
+        help="реєстрація (як oauth register), PKCE і GET /authorize: код, Location, «знайдено» чи «немає» для слів сторінок",
+    )
+    login_new.add_argument("--name", required=True, metavar="ІМ'Я", help="ім'я програми: [a-z0-9_-], до 64 знаків")
+    login_new.add_argument("--until", required=True, choices=("page",), help="до якого кроку йти: page — сторінка входу")
+    login_new.add_argument("--pkce", choices=("S256", "plain"), default="S256", help="метод PKCE (типово S256)")
+    login_new.add_argument(
+        "--redirect", metavar="АДРЕСА", help=f"адреса в запиті authorize, інша за зареєстровану ({DEFAULT_REDIRECT})"
+    )
     database = commands.add_parser("db", help="база: status чи migrate")
     database_commands = database.add_subparsers(dest="db_command", required=True)
     database_commands.add_parser(
@@ -102,6 +120,8 @@ def main() -> None:
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
     if args.command == "oauth":
         sys.exit(_oauth_register(args.at, args.name, args.redirect))
+    if args.command == "login":
+        sys.exit(_login_new(args.at, args.name, args.pkce, args.redirect))
     if args.command == "db":
         sys.exit(_db(args.db_command))
     if args.command == "log":
@@ -166,7 +186,27 @@ def _apply_profile(profile: str) -> dict[str, str]:
     os.environ.update(env)
     os.environ.update(dotenv)
     os.environ["DATABASE_URL"] = dotenv.get("DATABASE_URL", "")
+    if profile == "local" and not os.environ.get("SIGNING_KEY"):
+        os.environ["SIGNING_KEY"] = _local_signing_key(ROOT / ".cache" / "vn" / "local" / "signing.key")
     return secrets
+
+
+def _local_signing_key(path: Path) -> str:
+    """Ключ підпису local: 32 випадкові байти у файлі з правами 600 (немає — створює); у змінну — base64url.
+
+    Файл не того розміру чи з ширшими правами — ProfileRefused (без значення).
+    """
+    if not path.exists():
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as file:
+            file.write(random.token_bytes(SIGNING_KEY_BYTES))
+    if path.stat().st_mode & 0o077:
+        raise ProfileRefused(".cache/vn/local/signing.key — права ширші за 600")
+    raw = path.read_bytes()
+    if len(raw) != SIGNING_KEY_BYTES:
+        raise ProfileRefused(f".cache/vn/local/signing.key — не {SIGNING_KEY_BYTES} байти")
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
@@ -422,8 +462,8 @@ def _request(base_url: str, method: str, path: str, fields: list[tuple[str, str]
         return client.request(method, path, params=tuple(fields))
 
 
-def _reach(profile: str, command: str, send: Callable[[str], httpx.Response]) -> httpx.Response | int:
-    """Відповідь сервера з BASE_URL; на local, коли адреса мовчить, — з фонового create_app. Інакше код виходу."""
+def _reach[T](profile: str, command: str, send: Callable[[str], T]) -> T | int:
+    """Що повернув send(BASE_URL); на local, коли адреса мовчить, — те саме з фоновим create_app. Інакше код виходу."""
     try:
         base_url = config.load().base_url
         if not base_url:
@@ -505,17 +545,9 @@ def _agent_path(profile: str, name: str) -> Path:
     return ROOT / ".cache" / "vn" / profile / "agents" / f"{name}.json"
 
 
-def _oauth_register(profile: str, name: str, redirect: str) -> int:
-    """POST /register як програма agent ІМ'Я; друкує код і тіло. На 201 — client_id і адресу у файл програми.
-
-    Файл програми пишеться наново: нова реєстрація — нова програма, token старої до неї не пасує.
-    """
-    try:
-        path = _agent_path(profile, name)
-    except AgentMissing as missing:
-        print(f"vn oauth register: {missing}", file=sys.stderr)
-        return 2
-    message = {
+def _registration(name: str, redirect: str) -> dict[str, object]:
+    """Тіло POST /register для програми ІМ'Я з однією адресою повернення."""
+    return {
         "client_name": name,
         "redirect_uris": [redirect],
         "grant_types": ["authorization_code", "refresh_token"],
@@ -523,13 +555,13 @@ def _oauth_register(profile: str, name: str, redirect: str) -> int:
         "token_endpoint_auth_method": "none",
     }
 
-    def send(base_url: str) -> httpx.Response:
-        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
-            return client.post("/register", json=message)
 
-    response = _reach(profile, "vn oauth register", send)
-    if isinstance(response, int):
-        return response
+def _registered(command: str, profile: str, name: str, redirect: str, response: httpx.Response) -> str | int:
+    """Друкує код і тіло реєстрації; на 201 пише client_id і адресу у файл програми й повертає client_id.
+
+    Не 201 — 0, не JSON чи без client_id — 1 (код виходу). Файл програми пишеться наново: нова реєстрація —
+    нова програма, token старої до неї не пасує.
+    """
     print(f"код: {response.status_code}")
     content_type = response.headers.get("content-type", "")
     if content_type.split(";")[0].strip() != "application/json":
@@ -541,11 +573,91 @@ def _oauth_register(profile: str, name: str, redirect: str) -> int:
     body = response.json()
     client_id = body.get("client_id") if isinstance(body, dict) else None
     if not isinstance(client_id, str) or not client_id.startswith("k-"):
-        print("vn oauth register: у відповіді немає client_id", file=sys.stderr)
+        print(f"{command}: у відповіді немає client_id", file=sys.stderr)
         return 1
+    path = _agent_path(profile, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"client_id": client_id, "redirect_uri": redirect}) + "\n", encoding="utf-8")
     print(f"збережено: .cache/vn/{profile}/agents/{name}.json")
+    return client_id
+
+
+def _oauth_register(profile: str, name: str, redirect: str) -> int:
+    """POST /register як програма agent ІМ'Я; друкує код і тіло. На 201 — client_id і адресу у файл програми."""
+    try:
+        _agent_path(profile, name)
+    except AgentMissing as missing:
+        print(f"vn oauth register: {missing}", file=sys.stderr)
+        return 2
+
+    def send(base_url: str) -> httpx.Response:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            return client.post("/register", json=_registration(name, redirect))
+
+    response = _reach(profile, "vn oauth register", send)
+    if isinstance(response, int):
+        return response
+    done = _registered("vn oauth register", profile, name, redirect, response)
+    return done if isinstance(done, int) else 0
+
+
+def _login_new(profile: str, name: str, pkce: str, redirect: str | None) -> int:
+    """Реєстрація як vn oauth register, далі GET /authorize з PKCE і state: код, Location і слова сторінок.
+
+    PKCE: verifier — 32 випадкові байти base64url; S256 — challenge sha256 від нього, plain — він сам.
+    `--redirect` — адреса в запиті authorize, інша за зареєстровану. Слова — кожен рядок `pages/words.py`:
+    «знайдено» чи «немає» в тілі відповіді.
+    """
+    command = "vn login new"
+    try:
+        _agent_path(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    verifier = random.token_urlsafe(32)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+        if pkce == "S256"
+        else verifier
+    )
+    state = random.token_urlsafe(16)
+
+    def send(base_url: str) -> tuple[httpx.Response, httpx.Response | None]:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            registration = client.post("/register", json=_registration(name, DEFAULT_REDIRECT))
+            body = registration.json() if registration.status_code == 201 else None
+            client_id = body.get("client_id") if isinstance(body, dict) else None
+            if not isinstance(client_id, str):
+                return registration, None
+            params = {
+                "response_type": "code",
+                "client_id": client_id,
+                "redirect_uri": redirect or DEFAULT_REDIRECT,
+                "code_challenge": challenge,
+                "code_challenge_method": pkce,
+                "resource": base_url + "/mcp",
+                "state": state,
+            }
+            return registration, client.get("/authorize", params=params)
+
+    answers = _reach(profile, command, send)
+    if isinstance(answers, int):
+        return answers
+    registration, page = answers
+    print("реєстрація:")
+    done = _registered(command, profile, name, DEFAULT_REDIRECT, registration)
+    if isinstance(done, int):
+        return done or 1
+    if page is None:
+        return 1
+    print("authorize:")
+    print(f"код: {page.status_code}")
+    print(f"Location: {page.headers.get('location', 'немає')}")
+    print(f"Content-Type: {page.headers.get('content-type', 'немає')}")
+    print(f"Content-Security-Policy: {page.headers.get('content-security-policy', 'немає')}")
+    text = page.text
+    for word in WORDS.values():
+        print(f"{word}: {'знайдено' if word in text else 'немає'}")
     return 0
 
 

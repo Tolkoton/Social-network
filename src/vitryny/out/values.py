@@ -63,6 +63,8 @@ class Moment:
 _ECHO_TEXT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # RFC 3986: unreserved, reserved без `#`, і `%` для кодування.
 _ECHO_URI = re.compile(r"[A-Za-z0-9._~:/?\[\]@!$&'()*+,;=%-]{1,512}")
+# RFC 6749, додаток A.5: state = 1*VSCHAR, VSCHAR = %x20-7E; довжину обмежує сервер.
+_ECHO_STATE = re.compile(r"[\x20-\x7e]{1,512}")
 _ECHO_INT = 2**53 - 1
 
 
@@ -102,16 +104,18 @@ class EchoForm(Enum):
 
     ID = "id"  # `id` запиту JSON-RPC
     REDIRECT_URI = "redirect_uri"  # адреса з `redirect_uris` реєстрації RFC 7591
+    STATE = "state"  # `state` запиту authorize, RFC 6749
 
 
 @dataclass(frozen=True)
 class Echo:
-    """Значення програми, яке протокол велить повернути їй самій: `id` запиту JSON-RPC і `redirect_uris`
-    реєстрації (далі так піде `state`; canary знає ці місця як виняток).
+    """Значення програми, яке протокол велить повернути їй самій: `id` запиту JSON-RPC, `redirect_uris`
+    реєстрації й `state` запиту authorize (canary знає ці місця як виняток).
 
     Повертається лише у відповідь на той самий запит, у журнал і вивід сервера не йде.
     Для `id`: ціле в ±(2^53−1) або рядок 1–64 знаки `[A-Za-z0-9_-]`. Для адреси: рядок 1–512 знаків
     із дозволених у URI RFC 3986, без `#`; чи адреса годиться для входу, вирішує `auth`.
+    Для `state`: рядок 1–512 знаків VSCHAR (%x20–7E, RFC 6749).
     """
 
     value: int | str
@@ -122,6 +126,10 @@ class Echo:
         if self.form is EchoForm.REDIRECT_URI:
             if not isinstance(value, str) or _ECHO_URI.fullmatch(value) is None:
                 raise EchoRefused("Echo: адреса не з дозволених знаків URI чи довша за 512")
+            return
+        if self.form is EchoForm.STATE:
+            if not isinstance(value, str) or _ECHO_STATE.fullmatch(value) is None:
+                raise EchoRefused("Echo: state не з VSCHAR чи довший за 512")
             return
         if isinstance(value, bool):
             raise EchoRefused("Echo: не ціле і не рядок")

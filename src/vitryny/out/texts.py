@@ -21,6 +21,11 @@ TEXTS: dict[str, str] = {
     "oauth.auth_method.none": "none",
     "oauth.error.invalid_redirect_uri": "invalid_redirect_uri",
     "oauth.error.invalid_client_metadata": "invalid_client_metadata",
+    # RFC 6749, розділ 4.1.2.1, і RFC 8707, розділ 2: коди відмови authorize (без опису).
+    "oauth.error.invalid_client": "invalid_client",
+    "oauth.error.invalid_request": "invalid_request",
+    "oauth.error.unsupported_response_type": "unsupported_response_type",
+    "oauth.error.invalid_target": "invalid_target",
     # RFC 9110, заголовок Allow для 405.
     "http.method.post": "POST",
     # JSON-RPC 2.0: версія і повідомлення помилок (розділ 5.1).
