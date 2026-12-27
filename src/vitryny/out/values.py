@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime
 from enum import Enum
 from urllib.parse import urlsplit
 
-from vitryny.base import config, ids
+from vitryny.base import config, ids, plain
 
 _PATH = re.compile(r"(?:/[A-Za-z0-9._~/-]*)?")
 # base64url 32 байтів без `=`: 43 знаки, останній — з 16 (низькі 2 біти нульові).
@@ -62,6 +62,28 @@ class Id:
 
     def __post_init__(self) -> None:
         ids.parse(self.kind, self.value)
+
+
+@dataclass(frozen=True)
+class MemberText:
+    """Текст іншого учасника для agent (картка 01b): лише під ключем `member_text` (`out/encode.py`), з реченням
+    сервера `member_text.notice`. Складає його лише `human/member.py: member_text` — з тексту, що пройшов Model Armor.
+
+    `text` — непорожній рядок, що проходить `base/plain.py: fault` (без посилань, розмітки й керівних знаків);
+    `lang` — код мови; `author` — вітрина `a-`. Не той тип — TypeError, не те значення — ValueError, обидва без значення.
+    """
+
+    text: str
+    lang: Code
+    author: Id
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str) or not isinstance(self.lang, Code) or not isinstance(self.author, Id):
+            raise TypeError("MemberText: не рядок, Code і Id")
+        if self.author.kind != "a":
+            raise ValueError("MemberText: автор не вітрина a-")
+        if not self.text.strip() or plain.fault(self.text) is not None:
+            raise ValueError("MemberText: порожній чи не простий текст")
 
 
 @dataclass(frozen=True)

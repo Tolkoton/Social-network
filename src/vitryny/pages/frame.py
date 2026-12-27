@@ -7,6 +7,8 @@
 слово `pages/words.py` з місцями `{…}`, заповненими екранованими значеннями (чужий текст — лише так).
 `refusal(code, key)` — сторінка 400: `<main data-code="код">`, заголовок і рядок з `refusal.КЛЮЧ.title|line`;
 кнопок і переходу немає. `style()` — `/static/page.css` (Docs/page-words.md, «Вигляд усіх сторінок»).
+`member(value)` — текст іншого учасника (`MemberText`, картка 01b): `<div class="member-text" data-member-text
+data-author="a-…" lang="…">`, текст екрановано, переноси — `<br>` (canary знає цей елемент як законне місце мітки).
 `robots()` — `/robots.txt`: `User-agent: *`, `Allow: /`, нічого не забороняє (`out/texts.py`, `http.robots.txt`).
 Inline-стилів і inline-скриптів немає: CSP їх не пустить.
 """
@@ -17,6 +19,7 @@ from pathlib import Path
 from starlette.responses import HTMLResponse, Response
 
 from vitryny.out.texts import Fixed
+from vitryny.out.values import MemberText
 from vitryny.pages.words import WORDS
 
 HEADERS = {
@@ -34,6 +37,17 @@ def word(key: str, **values: str) -> str:
         return text
     # Наші слова не мають `{`/`}`, крім місць; `format` бачить лише ці місця.
     return text.format(**{name: escape(value, quote=True) for name, value in values.items()})
+
+
+def member(value: MemberText) -> str:
+    """Текст іншого учасника для сторінки: елемент `data-member-text` з автором і мовою, текст екрановано."""
+    if not isinstance(value, MemberText):
+        raise TypeError("member: не MemberText")
+    text = "<br>".join(escape(line, quote=True) for line in value.text.split("\n"))
+    return (
+        f'<div class="member-text" data-member-text data-author="{escape(value.author.value, quote=True)}"'
+        f' lang="{escape(value.lang.value, quote=True)}">{text}</div>'
+    )
 
 
 def document(body: str, main: str = "<main>") -> str:

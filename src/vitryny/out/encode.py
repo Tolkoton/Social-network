@@ -4,6 +4,10 @@
 з `Echo`, `Fixed`, `Secret` і `Link` (`iss`). Параметри створення passkey для телефона — теж запис `out`: challenge і `user.id` —
 `Secret`, rp id — `Host`, печатка церемонії — `Sealed`.
 
+Текст іншого учасника — лише `MemberText` і лише під ключем `member_text` (картка 01b): `{"text", "lang", "author",
+"notice"}`, де `notice` — речення сервера `member_text.notice`. `MemberText` під іншим ключем, у переліку чи сам по
+собі, і під ключем `member_text` — що завгодно інше, ніж `MemberText`, — TypeError.
+
 `Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»); у `Value` вони стануть з першою tool,
 яка їх віддасть. `Code` і `Label` віддає `vocab`. `Id` віддає реєстрація програми (`client_id`).
 """
@@ -18,7 +22,7 @@ from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Code, Echo, EchoForm, Flag, Host, Id, Label, Link, Num, Sealed, Secret
+from vitryny.out.values import Code, Echo, EchoForm, Flag, Host, Id, Label, Link, MemberText, Num, Sealed, Secret
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
@@ -35,6 +39,7 @@ type Value = (
     | Secret
     | Sealed
     | Host
+    | MemberText
     | Encoded
     | None
     | tuple[Value, ...]
@@ -67,6 +72,7 @@ _PROTOCOL_KEYS = frozenset(
 )
 _REDIRECTS = frozenset({302, 303})
 _JSON = "application/json"
+MEMBER_TEXT = "member_text"
 
 type _Plain = str | int | bool | None | list[_Plain] | dict[str, _Plain]
 
@@ -147,9 +153,21 @@ def _plain(value: object) -> _Plain:
         for key, item in value.items():
             if not isinstance(key, str) or (_FIELD_NAME.fullmatch(key) is None and key not in _PROTOCOL_KEYS):
                 raise TypeError("encode: ключ запису — не назва нашого поля")
-            plain[key] = _plain(item)
+            plain[key] = _member(item) if key == MEMBER_TEXT else _plain(item)
         return plain
     raise TypeError(f"encode: тип {type(value).__name__} не тип виходу")
+
+
+def _member(value: object) -> _Plain:
+    """Значення під ключем `member_text`: лише `MemberText`, з реченням сервера."""
+    if not isinstance(value, MemberText):
+        raise TypeError("encode: під ключем member_text — не MemberText")
+    return {
+        "text": value.text,
+        "lang": value.lang.value,
+        "author": value.author.value,
+        "notice": Fixed("member_text.notice").text,
+    }
 
 
 def _header(name: str, value: HeaderValue) -> str:

@@ -26,16 +26,20 @@ import uvicorn
 from ops import armor, canary, cimd, lang, passkey, ready, replay, smoke, vocab
 from vitryny.base import config, ids
 from vitryny.human import storage
+from vitryny.human.member import Unreadable, member_text
+from vitryny.human.put import WORDS as PURPOSE_WORDS
 from vitryny.human.put import Put, put_text
 from vitryny.human.put import object_name as put_object_name
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
 from vitryny.log.verify import verify
+from vitryny.out.encode import encode
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.texts import TEXTS
 from vitryny.out.values import Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
+from vitryny.settings.start import TEXT_CHARS, WORDS_CHARS
 from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
 from vitryny.vocab import version as vocab_version
@@ -282,13 +286,22 @@ def main() -> None:
     human_put = human_commands.add_parser(
         "put",
         parents=[at],
-        help="слова від вітрини з token програми ІМ'Я: карантин, Model Armor, оригінали; друкує h-, стан, коди"
-        " вердикту і «є» чи «немає» об'єкта в кожному бакеті",
+        help="слова від вітрини з token програми ІМ'Я: межа, простий текст, мова, карантин, Model Armor, оригінали;"
+        " друкує призначення, межу, h-, стан, коди вердикту, «є» чи «немає» об'єкта в кожному бакеті і чи"
+        " складається member_text",
     )
     human_put.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
+    human_put.add_argument("--lang", metavar="КОД", help="мова тексту — код групи langs (для words — не потрібна)")
+    human_put.add_argument(
+        "--purpose",
+        choices=(*TEXT_CHARS, PURPOSE_WORDS),
+        default="card",
+        help="призначення: межа з settings/start.py (TEXT_CHARS, words — WORDS_CHARS); без нього — card",
+    )
     human_text = human_put.add_mutually_exclusive_group(required=True)
     human_text.add_argument("text", nargs="?", metavar="ТЕКСТ", help="слова, як їх написала б людина")
     human_text.add_argument("--chars", type=_positive, metavar="N", help="слова з N літер, складені самим vn")
+    human_text.add_argument("--sample", choices=("html",), help="html — текст з розміткою, складений самим vn")
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
     backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token")
@@ -342,7 +355,8 @@ def main() -> None:
     if args.command == "armor":
         sys.exit(armor.text(args.text) if args.armor_command == "text" else armor.probe())
     if args.command == "human":
-        sys.exit(_human_put(args.at, args.agent, args.text, args.chars))
+        given = args.text if args.text is not None else _SAMPLE_HTML if args.sample else _letters(args.chars or 0)
+        sys.exit(_human_put(args.at, args.agent, given, args.lang, args.purpose))
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -1702,11 +1716,18 @@ def _letters(count: int) -> str:
     return "".join(" " if i % (_WORD + 1) == _WORD else _LETTERS[i % len(_LETTERS)] for i in range(count))
 
 
-def _human_put(profile: str, name: str, text: str | None, chars: int | None) -> int:
-    """`vn human put --as ІМ'Я 'ТЕКСТ' | --chars N`: вітрина — з живого access token програми в базі.
+# Текст `vn human put --sample html`: розмітка, якої `base/plain.py: fault` не пропускає.
+_SAMPLE_HTML = "Привіт, <b>друзі</b>! Пишіть &amp; заходьте"
 
-    `put_text` — у транзакції `vn`; друкує h-, стан, коди вердикту з `human_text` і «є» чи «немає» об'єкта в
-    карантині й оригіналах. Відмова `length` — код 0 (це відповідь сервера), `fault` — код 1. Тексту не друкує.
+
+def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: str) -> int:
+    """`vn human put --as ІМ'Я --lang КОД [--purpose ВИД] 'ТЕКСТ' | --chars N | --sample html`: вітрина — з живого
+    access token програми в базі.
+
+    `put_text` з межею `TEXT_CHARS[purpose]` (`words` — `WORDS_CHARS`) — у транзакції `vn`; друкує призначення,
+    межу, h-, стан, коди вердикту з `human_text`, «є» чи «немає» об'єкта в карантині й оригіналах і чи складається
+    `member_text` (`human/member.py`, автор, мова, речення сервера). Відмова (`length`, `format`, `code`) — код 0
+    (це відповідь сервера), `fault` — код 1. Тексту не друкує.
     """
     command = "vn human put"
     try:
@@ -1714,7 +1735,7 @@ def _human_put(profile: str, name: str, text: str | None, chars: int | None) -> 
     except AgentMissing as missing:
         print(f"{command}: {missing}", file=sys.stderr)
         return 2
-    words = text if text is not None else _letters(chars or 0)
+    chars = WORDS_CHARS if purpose == PURPOSE_WORDS else TEXT_CHARS[purpose]
 
     def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
         row = conn.execute(
@@ -1725,16 +1746,27 @@ def _human_put(profile: str, name: str, text: str | None, chars: int | None) -> 
             print(f"{command}: живого token програми {name} у базі немає", file=sys.stderr)
             return 1
         showcase = Id("a", row[0])
+        made = ""
         with db.transaction(conn) as tx:
-            result = put_text(tx, showcase, words)
+            result = put_text(tx, showcase, words, lang, purpose, chars)
             verdict = None
             if isinstance(result, Put):
                 found = tx.execute("SELECT verdict FROM human_text WHERE id = %s", (result.id.value,)).fetchone()
                 verdict = found[0] if found is not None else None
+                try:
+                    shown = member_text(tx, result.id)
+                    record = json.loads(encode({"member_text": shown}))["member_text"]
+                    notice = "так" if record.get("notice") == TEXTS["member_text.notice"] else "ні"
+                    made = f"складено (author {shown.author.value}, lang {shown.lang.value}, notice: {notice})"
+                except Unreadable:
+                    made = f"не складається ({result.state})"
         print(f"вітрина: {showcase.value}")
+        print(f"призначення: {purpose}")
+        print(f"межа: {chars}")
         print(f"знаків: {len(words)}")
         if isinstance(result, Refusal):
             print(f"відмова: {result.code.value}" + (f", поле {result.field}" if result.field else ""))
+            print("member_text: не складається (відмова)")
             return 1 if result.code == ErrorCode.FAULT else 0
         print(f"номер: {result.id.value}")
         print(f"стан: {result.state}")
@@ -1744,6 +1776,7 @@ def _human_put(profile: str, name: str, text: str | None, chars: int | None) -> 
         object_name = put_object_name(result.id)
         for label, bucket in (("карантин", where.quarantine), ("оригінали", where.originals)):
             print(f"{label}: {'є' if storage.exists(bucket, object_name) else 'немає'}")
+        print(f"member_text: {made}")
         return 0
 
     try:

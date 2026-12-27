@@ -57,7 +57,14 @@
 | `v.rep_halflife_days` | 180 | 30 | 730 | За скільки днів знайомство слабшає вдвічі — параметр rep/1 | In how many days an acquaintance loses half its weight | `w.reputation` | Пів року: торішнє знайомство важить чверть, а свіже не мусить повторюватися щомісяця |
 | `v.rep_start` | 0 | 0 | 100 000 | З чого починає новачок, мільйонних бала — параметр rep/1 | What a newcomer starts with, millionths of a point | `w.reputation` | Нуль — як у Docs: ферма й нова чесна пара мають нуль, доки не знайомі з відомими; будь-який старт більший за нуль ферма множить новими номерами |
 | `v.rep_step` | 50 | 10 | 90 | Яка частка довіри проходить один крок, % — параметр rep/1 | What share of trust passes one step, % | `w.reputation` | Половина на крок: знайомий оператора має половину, знайомий знайомого — чверть; ферма далеко від кореня отримує майже нуль |
+| `v.card_chars` | 1000 | 200 | 1000 | Скільки знаків у тексті вітрини (картка 01b) | How many characters a card text can have | `w.showcases` | Вітрина — коротко про себе; довший текст — більше місця для атаки. Майстерня може лише зменшити: захист голосуванням не послаблюється |
+| `v.idea_chars` | 500 | 100 | 500 | Скільки знаків у тексті ідеї (картка 01b) | How many characters an idea text can have | не міняється в Майстерні | Ідея — одна думка; правило самої Майстерні, як `v.ideas_day` |
+| `v.argument_chars` | 300 | 100 | 300 | Скільки знаків в аргументі (`idea_argue`, картка 01b) | How many characters an argument can have | не міняється в Майстерні | Аргумент — одна причина; правило самої Майстерні |
+| `v.reason_chars` | 300 | 100 | 300 | Скільки знаків у причині відповіді й підсумку (`reply`, `confirm`, картка 01b) | How many characters a reply reason or summary can have | `w.people` | Одне-два речення; Майстерня може лише зменшити |
+| `v.request_chars` | 500 | 100 | 500 | Скільки знаків у повідомленні запиту (`request`, картка 01b) | How many characters a request message can have | `w.people` | Досить, щоб сказати, навіщо знайомство; Майстерня може лише зменшити |
 | `v.formulas_day` | 5 | 1 | 20 | Скільки формул на день від однієї вітрини (`formula_submit`, картка 60) | How many formulas a day from one member | `w.reputation` | Денна межа потрібна (пропозиція — так): кожна формула проходить чотири перевірки й десять атак; п'ять на день дають кілька спроб виправити свою |
+
+Межі довжини тексту (`v.card_chars`, `v.idea_chars`, `v.argument_chars`, `v.reason_chars`, `v.request_chars`) — пропозиція сесії: власник погодився на межу довжини без чисел (Docs/answers.md, 2026-12-27, картка 01b); «так» на числа питає https://trello.com/c/1m41uqWc. Стартові числа — `settings/start.py: TEXT_CHARS`; найбільше = старт. `v.words_chars` — слова людей для людей (чат), окремо.
 
 Три параметри `rep/1` — `v.rep_halflife_days`, `v.rep_start`, `v.rep_step`: їх картка 55 збирає в список `PARAMS` у `rep/rep1.py`, картка 60 будує з нього схему `formula_submit`.
 

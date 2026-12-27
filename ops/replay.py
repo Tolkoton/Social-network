@@ -24,6 +24,9 @@ _BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, що зсув�
 _CONNECTING = ("access", "refresh", "key")  # kind token, з яким пара підключена; code і сесії сторінок — ні
 _HUMAN_KINDS = frozenset({"text", "image"})  # вид слів людини в codes text.screened
 _SCREENED_STATES = frozenset({"accepted", "rejected"})  # стан після Model Armor у codes text.screened
+# Призначення в codes text.screened (картка 01b, `settings/start.py: TEXT_CHARS` і `words`); за ним — мова (не для words).
+_PURPOSES = frozenset({"card", "idea", "argument", "reason", "request"})
+_WORDS = "words"
 _ERASED = "erased"
 
 
@@ -68,6 +71,7 @@ class HumanText:
     kind: str
     state: str
     at: datetime
+    lang: str | None = None
 
 
 @dataclass
@@ -150,7 +154,11 @@ def _vocab_loaded(state: State, event: Event) -> None:
 
 
 def _text_screened(state: State, event: Event) -> None:
-    """Новий рядок human_text: h- з refs, вид і стан з codes (коди фільтрів не порівнюються — їх несе verdict)."""
+    """Новий рядок human_text: h- з refs, вид, мова і стан з codes (коди фільтрів не порівнюються — їх несе verdict).
+
+    Мова — код одразу після призначення (`card`, `idea`, …; для `words` її немає); події до картки 01b — без
+    призначення й мови (NULL).
+    """
     number = _ref(event, "h")
     kind = next((code for code in event.codes if code in _HUMAN_KINDS), None)
     screened = next((code for code in event.codes if code in _SCREENED_STATES), None)
@@ -160,7 +168,15 @@ def _text_screened(state: State, event: Event) -> None:
     if number in state.texts:
         _bad(state, event, "текст вдруге")
         return
-    state.texts[number] = HumanText(event.showcase, kind, screened, event.at)
+    lang = None
+    at = next((i for i, code in enumerate(event.codes) if code in _PURPOSES or code == _WORDS), None)
+    if at is not None and event.codes[at] != _WORDS:
+        after = event.codes[at + 1] if at + 1 < len(event.codes) else None
+        if after is None or after in _SCREENED_STATES:
+            _bad(state, event, "призначення без мови")
+            return
+        lang = after
+    state.texts[number] = HumanText(event.showcase, kind, screened, event.at, lang)
 
 
 def _text_erased(state: State, event: Event) -> None:
@@ -276,14 +292,14 @@ def _codes(conn: Connection, state: State) -> list[Diff]:
 
 
 def _texts(conn: Connection, state: State) -> list[Diff]:
-    """Слова людей: id, showcase, kind, state, at; самих слів, назви об'єкта й вердикту не порівнює."""
-    rows = conn.execute("SELECT id, showcase, kind, state, at FROM human_text").fetchall()
+    """Слова людей: id, showcase, kind, state, at, lang; самих слів, назви об'єкта й вердикту не порівнює."""
+    rows = conn.execute("SELECT id, showcase, kind, state, at, lang FROM human_text").fetchall()
     live = {str(row[0]): row[1:] for row in rows}
     diffs = _presence("human_text", set(state.texts), set(live))
     for number, expected in sorted(state.texts.items()):
         if number not in live:
             continue
-        showcase, kind, live_state, at = live[number]
+        showcase, kind, live_state, at, lang = live[number]
         if showcase != expected.showcase:
             diffs.append(Diff("human_text", number, "showcase"))
         if kind != expected.kind:
@@ -292,6 +308,8 @@ def _texts(conn: Connection, state: State) -> list[Diff]:
             diffs.append(Diff("human_text", number, "state"))
         if not isinstance(at, datetime) or abs(at - expected.at) >= TIME_TOLERANCE:
             diffs.append(Diff("human_text", number, "at"))
+        if lang != expected.lang:
+            diffs.append(Diff("human_text", number, "lang"))
     return diffs
 
 

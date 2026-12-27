@@ -33,8 +33,9 @@ class Broken(Exception):
     """Рядок таблиці `code` не того виду: у базу писали повз `vn vocab load`. Текст без значень."""
 
 
-def code(tx: Connection, s: object, field: str) -> Code:
-    """`Code` для рядка `s`, якщо такий код є в словнику; інакше — Refused з `Refusal("code", field)`."""
+def code(tx: Connection, s: object, field: str, grp: str | None = None) -> Code:
+    """`Code` для рядка `s`, якщо такий код є в словнику (і, коли `grp` дано, у цій групі); інакше — Refused з
+    `Refusal("code", field)`."""
     refused = Refused(Refusal(ErrorCode.CODE, field))
     if not isinstance(s, str):
         raise refused
@@ -42,8 +43,8 @@ def code(tx: Connection, s: object, field: str) -> Code:
         candidate = Code(s)
     except ValueError:
         raise refused from None
-    row = tx.execute("SELECT code FROM code WHERE code = %s", (candidate.value,)).fetchone()
-    if row is None:
+    row = tx.execute("SELECT grp FROM code WHERE code = %s", (candidate.value,)).fetchone()
+    if row is None or (grp is not None and row[0] != grp):
         raise refused
     return candidate
 

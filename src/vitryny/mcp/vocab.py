@@ -1,9 +1,9 @@
-"""Tool `vocab`: перелік кодів і наших назв, щоб agent добрав коди до слів людини.
+"""Tool `vocab`: переліки, з яких agent вибирає для картки (картка 01b: кодів змісту немає).
 
-`list` — `kinds`, `langs`, `countries` чи інша група словника → коди й назви з таблиці `code`; `terms` — строки
-картки в днях (`settings/start.py: CARD_TERMS`); `groups` — групи словника і скільки в кожній кодів, без назв.
-Невідомий перелік — відмова `code`, поле `list`; назву, що прийшла, відповідь не повторює: назва групи у відповіді —
-з бази.
+`list` — `kinds`, `langs`, `countries` → коди й назви з таблиці `code`; `terms` — строки картки в днях
+(`settings/start.py: CARD_TERMS`). Інший перелік — і `groups`, і групи змісту, що лишилися в таблиці (`vn vocab
+load` коду не прибирає), — відмова `code`, поле `list`; назву, що прийшла, відповідь не повторює: назва переліку у
+відповіді — наш код.
 """
 
 from collections.abc import Mapping
@@ -17,8 +17,9 @@ from vitryny.settings.start import CARD_TERMS
 from vitryny.store import db
 
 FIELD = "list"
-COUNT_HI = 2**31 - 1
-_TERMS, _GROUPS = Code("terms"), Code("groups")
+_TERMS = Code("terms")
+# Переліки з таблиці `code`, які tool віддає (групи `vocab/data/kinds.toml`, `langs.toml`, `countries.toml`).
+LISTS = (Code("kinds"), Code("langs"), Code("countries"))
 
 
 class NoAccess(Exception):
@@ -31,15 +32,9 @@ def vocab_list(access: Access | None, arguments: Mapping[str, object]) -> Value 
     name = arguments.get(FIELD)
     if name == _TERMS.value:
         return {"list": _TERMS, "days": tuple(Num(days, 1, max(CARD_TERMS)) for days in CARD_TERMS)}
+    found = next((listed for listed in LISTS if listed.value == name), None)
+    if found is None:
+        return Refusal(ErrorCode.CODE, FIELD)
     with db.connect() as conn:
-        groups = vocab.groups(conn)
-        if name == _GROUPS.value:
-            return {
-                "list": _GROUPS,
-                "items": tuple({"code": grp, "count": Num(count, 1, COUNT_HI)} for grp, count in groups),
-            }
-        found = next((grp for grp, _ in groups if grp.value == name), None)
-        if found is None:
-            return Refusal(ErrorCode.CODE, FIELD)
         items = vocab.group(conn, found.value)
     return {"list": found, "items": tuple({"code": code, "label": label} for code, label in items)}
