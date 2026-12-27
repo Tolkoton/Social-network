@@ -9,6 +9,7 @@ import threading
 import time
 import tomllib
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 from urllib.parse import urlsplit
@@ -19,6 +20,10 @@ import uvicorn
 
 from ops import ready
 from vitryny.base import config
+from vitryny.log.append import AppendRefused, append
+from vitryny.log.types import EventType
+from vitryny.log.verify import verify
+from vitryny.out.values import Num
 from vitryny.store import db, migrate
 from vitryny.web.app import create_app
 
@@ -59,7 +64,18 @@ def main() -> None:
     database_commands.add_parser(
         "status", parents=[at], help="версія PostgreSQL, база, ХОСТ:ПОРТ/БАЗА, застосовані, нові й змінені міграції"
     )
-    database_commands.add_parser("migrate", parents=[at], help="застосувати нові міграції: номери або «нового немає»")
+    database_commands.add_parser(
+        "migrate", parents=[at], help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated"
+    )
+    log = commands.add_parser("log", help="журнал подій: tail чи verify")
+    log_commands = log.add_subparsers(dest="log_command", required=True)
+    tail = log_commands.add_parser(
+        "tail", parents=[at], help="останні рядки журналу: seq, at, type, showcase, refs, codes, nums, prev, hash"
+    )
+    tail.add_argument("count", nargs="?", type=_positive, default=20, metavar="N", help="скільки рядків (типово 20)")
+    log_commands.add_parser(
+        "verify", parents=[at], help="ланцюжок hash цілий чи перший зламаний seq; чи відкидає база UPDATE журналу"
+    )
     args = parser.parse_args()
     try:
         secrets = _apply_profile(args.at)
@@ -76,6 +92,19 @@ def main() -> None:
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
     if args.command == "db":
         sys.exit(_db(args.db_command))
+    if args.command == "log":
+        sys.exit(_log(args.log_command, getattr(args, "count", 0)))
+
+
+def _positive(text: str) -> int:
+    """Ціле від 1 для argparse."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("N — ціле від 1") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError("N — ціле від 1")
+    return value
 
 
 class ProfileRefused(Exception):
@@ -200,20 +229,75 @@ def _versions(versions: list[int]) -> str:
     return ", ".join(f"{version:04d}" for version in versions) or "немає"
 
 
+MIGRATION_HI = 9999
+
+
+def _migrated(tx: psycopg.Connection[tuple[object, ...]], version: int) -> None:
+    """У транзакції міграції від 0002 (є таблиця event) — подія ops.migrated з її номером."""
+    if version >= 2:
+        append(tx, EventType.OPS_MIGRATED, nums={"migration": Num(version, 1, MIGRATION_HI)})
+
+
 def _db(command: str) -> int:
     """vn db status | migrate. Помилку бази друкує лише класом і SQLSTATE: текст psycopg може нести рядок з'єднання."""
-    name = f"vn db {command}"
+    return _with_db(f"vn db {command}", lambda conn: _db_status(conn) if command == "status" else _db_migrate(conn))
+
+
+def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+    new = migrate.apply(conn, then=_migrated)
+    print(f"застосовано: {_versions(new)}" if new else "нового немає")
+    return 0
+
+
+def _log(command: str, count: int) -> int:
+    """vn log tail [N] | verify."""
+    return _with_db(f"vn log {command}", lambda conn: _log_tail(conn, count) if command == "tail" else _log_verify(conn))
+
+
+def _log_tail(conn: psycopg.Connection[tuple[object, ...]], count: int) -> int:
+    """Останні count рядків за зростанням seq, по рядку на подію; час — в UTC; порожнє — «—»."""
+    rows = conn.execute(
+        "SELECT seq, at, type, showcase, refs, codes, nums, prev, hash FROM"
+        " (SELECT * FROM event ORDER BY seq DESC LIMIT %s) AS last ORDER BY seq",
+        (count,),
+    ).fetchall()
+    if not rows:
+        print("журнал порожній")
+        return 0
+    for seq, at, type, showcase, refs, codes, nums, prev, digest in rows:
+        moment = at.astimezone(UTC).isoformat() if isinstance(at, datetime) else "?"
+        listed = [",".join(str(item) for item in part) if isinstance(part, list) and part else "—" for part in (refs, codes)]
+        plain = json.dumps(nums, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        print(" ".join(str(part) for part in (seq, moment, type, showcase or "—", *listed, plain, prev, digest)))
+    return 0
+
+
+def _log_verify(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+    """Рядки й цілість ланцюжка; далі UPDATE рядка 1 у транзакції, яку тут же відкочено. Код 1 — злам чи UPDATE пройшов."""
+    report = verify(conn)
+    print(f"рядків: {report.rows}")
+    print("ланцюжок цілий" if report.broken is None else f"перший зламаний seq: {report.broken}")
+    code = 0 if report.broken is None else 1
+    try:
+        with db.transaction(conn) as tx:
+            changed = tx.execute("UPDATE event SET type = type WHERE seq = 1").rowcount
+            raise psycopg.Rollback()
+    except psycopg.errors.RaiseException:
+        print("UPDATE відкинуто")
+        return code
+    print("UPDATE пройшов" if changed else "UPDATE не перевірено: рядка 1 немає")
+    return 1
+
+
+def _with_db(name: str, run: Callable[[psycopg.Connection[tuple[object, ...]]], int]) -> int:
+    """run(conn) на з'єднанні з базою; відмови — у stderr з кодом. Помилку бази — лише класом і SQLSTATE."""
     try:
         with db.connect() as conn:
-            if command == "status":
-                return _db_status(conn)
-            new = migrate.apply(conn)
-            print(f"застосовано: {_versions(new)}" if new else "нового немає")
-            return 0
+            return run(conn)
     except config.ConfigRefused as refused:
         print(f"{name}: {refused}", file=sys.stderr)
         return 2
-    except (db.DatabaseUnreachable, migrate.MigrationRefused) as refused:
+    except (db.DatabaseUnreachable, migrate.MigrationRefused, AppendRefused) as refused:
         print(f"{name}: {refused}", file=sys.stderr)
         return 1
     except psycopg.Error as error:

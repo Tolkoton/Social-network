@@ -1,7 +1,7 @@
 """Один вихід (замок 4): кожна відповідь JSON складається тут із типів `out`, без типу «довільний рядок».
 
-`Code`, `Label`, `Id`, `Day`, `Moment` (Docs/conventions.md, «Вихід») стануть у `Value`, коли їх дасть
-`out/values.py`; поки що їх немає.
+`Code`, `Id`, `Day`, `Moment` уже є в `out/values.py`, а `Label` ще немає (Docs/conventions.md, «Вихід»);
+у `Value` вони стануть з першою tool, яка їх віддасть.
 """
 
 import json

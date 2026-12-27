@@ -13,3 +13,6 @@
 - 2026-12-27 — `uv run vn about --ready --at dev` до запиту 002 — «облікові дані не vitryny-ops: 404 NOT_FOUND: Not found; Gaia id not found for email vitryny-ops@vitryny-dev-481925.iam.gserviceaccount.com», код 1; до інших сервісів не звертався. ADC сервера — metadata server, `sonny-subscriber@pocket-lawyer-431614.iam.gserviceaccount.com`.
 - 2026-12-27 — `uv run vn db status` — `PostgreSQL: 16.16`, `база: vitryny`, адреса ХОСТ:5432/vitryny з `.env`, застосовані: немає, нові: 0001, змінені: немає; пароля у виводі немає, `.env` не відкривали.
 - 2026-12-27 — `uv run vn db migrate` — «застосовано: 0001»; вдруге — «нового немає»; `vn db status` далі — застосовані: 0001, нові: немає. 0001 (`schema_migration`) — уже в єдиній базі мережі.
+- 2026-12-27 — `uv run vn db migrate` — «застосовано: 0002» (таблиця `event` і trigger) і в тій самій транзакції подія `ops.migrated`; `vn db status` далі — застосовані: 0001, 0002, нові: немає.
+- 2026-12-27 — `uv run vn log tail` — `1 2026-12-27T08:50:38.109755+00:00 ops.migrated — — — {"migration":2} 000…000 (64 нулі) 8f5a5697d0cf1d5227b363a72ebc5eacf2b56150efc7b1210a05653013282038`. Перший рядок журналу єдиної бази мережі: формат `hash` відтепер не міняється.
+- 2026-12-27 — `uv run vn log verify` — «рядків: 1», «ланцюжок цілий», «UPDATE відкинуто» (trigger, `RaiseException`), вихід 0.

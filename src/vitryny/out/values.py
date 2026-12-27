@@ -2,10 +2,63 @@
 
 import re
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 
-from vitryny.base import config
+from vitryny.base import config, ids
 
 _PATH = re.compile(r"(?:/[A-Za-z0-9._~/-]*)?")
+_CODE = re.compile(r"[a-z0-9_.-]{1,64}")
+
+
+@dataclass(frozen=True)
+class Code:
+    """Код: латиниця малими, цифри, `_`, `.`, `-`, 1–64 знаки. Згодом коди словника видаватиме `vocab`.
+
+    Не рядок — TypeError, не той рядок — ValueError, обидва без значення.
+    """
+
+    value: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, str):
+            raise TypeError("Code: не рядок")
+        if _CODE.fullmatch(self.value) is None:
+            raise ValueError("Code: не [a-z0-9_.-] чи довший за 64")
+
+
+@dataclass(frozen=True)
+class Id:
+    """Номер сервера виду `kind` (`base/ids.py`); не той вид чи формат — ValueError без значення."""
+
+    kind: str
+    value: str
+
+    def __post_init__(self) -> None:
+        ids.parse(self.kind, self.value)
+
+
+@dataclass(frozen=True)
+class Day:
+    """День без часу; не дата (і datetime) — TypeError."""
+
+    value: date
+
+    def __post_init__(self) -> None:
+        if isinstance(self.value, datetime) or not isinstance(self.value, date):
+            raise TypeError("Day: не дата")
+
+
+@dataclass(frozen=True)
+class Moment:
+    """Мить часу лише з поясом UTC. Не datetime — TypeError, інший пояс чи без поясу — ValueError."""
+
+    value: datetime
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.value, datetime):
+            raise TypeError("Moment: не час")
+        if self.value.tzinfo is not UTC:
+            raise ValueError("Moment: не в UTC")
 _ECHO_TEXT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _ECHO_INT = 2**53 - 1
 
