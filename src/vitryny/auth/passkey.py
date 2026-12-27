@@ -29,6 +29,15 @@ sha256 печатки `flow` — у печатці `ceremony` (10 хвилин);
 passkey з таким `credential_id` — `{"known": так|ні}`; ні лише тоді, коли рядка немає. Скрипт сторінки питає це
 перед тим, як надіслати форму, і на «ні» каже телефону, що ключа більше немає (`signalUnknownCredential`).
 Печатка `flow` не годиться — None (400 `rejection`). Нічого не пише.
+
+Сторінки під ключем (картка 18; `pages/session.py`, `pages/agents.py`):
+`signin_ceremony(next)` — параметри входу для `GET /signin`: challenge і перевірена адреса повернення — у печатці
+(10 хвилин, свій набір ключів), у базі нічого. `signin` (`POST /signin`, форма рівно `ceremony` і `credential`) —
+та сама перевірка підпису, що в `existing` (`_verified`), і в одній транзакції новий `sign_count`, `backed_up` і
+сесія kind page (`auth/session.py: issue`); не вдалося — `Unsigned` з адресою повернення з печатки.
+`add_ceremony(вітрина)` — параметри ще одного ключа тієї самої вітрини: `user.id` — `showcase.user_handle`,
+`excludeCredentials` — її ключі; без `user_handle` — None. `add(вітрина, форма)` (`POST /passkey/add` із сесії) —
+печатка тієї самої вітрини, `verify_registration_response`, рядок passkey і `passkey.added` в одній транзакції.
 """
 
 import base64
@@ -58,6 +67,7 @@ from webauthn.helpers.structs import (
     UserVerificationRequirement,
 )
 
+from vitryny.auth import session
 from vitryny.auth.authorize import Flow, still_valid
 from vitryny.auth.flow import seal_payload, unseal, unseal_payload
 from vitryny.auth.refusal import Refusal
@@ -79,6 +89,8 @@ _TIMEOUT_HI = 600_000  # мілісекунд: довше, ніж живе пе�
 _CEREMONY = frozenset({"challenge", "showcase", "user", "flow", "issued_at"})
 _CREDENTIAL_ID = re.compile(r"[A-Za-z0-9_-]{1,1366}")  # base64url до 1023 байтів (WebAuthn: id до 1023)
 _EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набір: печатку створення сюди не підкласти
+_SIGNIN = frozenset({"challenge", "next", "issued_at"})  # вхід на сторінки під ключем (картка 18)
+_ADD = frozenset({"challenge", "owner", "issued_at"})  # ще один ключ тієї самої вітрини (картка 18)
 _FIXED = {
     "public-key": "webauthn.type.public_key",
     "required": "webauthn.required",
@@ -233,12 +245,203 @@ def existing(body: bytes) -> Created | Missing | Inactive | None:
     ceremony = unseal_payload(fields["ceremony"], _EXISTING)
     if flow is None or ceremony is None or ceremony["flow"] != ids.digest(fields["flow"]):
         return None
-    challenge = ceremony["challenge"]
+    verified = _verified(fields["credential"], ceremony["challenge"])
+    if not isinstance(verified, _Verified):
+        return verified
+    code = ids.secret()
+    now = datetime.now(UTC)
+    with db.connect() as conn, db.transaction(conn) as tx:
+        moved = _counted(tx, verified)
+        if moved:
+            _code(tx, code, verified.showcase, flow, now)
+    if not moved:
+        return None
+    return Created(flow.redirect_uri, Secret(code), flow.state, verified.showcase)
+
+
+@dataclass(frozen=True)
+class Ceremony:
+    """Параметри для сторінки під ключем: challenge (base64url), rp id, timeout у мілісекундах і печатка."""
+
+    challenge: str
+    rp_id: str
+    timeout: int
+    sealed: str
+
+
+@dataclass(frozen=True)
+class Session:
+    """Вхід на сторінки під ключем удався: рядок сесії для cookie, куди повернути людину і чия вітрина."""
+
+    secret: str
+    next: str
+    showcase: Id
+
+
+def signin_ceremony(next_path: str) -> Ceremony:
+    """Параметри входу на сторінки під ключем (`GET /signin`): `allowCredentials` порожній, user verification
+    required; challenge і `next_path` (вже перевірений `pages/session.py`) — у печатці, у базі нічого."""
+    challenge = ids.secret()
+    made = generate_authentication_options(
+        rp_id=Host().name,
+        challenge=_unb64(challenge),
+        allow_credentials=[],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    sealed = seal_payload({"challenge": challenge, "next": next_path})
+    return Ceremony(challenge, Host().name, int(made.timeout or 0), sealed.value)
+
+
+@dataclass(frozen=True)
+class Unsigned:
+    """Вхід на сторінки під ключем не вдався: куди мала повернути печатка (порожньо — печатки не розібрано) і чи
+    сервер не знає ключа (`absence`, інакше `rejection`)."""
+
+    next: str
+    missing: bool
+
+
+def signin(body: bytes) -> Session | Unsigned:
+    """`POST /signin` (форма рівно `ceremony` і `credential`): та сама перевірка, що в `existing`; добре — в одній
+    транзакції новий `sign_count`, `backed_up` і сесія kind page (`auth/session.py: issue`). Інакше `Unsigned` з
+    адресою повернення з печатки (щоб друга спроба повела туди само): рядка passkey немає — `missing`; вітрина не
+    active, поганий підпис, печатка чи форма — ні."""
+    fields = _form(body, ("ceremony", "credential"))
+    if fields is None:
+        return Unsigned("", False)
+    ceremony = unseal_payload(fields["ceremony"], _SIGNIN)
+    if ceremony is None or not isinstance(ceremony["next"], str):
+        return Unsigned("", False)
+    back = ceremony["next"]
+    verified = _verified(fields["credential"], ceremony["challenge"])
+    if not isinstance(verified, _Verified):
+        return Unsigned(back, isinstance(verified, Missing))
+    now = datetime.now(UTC)
+    secret = ""
+    with db.connect() as conn, db.transaction(conn) as tx:
+        moved = _counted(tx, verified)
+        if moved:
+            secret = session.issue(tx, verified.showcase, now)
+    if not moved:
+        return Unsigned(back, False)
+    return Session(secret, back, verified.showcase)
+
+
+@dataclass(frozen=True)
+class AddCeremony:
+    """Параметри другого ключа тієї самої вітрини: як `Ceremony`, ще `user.id` (base64url) і ключі вітрини для
+    `excludeCredentials`."""
+
+    ceremony: Ceremony
+    user: str
+    name: str
+    exclude: tuple[str, ...]
+
+
+def add_ceremony(owner: Id, exclude: tuple[str, ...]) -> AddCeremony | None:
+    """Параметри `navigator.credentials.create` для ще одного ключа вітрини `owner` (сторінка «Your apps»):
+    `user.id` — `showcase.user_handle`, `excludeCredentials` — `exclude` (ключі вітрини,
+    `auth/session.py: keys`); challenge і вітрина — у печатці.
+    Вітрини без `user_handle` (створені до картки 10a) чи не active — None: кнопки тоді немає."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT user_handle FROM showcase WHERE id = %s AND state = %s", (owner.value, _STATE)
+        ).fetchone()
+    handle = row[0] if row is not None else None
+    if not isinstance(handle, str):
+        return None
+    try:
+        user = _unb64(Secret(handle).value)
+    except ValueError:
+        return None
+    challenge = ids.secret()
+    made = generate_registration_options(
+        rp_id=Host().name,
+        rp_name=Fixed("webauthn.rp.name").text,
+        user_name=owner.value,
+        user_display_name=owner.value,
+        user_id=user,
+        challenge=_unb64(challenge),
+        attestation=AttestationConveyancePreference.NONE,
+        authenticator_selection=AuthenticatorSelectionCriteria(
+            resident_key=ResidentKeyRequirement.REQUIRED,
+            require_resident_key=True,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        ),
+        supported_pub_key_algs=_ALGS,
+    )
+    sealed = seal_payload({"challenge": challenge, "owner": owner.value})
+    ceremony = Ceremony(challenge, Host().name, int(made.timeout or 0), sealed.value)
+    return AddCeremony(ceremony, handle, owner.value, exclude)
+
+
+def add(owner: Id, body: bytes) -> bool:
+    """`POST /passkey/add` (форма рівно `ceremony` і `credential`) від сесії вітрини `owner`: печатка цієї самої
+    вітрини, `verify_registration_response` як у `new`; добре — в одній транзакції рядок passkey тієї самої вітрини і
+    подія `passkey.added`. Інакше (і той самий ключ удруге — `UniqueViolation`) — False, нічого не записано."""
+    fields = _form(body, ("ceremony", "credential"))
+    if fields is None:
+        return False
+    ceremony = unseal_payload(fields["ceremony"], _ADD)
+    if ceremony is None or ceremony["owner"] != owner.value or not isinstance(ceremony["challenge"], str):
+        return False
+    try:
+        expected = _unb64(Secret(ceremony["challenge"]).value)
+        verified = verify_registration_response(
+            credential=fields["credential"],
+            expected_challenge=expected,
+            expected_rp_id=Host().name,
+            expected_origin=Link("").url,
+            require_user_presence=True,
+            require_user_verification=True,
+            supported_pub_key_algs=_ALGS,
+        )
+    except (WebAuthnException, ValueError):
+        return False
+    try:
+        with db.connect() as conn, db.transaction(conn) as tx:
+            now = datetime.now(UTC)
+            added = tx.execute(
+                "INSERT INTO passkey (credential_id, showcase, public_key, sign_count, created_at, backed_up)"
+                " SELECT %s, id, %s, %s, %s, %s FROM showcase WHERE id = %s AND state = %s",
+                (
+                    _b64(verified.credential_id),
+                    verified.credential_public_key,
+                    verified.sign_count,
+                    now,
+                    verified.credential_backed_up,
+                    owner.value,
+                    _STATE,
+                ),
+            ).rowcount
+            if added != 1:
+                raise psycopg.Rollback()
+            append(tx, EventType.PASSKEY_ADDED, showcase=owner)
+    except psycopg.errors.UniqueViolation:
+        return False
+    return added == 1
+
+
+@dataclass(frozen=True)
+class _Verified:
+    """Підпис passkey перевірено: вітрина, ключ, лічильник у базі до входу й новий, чи ключ синхронізується."""
+
+    showcase: Id
+    credential_id: str
+    count: int
+    new_count: int
+    backed_up: bool
+
+
+def _verified(text: str, challenge: object) -> _Verified | Missing | Inactive | None:
+    """Відповідь телефона на вхід (`credential`) проти challenge печатки: рядок passkey за `credential_id` активної
+    вітрини, `verify_authentication_response` з його відкритим ключем і `sign_count`, origin `BASE_URL`. Нічого не
+    пише. Рядка немає — `Missing`, вітрина не active — `Inactive`, погано — None."""
     if not isinstance(challenge, str):
         return None
     try:
         expected = _unb64(Secret(challenge).value)
-        credential = parse_authentication_credential_json(fields["credential"])
+        credential = parse_authentication_credential_json(text)
     except (WebAuthnException, ValueError):
         return None
     credential_id = _b64(credential.raw_id)
@@ -250,7 +453,7 @@ def existing(body: bytes) -> Created | Missing | Inactive | None:
         ).fetchone()
     if row is None:
         return Missing()
-    showcase, public_key, count, showcase_state = row
+    owner, public_key, count, showcase_state = row
     if showcase_state != _STATE:
         return Inactive()
     if not isinstance(public_key, bytes) or not isinstance(count, int):
@@ -265,22 +468,20 @@ def existing(body: bytes) -> Created | Missing | Inactive | None:
             credential_current_sign_count=count,
             require_user_verification=True,
         )
-        number = Id(_SHOWCASE, str(showcase))
+        number = Id(_SHOWCASE, str(owner))
     except (WebAuthnException, ValueError):
         return None
-    code = ids.secret()
-    now = datetime.now(UTC)
-    with db.connect() as conn, db.transaction(conn) as tx:
-        moved = tx.execute(
-            "UPDATE passkey SET sign_count = %s, backed_up = %s WHERE credential_id = %s AND sign_count = %s",
-            (verified.new_sign_count, verified.credential_backed_up, credential_id, count),
-        ).rowcount
-        if moved != 1:
-            raise psycopg.Rollback()
-        _code(tx, code, number, flow, now)
-    if moved != 1:
-        return None
-    return Created(flow.redirect_uri, Secret(code), flow.state, number)
+    return _Verified(number, credential_id, count, verified.new_sign_count, verified.credential_backed_up)
+
+
+def _counted(tx: psycopg.Connection[tuple[object, ...]], verified: _Verified) -> bool:
+    """Новий `sign_count` і `backed_up` — лише якщо в базі ще старий лічильник: дві однакові відповіді разом не
+    пройдуть. Не вийшло — False (транзакцію тоді не пишемо далі)."""
+    moved = tx.execute(
+        "UPDATE passkey SET sign_count = %s, backed_up = %s WHERE credential_id = %s AND sign_count = %s",
+        (verified.new_count, verified.backed_up, verified.credential_id, verified.count),
+    ).rowcount
+    return moved == 1
 
 
 def _code(tx: psycopg.Connection[tuple[object, ...]], code: str, showcase: Id, flow: Flow, now: datetime) -> None:

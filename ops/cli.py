@@ -104,6 +104,19 @@ def main() -> None:
         metavar=("РЯДОК1", "РЯДОК2"),
         help="чи перше входження РЯДОК1 у тілі стоїть перед першим РЯДОК2: «раніше», «пізніше» чи «немає»",
     )
+    call.add_argument(
+        "--page", metavar="ІМ'Я", help="cookie сесії з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json (vn page signin)"
+    )
+    page = commands.add_parser("page", help="сторінки під ключем для людей: signin")
+    page_commands = page.add_subparsers(dest="page_command", required=True)
+    page_signin = page_commands.add_parser(
+        "signin",
+        parents=[at],
+        help="GET /signin і POST /signin програмним passkey з .cache/vn/ПРОФІЛЬ/passkeys/: код, Location, назва й"
+        " ознаки cookie (без значення); cookie — у .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json (600)",
+    )
+    page_signin.add_argument("--passkey", required=True, metavar="ІМ'Я", help="passkey з vn login new")
+    page_signin.add_argument("--next", default="/agents", metavar="ШЛЯХ", help="куди повернутися (типово /agents)")
     mcp = commands.add_parser(
         "mcp",
         parents=[at],
@@ -324,7 +337,9 @@ def main() -> None:
     if args.command == "serve":
         sys.exit(_serve())
     if args.command == "call":
-        sys.exit(_call(args.at, args.method, args.path, args.param, args.find, args.before))
+        sys.exit(_call(args.at, args.method, args.path, args.param, args.find, args.before, args.page))
+    if args.command == "page":
+        sys.exit(_page_signin(args.at, args.passkey, args.next))
     if args.command == "mcp":
         sys.exit(_mcp(args.at, args.first, args.payload, args.method, args.agent))
     if args.command == "oauth":
@@ -791,7 +806,13 @@ class _Background:
 
 
 def _call(
-    profile: str, method: str, path: str, params: list[str], find: str | None, before: list[list[str]] | None = None
+    profile: str,
+    method: str,
+    path: str,
+    params: list[str],
+    find: str | None,
+    before: list[list[str]] | None = None,
+    page: str | None = None,
 ) -> int:
     """Друкує код, Location, Content-Type, X-Robots-Tag і тіло JSON чи text/plain; з HTML — лише «знайдено» чи «немає» за --find і «раніше»,
     «пізніше» чи «немає» за кожним --before (перше входження РЯДОК1 у тілі — перед першим РЯДОК2; байти, як --find;
@@ -809,7 +830,14 @@ def _call(
             print("vn call: --param має вигляд k=v", file=sys.stderr)
             return 2
         fields.append((name, value))
-    response = _reach(profile, "vn call", lambda base_url: _request(base_url, method, path, fields))
+    headers: dict[str, str] = {}
+    if page is not None:
+        try:
+            headers["Cookie"] = _page_cookie(profile, page)
+        except AgentMissing as missing:
+            print(f"vn call: {missing}", file=sys.stderr)
+            return 2
+    response = _reach(profile, "vn call", lambda base_url: _request(base_url, method, path, fields, headers))
     if isinstance(response, int):
         return response
     print(f"код: {response.status_code}")
@@ -821,8 +849,8 @@ def _call(
         print(f"тіло: {response.text}")
     if find is not None:
         seen = find.encode("utf-8")
-        headers = b"\n".join(name + b": " + value for name, value in response.headers.raw)
-        print(f"{find}: {'знайдено' if seen in headers or seen in response.content else 'немає'}")
+        raw = b"\n".join(name + b": " + value for name, value in response.headers.raw)
+        print(f"{find}: {'знайдено' if seen in raw or seen in response.content else 'немає'}")
     for first, second in before or []:
         print(f"{first} перед {second}: {_order(response.content, first, second)}")
     return 0
@@ -838,12 +866,119 @@ def _order(body: bytes, first: str, second: str) -> str:
     return "раніше" if at_first < at_second else "пізніше"
 
 
-def _request(base_url: str, method: str, path: str, fields: list[tuple[str, str]]) -> httpx.Response:
+def _request(
+    base_url: str, method: str, path: str, fields: list[tuple[str, str]], headers: dict[str, str] | None = None
+) -> httpx.Response:
     """Запит без переходів: для POST поля йдуть у форму, для решти — у рядок запиту."""
     with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
         if method == "POST":
-            return client.request(method, path, data=dict(fields))
-        return client.request(method, path, params=tuple(fields))
+            return client.request(method, path, data=dict(fields), headers=headers)
+        return client.request(method, path, params=tuple(fields), headers=headers)
+
+
+def _page_path(profile: str, name: str) -> Path:
+    """.cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json; ім'я не [a-z0-9_-] до 64 знаків — AgentMissing."""
+    if _AGENT_NAME.fullmatch(name) is None:
+        raise AgentMissing("ІМ'Я — [a-z0-9_-], до 64 знаків")
+    return ROOT / ".cache" / "vn" / profile / "pages" / f"{name}.json"
+
+
+def _page_cookie(profile: str, name: str) -> str:
+    """Заголовок `Cookie` сесії з файлу `vn page signin`; немає чи не розбирається — AgentMissing."""
+    path = _page_path(profile, name)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise AgentMissing(f"немає .cache/vn/{profile}/pages/{name}.json (спершу vn page signin)") from None
+    cookie, value = (data.get("cookie"), data.get("value")) if isinstance(data, dict) else (None, None)
+    if not isinstance(cookie, str) or not isinstance(value, str):
+        raise AgentMissing(f".cache/vn/{profile}/pages/{name}.json не розбирається")
+    return f"{cookie}={value}"
+
+
+_SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
+_CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
+
+
+def _page_signin(profile: str, key_name: str, next_path: str) -> int:
+    """Вхід людини на сторінки під ключем програмним passkey ІМ'Я (`GET /signin?next=ШЛЯХ`, підпис
+    `ops/passkey.py: sign`, лічильник +1 у файл, `POST /signin`).
+
+    Друкує коди, `Location`, назву cookie і її ознаки (HttpOnly, Secure, SameSite, Path, строк) — без значення;
+    на 303 cookie — у .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json (600), для `vn call … --page ІМ'Я`. Не 303 — код сторінки.
+    """
+    command = "vn page signin"
+    try:
+        target = _page_path(profile, key_name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    key = ROOT / ".cache" / "vn" / profile / "passkeys" / f"{key_name}.json"
+    if not key.is_file():
+        print(f"{command}: немає .cache/vn/{profile}/passkeys/{key_name}.json (спершу vn login new)", file=sys.stderr)
+        return 2
+
+    def send(base_url: str) -> tuple[httpx.Response, httpx.Response | None, str]:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+            shown = client.get("/signin", params={"next": next_path})
+            form, sealed = _SIGNIN_FORM.search(shown.text), _CEREMONY_FIELD.search(shown.text)
+            if shown.status_code != 200 or form is None or sealed is None:
+                return shown, None, "на сторінці немає форми входу"
+            try:
+                signed = passkey.sign(key, {"challenge": form.group(1), "rpId": html.unescape(form.group(2))}, base_url)
+            except passkey.PasskeyRefused as refused:
+                return shown, None, str(refused)
+            data = {"ceremony": sealed.group(1), "credential": json.dumps(signed.credential)}
+            return shown, client.post("/signin", data=data), ""
+
+    steps = _reach(profile, command, send)
+    if isinstance(steps, int):
+        return steps
+    shown, entered, refused = steps
+    print(f"GET /signin: код {shown.status_code}")
+    if entered is None:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 1
+    print(f"POST /signin: код {entered.status_code}")
+    location = entered.headers.get("location", "")
+    print(f"Location: {location or 'немає'}")
+    if entered.status_code != 303:
+        print(f"код сторінки: {_page_code(entered.text) or 'немає'}")
+        return 1
+    cookies = entered.headers.get_list("set-cookie")
+    if len(cookies) != 1:
+        print(f"cookie: {len(cookies)} (чекали одну)")
+        return 1
+    pair, *attributes = (part.strip() for part in cookies[0].split(";"))
+    name, _, value = pair.partition("=")
+    flags = {attribute.partition("=")[0].lower(): attribute.partition("=")[2] for attribute in attributes}
+    print(f"cookie: {name}")
+    print(f"HttpOnly: {'так' if 'httponly' in flags else 'ні'}")
+    print(f"Secure: {'так' if 'secure' in flags else 'ні'}")
+    print(f"SameSite: {flags.get('samesite', 'немає')}")
+    print(f"Path: {flags.get('path', 'немає')}")
+    print(f"строк: {'є' if 'max-age' in flags or 'expires' in flags else 'немає (сесія браузера)'}")
+    secure = config.load().base_url.startswith("https://")
+    expected = "__Host-vitryny" if secure else "vitryny"
+    print(f"назва cookie: {'як треба' if name == expected else 'не та'} ({expected})")
+    if _SECRET.fullmatch(value) is None:
+        print("значення cookie: не 32 байти base64url")
+        return 1
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        file.write(json.dumps({"cookie": name, "value": value}) + "\n")
+    print(f"збережено: .cache/vn/{profile}/pages/{key_name}.json (права 600)")
+    good = (
+        name == expected
+        and "httponly" in flags
+        and ("secure" in flags) == secure
+        and flags.get("samesite", "").lower() == "lax"
+        and flags.get("path") == "/"
+        and location == config.load().base_url + next_path
+    )
+    return 0 if good else 1
 
 
 def _reach[T](profile: str, command: str, send: Callable[[str], T]) -> T | int:

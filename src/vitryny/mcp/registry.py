@@ -12,6 +12,7 @@ from vitryny.auth.token import Access
 from vitryny.mcp import inputs
 from vitryny.mcp.about import about
 from vitryny.mcp.me import me
+from vitryny.mcp.page import my_page
 from vitryny.mcp.vocab import FIELD as VOCAB_FIELD
 from vitryny.mcp.vocab import vocab_list
 from vitryny.out.encode import Encoded, Value
@@ -44,6 +45,7 @@ TOOLS: dict[str, Tool] = {
             without_token=True,
         ),
         Tool(Fixed("tool.me.name"), Fixed("tool.me.description"), inputs.Schema({}), me),
+        Tool(Fixed("tool.my_page.name"), Fixed("tool.my_page.description"), inputs.Schema({}), my_page),
         Tool(
             Fixed("tool.vocab.name"),
             Fixed("tool.vocab.description"),

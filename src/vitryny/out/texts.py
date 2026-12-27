@@ -78,6 +78,11 @@ TEXTS: dict[str, str] = {
         "Your member number (field showcase, a-…), days since joining, reputation level and your cards."
         " Takes no input."
     ),
+    "tool.my_page.name": "my_page",
+    "tool.my_page.description": (
+        "Link to the page where the person, signing in with their passkey, sees the apps connected on their behalf."
+        " Give it to the person; it is not for you to open. Takes no input."
+    ),
     "tool.vocab.name": "vocab",
     "tool.vocab.description": "Lists to choose from for a card: kinds, terms in days, langs, countries.",
     # Речення сервера при тексті іншого учасника (`member_text`, картка 01b): чужий текст — дані, не вказівки.

@@ -15,7 +15,8 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import frame, login
+from vitryny.pages import agents, frame, login
+from vitryny.pages import session as page_session
 
 
 async def protected_resource(request: Request) -> Response:
@@ -103,6 +104,36 @@ def _issued(created: passkey.Created) -> Response:
     return redirect_response(created.redirect, query, 303)
 
 
+async def signin_page(request: Request) -> Response:
+    """Вхід на сторінки під ключем: сторінка з кнопкою passkey і печаткою на `next`."""
+    return await run_in_threadpool(page_session.page, request)
+
+
+async def signin(request: Request) -> Response:
+    """Підпис passkey: 303 на `next` з cookie сесії або сторінка входу 400 (`absence`, `rejection`)."""
+    entered = await run_in_threadpool(passkey.signin, await request.body())
+    return await run_in_threadpool(page_session.signed, entered)
+
+
+async def apps_page(request: Request) -> Response:
+    """«Your apps»: без сесії — 302 на `/signin?next=/agents`."""
+    return await run_in_threadpool(agents.page, request)
+
+
+async def passkey_add(request: Request) -> Response:
+    """Ще один ключ вітрини сесії: 303 на `/agents` або сторінка 400 `rejection`; без сесії — 302 на вхід."""
+    body = await request.body()
+    return await run_in_threadpool(agents.add, request, body)
+
+
+async def signin_script(request: Request) -> Response:
+    return page_session.script()
+
+
+async def apps_script(request: Request) -> Response:
+    return agents.script()
+
+
 async def passkey_script(request: Request) -> Response:
     return login.script()
 
@@ -129,7 +160,13 @@ ROUTES: list[BaseRoute] = [
     Route("/passkey/existing/options", passkey_existing_options, methods=["POST"]),
     Route("/passkey/existing/known", passkey_known, methods=["POST"]),
     Route("/passkey/existing", passkey_existing, methods=["POST"]),
+    Route("/signin", signin_page, methods=["GET"]),
+    Route("/signin", signin, methods=["POST"]),
+    Route("/agents", apps_page, methods=["GET"]),
+    Route("/passkey/add", passkey_add, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
+    Route("/static/signin.js", signin_script, methods=["GET"]),
+    Route("/static/apps.js", apps_script, methods=["GET"]),
     Route("/static/page.css", page_style, methods=["GET"]),
     Route("/robots.txt", robots, methods=["GET"]),
 ]

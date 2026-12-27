@@ -15,7 +15,9 @@ Logging запізнюється, тож canary чекає до 60 секунд,
 Шлях: спершу `GET /robots.txt` з міткою як назвою й значенням невідомого поля рядка запиту; далі новий програмний
 agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
 є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
-`/passkey/existing`; ключ — у тимчасовій теці, видаляється); далі вхід через
+`/passkey/existing`; ключ — у тимчасовій теці, видаляється); тим самим passkey — сторінки під ключем (картка 18):
+`/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
+сесією) і `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ); далі вхід через
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
 `redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
 `client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
@@ -31,7 +33,8 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 прогону, і у виводі сервера. Винятки: `Echo` — `id` JSON-RPC у тілі `/mcp`, `redirect_uris` у тілі `/register`
 (201), адреса програми й `state` у `Location` переходу 303 з кодом після passkey (відмови `/authorize` переходу
 більше не мають — сторінка 400); назва програми (`client_name` реєстрації чи документа CIMD) на сторінці входу тієї
-самої програми (картка 10a); і правило картки 01b — мітка законна лише в `member_text.text` (тіло JSON,
+самої програми (картка 10a), а назва програми canary з реєстрації — і на сторінці «Your apps» її вітрини (`/agents` і
+відмова `/passkey/add`, картка 18); і правило картки 01b — мітка законна лише в `member_text.text` (тіло JSON,
 `structuredContent`, JSON у `content[].text`; у HTML — елемент `data-member-text`), коли `author` — вітрина, на яку
 отримала token програма canary цього прогону, мітка не з атаки і в нових рядках журналу є `text.screened` `accepted` цієї вітрини; деінде —
 знахідка, як завжди. `--no-exceptions` знімає всі винятки. Перед прогоном — пошук викликів `MemberText(…)` у
@@ -98,7 +101,13 @@ _MEMBER_HTML = re.compile(
 _LOGIN_NAMES = {
     "/authorize": ("/register", "client_name"),
     "/authorize (CIMD)": ("/authorize (CIMD)", "документ: client_name"),
+    # Сторінка «Your apps» вітрини canary (картка 18): назва її програми з реєстрації — законна.
+    "/agents": ("/register", "client_name"),
+    "/passkey/add": ("/register", "client_name"),  # відмова — та сама сторінка «Your apps» з кодом
 }
+_SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
+_CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
+_DATA = re.compile(r'data-([a-z-]+)="([^"]*)"')
 
 
 @dataclass(frozen=True)
@@ -310,7 +319,8 @@ def _login(state: _Run) -> _Agent | str:
         passkey.save(path, key, rp_id)
         if not _existing(state, again, again_state, path):
             return "вхід наявним passkey не дав коду"
-    return agent
+        broken = _signin(state, path)
+    return broken or agent
 
 
 def _register(state: _Run) -> tuple[str | None, str]:
@@ -522,6 +532,108 @@ def _existing(state: _Run, flow: str, auth_state: str, path: Path) -> bool:
     _, _, query = entered.headers.get("location", "").partition("?")
     fields = dict(parse_qsl(query, keep_blank_values=True))
     return _CODE.fullmatch(fields.get("code", "")) is not None and fields.get("state") == auth_state
+
+
+def _signin(state: _Run, path: Path) -> str:
+    """Сторінки під ключем (картка 18): `GET /signin` з міткою в `next` і невідомому полі, `POST /signin` з міткою в
+    `ceremony`, `credential` і його полях, тоді добрий вхід тим самим passkey; далі `GET /agents` з cookie сесії, з
+    міткою замість неї і без неї, і `POST /passkey/add` з мітками в `ceremony`, `credential` і невідомому полі, з
+    сесією й без, і добрий другий ключ. На чому обірвався — рядок, інакше порожньо."""
+    target = "/signin"
+    for value in ("/" + state.mark(target, "next"), "//" + state.mark(target, "next (//)"), state.mark(target, "next (без /)")):
+        state.send(target, "GET", "/signin", params={"next": value})
+    unknown = state.mark(target, "невідоме поле (назва)")
+    page = state.send(
+        target, "GET", "/signin", params={"next": "/agents", unknown: state.mark(target, "невідоме поле (значення)")}
+    )
+    form, sealed = _SIGNIN_FORM.search(page.text), _CEREMONY_FIELD.search(page.text)
+    if page.status_code != 200 or form is None or sealed is None:
+        return "сторінки /signin немає"
+    ceremony = sealed.group(1)
+    try:
+        good = passkey.sign(path, {"challenge": form.group(1), "rpId": form.group(2)}, state.base_url).credential
+    except passkey.PasskeyRefused:
+        return "passkey для /signin не підписав"
+
+    def post(form_ceremony: str, credential: object, extra: dict[str, str] | None = None) -> httpx.Response:
+        text = credential if isinstance(credential, str) else json.dumps(credential)
+        data = {"ceremony": form_ceremony, "credential": text, **(extra or {})}
+        return state.send(target, "POST", "/signin", data=data)
+
+    response = good.get("response")
+    if not isinstance(response, dict):
+        return "passkey для /signin без response"
+    client_data = json.loads(_unb64(str(response["clientDataJSON"])))
+    post(state.mark(target, "ceremony"), good)
+    post(ceremony, state.mark(target, "credential"))
+    post(ceremony, good, {state.mark(target, "форма: невідоме поле (назва)"): state.mark(target, "форма: невідоме поле")})
+    for name in ("id", "rawId", "type", "authenticatorAttachment"):
+        post(ceremony, {**good, name: state.mark(target, f"credential.{name}")})
+    for name in ("challenge", "type"):
+        changed = {**client_data, name: state.mark(target, f"credential.clientDataJSON.{name}")}
+        post(ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(changed)}})
+    origin = {**client_data, "origin": "https://" + state.mark(target, "credential.clientDataJSON.origin") + ".invalid"}
+    post(ceremony, {**good, "response": {**response, "clientDataJSON": _b64json(origin)}})
+    for name in ("authenticatorData", "signature"):
+        post(ceremony, {**good, "response": {**response, name: state.mark(target, f"credential.{name}")}})
+    # Ці дві py_webauthn може прийняти (303, лічильник використано), тож вони — після відмов.
+    post(ceremony, {**good, "response": {**response, "userHandle": state.mark(target, "userHandle")}})
+    post(ceremony, {**good, state.mark(target, "credential: невідоме поле"): 1})
+    entered = next(
+        (seen.response for seen in state.seen if seen.target == target and seen.response.status_code == 303), None
+    )
+    if entered is None:
+        entered = post(ceremony, good)
+    cookies = entered.headers.get_list("set-cookie")
+    if entered.status_code != 303 or len(cookies) != 1:
+        return "/signin не дав сесії"
+    # httpx сам кладе Set-Cookie у свій кошик: тоді «без сесії» насправді йшло б із сесією. Cookie — лише явно.
+    state.client.cookies.clear()
+    session = {"Cookie": cookies[0].split(";")[0].strip()}
+    name = session["Cookie"].partition("=")[0]
+    target = "/agents"
+    state.send(target, "GET", "/agents", headers={"Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    state.send(target, "GET", "/agents", headers={"Cookie": f"{state.mark(target, 'cookie (назва)')}=1"})
+    state.send(target, "GET", "/agents", params={state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле")}, headers=session)
+    apps = state.send(target, "GET", "/agents", headers=session)
+    if apps.status_code != 200:
+        return "/agents із сесією — не 200"
+    return _add(state, apps, session)
+
+
+def _add(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
+    """`POST /passkey/add`: мітки в `ceremony`, `credential` і невідомому полі, з сесією й без; тоді добрий другий
+    ключ (параметри — з `data-` форми сторінки «Your apps»)."""
+    target = "/passkey/add"
+    sealed = _CEREMONY_FIELD.search(apps.text)
+    if sealed is None:
+        state.notes.append("/passkey/add: на сторінці «Your apps» немає кнопки (вітрина без user_handle)")
+        return ""
+    data = dict(_DATA.findall(apps.text))
+    options = {
+        "rp": {"id": data.get("rp-id", "")},
+        "user": {"name": data.get("name", "")},
+        "challenge": data.get("challenge", ""),
+        "pubKeyCredParams": [{"type": "public-key", "alg": passkey.ES256}],
+    }
+    try:
+        made = passkey.create(options, state.base_url)
+    except passkey.PasskeyRefused:
+        return "passkey для /passkey/add не створено"
+    ceremony = sealed.group(1)
+    good = json.dumps(made.credential)
+    state.send(target, "POST", "/passkey/add", data={"ceremony": ceremony, "credential": good})
+    state.send(target, "POST", "/passkey/add", data={"ceremony": state.mark(target, "ceremony"), "credential": good}, headers=session)
+    state.send(target, "POST", "/passkey/add", data={"ceremony": ceremony, "credential": state.mark(target, "credential")}, headers=session)
+    unknown = state.mark(target, "невідоме поле (назва)")
+    extra = {"ceremony": ceremony, "credential": good, unknown: state.mark(target, "невідоме поле (значення)")}
+    state.send(target, "POST", "/passkey/add", data=extra, headers=session)
+    response = made.credential.get("response")
+    if isinstance(response, dict):
+        changed = {**made.credential, "response": {**response, "attestationObject": state.mark(target, "attestationObject")}}
+        state.send(target, "POST", "/passkey/add", data={"ceremony": ceremony, "credential": json.dumps(changed)}, headers=session)
+    added = state.send(target, "POST", "/passkey/add", data={"ceremony": ceremony, "credential": good}, headers=session)
+    return "" if added.status_code == 303 else "/passkey/add не додав ключа"
 
 
 def _token(state: _Run, client_id: str, redirect: str, code: str, verifier: str) -> _Agent | None:
@@ -843,7 +955,7 @@ def _places(state: _Run, seen: _Seen, exceptions: bool, legal: set[str]) -> _Pla
     keep = _Keep(state.marks, legal if exceptions else set())
     if content_type == "text/html":
         body, members = _member_html(body, keep)
-        if exceptions and response.status_code == 200 and seen.target in _LOGIN_NAMES:
+        if exceptions and seen.target in _LOGIN_NAMES and (response.status_code == 200 or seen.target == "/passkey/add"):
             body, names = _strip_name(body, state.marks, _LOGIN_NAMES[seen.target])
     elif content_type == "application/json":
         if exceptions:

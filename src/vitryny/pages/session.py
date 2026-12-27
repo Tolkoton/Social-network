@@ -1,0 +1,128 @@
+"""Вхід на сторінки під ключем (`/signin`; картка 18; слова — Docs/page-words.md, «Вхід на сторінки під ключем»).
+
+`GET /signin?next=ШЛЯХ` — сторінка: заголовок «Sign in», рядок «This page is only for you…», порожній рядок стану
+`#status` (`role=status`, `tabindex=-1`), схований `#actions` з єдиною кнопкою «Sign in with a passkey»
+(`login.existing`), сховані рядки станів (`<p hidden data-state>`), `noscript` і форма на `POST /signin` з печаткою
+`ceremony` (`auth/passkey.py: signin_ceremony`), challenge, rp id і timeout — у `data-` форми (скрипт
+`static/signin.js` бере їх при завантаженні, `navigator.credentials.get` — перший await у кліку). `next` — лише наш
+шлях (`/` і знаки `Link`, не `//`); інакше `/agents`. Він лежить у печатці, тож POST його не міняє.
+Сторінка з cookie сесії, яка вже не жива, — `<main data-code="token">`: скрипт каже «Time’s up. Sign in again.»
+(Docs/page-words.md, «Сторінки відмов», `token`), cookie знято.
+
+`POST /signin` — та сама перевірка, що в `/passkey/existing` → сесія kind page (строк — `PAGE_SESSION_MINUTES`
+від останньої дії), cookie `__Host-vitryny` на https і `vitryny` на http (local): HttpOnly, Secure на https,
+SameSite=Lax, Path=/, без строку (сесія браузера; строк тримає сервер), і 303 на `next`. Невідомий passkey — та сама
+сторінка 400 з `data-code="absence"` («This passkey no longer works. Try another one.»; скрипт тоді шле
+`signalUnknownCredential`), поганий підпис, печатка чи вітрина не active — 400 з `data-code="rejection"` («You
+weren’t signed in…»). Обидві — з кнопкою, щоб спробувати ще раз (нова печатка на ту саму адресу повернення).
+
+`session(request)` — номер вітрини живої сесії з cookie (і пересуває `last_seen`) або None. `needed(path)` — 302 на
+`/signin?next=ШЛЯХ` для сторінки без сесії.
+"""
+
+import re
+from html import escape
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from starlette.requests import Request
+from starlette.responses import HTMLResponse, RedirectResponse, Response
+
+from vitryny.auth import passkey
+from vitryny.auth import session as sessions
+from vitryny.auth.flow import LIFETIME
+from vitryny.out.errors import ErrorCode
+from vitryny.out.values import Link
+from vitryny.pages import frame
+
+HOME = "/agents"
+_NEXT = re.compile(r"/(?!/)[A-Za-z0-9._~/-]{0,200}")
+_SCRIPT = (Path(__file__).parent / "static" / "signin.js").read_bytes()
+_STATES = ("cancel", "absence", "expired")
+_SECURE = "__Host-vitryny"
+_PLAIN = "vitryny"
+
+
+def cookie_name() -> str:
+    """Назва cookie сесії: `__Host-vitryny` на https (лише свій хост, Secure, Path=/), `vitryny` на http (local)."""
+    return _SECURE if _secure() else _PLAIN
+
+
+def session(request: Request) -> str | None:
+    """Номер вітрини (a-…) живої сесії з cookie запиту; немає, не жива чи вітрина не active — None."""
+    secret = request.cookies.get(cookie_name())
+    if secret is None:
+        return None
+    owner = sessions.showcase(secret)
+    return None if owner is None else owner.value
+
+
+def needed(path: str) -> Response:
+    """302 на сторінку входу з поверненням на `path` (наш шлях)."""
+    return RedirectResponse("/signin?next=" + next_path(path), status_code=302, headers=frame.HEADERS)
+
+
+def next_path(value: str | None) -> str:
+    """Куди повернути людину після входу: лише наш шлях — `/`, далі знаки `Link`, не `//`; інакше `/agents`."""
+    if value is not None and _NEXT.fullmatch(value) is not None:
+        return value
+    return HOME
+
+
+def page(request: Request) -> Response:
+    """200: сторінка входу; cookie сесії, що вже не жива, — з `data-code="token"` і знятою cookie."""
+    target = next_path(request.query_params.get("next"))
+    stale = request.cookies.get(cookie_name()) is not None and session(request) is None
+    response = _page(target, ErrorCode.TOKEN.value if stale else None, 200)
+    if stale:
+        response.delete_cookie(cookie_name(), path="/", secure=_secure(), httponly=True, samesite="lax")
+    return response
+
+
+def signed(entered: passkey.Session | passkey.Unsigned) -> Response:
+    """Відповідь на `POST /signin`: 303 на `next` з cookie сесії або сторінка входу 400 з кодом і новою печаткою на
+    ту саму адресу повернення (друга спроба веде туди само)."""
+    if isinstance(entered, passkey.Session):
+        response = RedirectResponse(Link(next_path(entered.next)).url, status_code=303, headers=frame.HEADERS)
+        response.set_cookie(
+            cookie_name(), entered.secret, path="/", secure=_secure(), httponly=True, samesite="lax"
+        )
+        return response
+    code = ErrorCode.ABSENCE if entered.missing else ErrorCode.REJECTION
+    return _page(next_path(entered.next or None), code.value, 400)
+
+
+def script() -> Response:
+    """`/static/signin.js` сторінки входу під ключем."""
+    return Response(_SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+def _page(target: str, code: str | None, status: int) -> HTMLResponse:
+    """Сторінка входу з новою печаткою на `target`; `code` — у `data-code` (скрипт скаже свій рядок)."""
+    ceremony = passkey.signin_ceremony(target)
+    lines = [
+        f"<h1>{frame.word('signin.title')}</h1>",
+        f"<p>{frame.word('signin.line')}</p>",
+        '<p id="status" role="status" tabindex="-1"></p>',
+        '<div id="actions" hidden>',
+        f'<p><button type="button" id="signin" class="primary">{frame.word("login.existing")}</button></p>',
+        "</div>",
+        *(f'<p hidden data-state="{state}">{frame.word("signin." + state)}</p>' for state in _STATES),
+        f'<p hidden data-state="unsupported">{frame.word("login.noscript")}</p>',
+        f"<noscript><p>{frame.word('login.noscript')}</p></noscript>",
+        (
+            f'<form id="signin-form" method="post" action="/signin" data-lifetime="{LIFETIME}"'
+            f' data-challenge="{escape(ceremony.challenge, quote=True)}"'
+            f' data-rp-id="{escape(ceremony.rp_id, quote=True)}" data-timeout="{ceremony.timeout}">'
+        ),
+        f'<input type="hidden" name="ceremony" value="{escape(ceremony.sealed, quote=True)}">',
+        '<input type="hidden" name="credential" value="">',
+        "</form>",
+        '<script src="/static/signin.js"></script>',
+    ]
+    main = "<main>" if code is None else f'<main data-code="{escape(code, quote=True)}">'
+    return HTMLResponse(frame.document("\n".join(lines) + "\n", main), status_code=status, headers=frame.HEADERS)
+
+
+def _secure() -> bool:
+    return urlsplit(Link("").url).scheme == "https"

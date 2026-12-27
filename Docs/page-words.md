@@ -1,8 +1,8 @@
 # Чернетка: слова сторінок для людей
 
-Стан: друга чернетка від 2026-12-27, за дорученням власника 2026-12-27: «Ту то логін. Візьми почитай гайди по ux і зроби простий мінімум кнопок». Розділи «Слова для всіх сторінок», «Сторінка входу (OAuth)» і «Сторінки відмов входу» картка 10a будує за цим дорученням; власник може змінити їх будь-коли. Картка 10b за тим самим дорученням доробила ці розділи після перевірки на канві (рядок стану, хост жирним, порядок рядків, нові слова) і дописала пропозиції в розділи нижче. Решта розділів чекає «так» власника; після «так» слова переходять у `pages/words.py` (Docs/conventions.md, «Правила»).
+Стан: друга чернетка від 2026-12-27, за дорученням власника 2026-12-27: «Ту то логін. Візьми почитай гайди по ux і зроби простий мінімум кнопок». Розділи «Слова для всіх сторінок», «Сторінка входу (OAuth)» і «Сторінки відмов входу» картка 10a будує за цим дорученням; власник може змінити їх будь-коли. Картка 10b за тим самим дорученням доробила ці розділи після перевірки на канві (рядок стану, хост жирним, порядок рядків, нові слова) і дописала пропозиції в розділи нижче. Решта розділів чекає «так» власника; після «так» слова переходять у `pages/words.py` (Docs/conventions.md, «Правила»). Рядки з позначкою «погоджено 2026-12-27 (канва)» «так» уже мають: власник 2026-12-27 затвердив канву сторінок Es8R5G56igYjR4UjphBcG6, ряд C (Docs/answers.md), — вони не чекають «так»; решта рядків тих самих розділів лишається пропозицією.
 
-Мова (картка 10c, власник 2026-12-27: «Ну добре, але то все має бути англійською.» і «на серваку воно має бути англійською для людей»): колонка **English** іде на сервер, українська — переклад для власника. Розділи «Сторінка входу (OAuth)» і «Сторінки відмов входу» в колонці English — дослівно те, що лежить у `pages/words.py`. Англійські слова решти розділів — пропозиція, як і українські поруч: чекають «так». Назва мережі англійською — Connect by Interests, вітрина — point of interest, у множині points of interest (картка 10d, власник 2026-12-27).
+Мова (картка 10c, власник 2026-12-27: «Ну добре, але то все має бути англійською.» і «на серваку воно має бути англійською для людей»): колонка **English** іде на сервер, українська — переклад для власника. Розділи «Сторінка входу (OAuth)» і «Сторінки відмов входу» в колонці English — дослівно те, що лежить у `pages/words.py`. Англійські слова решти розділів — пропозиція, як і українські поруч: чекають «так», крім рядків з позначкою «погоджено 2026-12-27 (канва)» — їхня колонка English лежить у `pages/words.py` дослівно і «так» не чекає. Назва мережі англійською — Connect by Interests, вітрина — point of interest, у множині points of interest (картка 10d, власник 2026-12-27).
 
 Позначки: **з Docs** — дослівно з Docs/flow.md чи Docs/architecture.md; **пропозиція** — написали ми, чекає «так»; **гайд: URL** — настанова, на якій стоїть рішення.
 `{…}` — місце, яке сервер заповнює сам: назва програми, адреса, число, дата.
@@ -76,9 +76,9 @@
 
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
-| Заголовок | Вхід | Sign in | пропозиція |
-| Під заголовком | Ця сторінка лише для тебе. Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана. | This page is only for you. Your phone or computer will ask for your face, fingerprint or screen lock. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
-| Кнопка (єдина) | Увійти з ключем доступу | Sign in with a passkey | пропозиція; гайд: https://developer.chrome.com/docs/identity/ux-quick-signins, https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
+| Заголовок | Вхід | Sign in | погоджено 2026-12-27 (канва) |
+| Під заголовком | Ця сторінка лише для тебе. Телефон чи комп'ютер попросить обличчя, відбиток пальця чи код екрана. | This page is only for you. Your phone or computer will ask for your face, fingerprint or screen lock. | погоджено 2026-12-27 (канва); гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
+| Кнопка (єдина) | Увійти з ключем доступу | Sign in with a passkey | погоджено 2026-12-27 (канва) (у `pages/words.py` — `login.existing`); гайд: https://developer.chrome.com/docs/identity/ux-quick-signins, https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
 | Коли вхід минув | Час вийшов. Увійди знову. | Time’s up. Sign in again. | пропозиція; гайд: https://design.homeoffice.gov.uk/design-system/patterns/help-users-to/manage-service-timing-out |
 | Людина скасувала вхід | Вхід не відбувся. Ключ на іншому пристрої? У вікні входу вибери інший пристрій. | You weren’t signed in. Passkey on another device? In the sign-in window, choose another device. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: FIDO (вище) |
 | Сервер не знає ключа | Цей ключ доступу більше не працює. Спробуй інший. | This passkey no longer works. Try another one. | пропозиція; гайд: https://developer.chrome.com/docs/identity/webauthn-signal-api |
@@ -89,18 +89,18 @@
 
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
-| Заголовок | Мої програми | My apps | пропозиція (у Docs — «Мої agents»; питання власникові) |
+| Заголовок | Мої програми | Your apps | погоджено 2026-12-27 (канва) (у Docs — «Мої agents»; адреса сторінки — `/agents`) |
 | Рядок списку, перший | `{назва програми}` (для Muse — «Muse (через код)») | `{app name}` (for Muse — “Muse (via code)”) | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
-| Рядок списку, другий | Востаннє працювала: `{27 грудня 2026}` | Last active: `{27 December 2026}` | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (дату пишемо словами) |
-| Кнопка в рядку (обведена, з aria-label «Вимкнути `{назва програми}`») | Вимкнути | Turn off (aria-label “Turn off `{app name}`”) | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://support.google.com/accounts/answer/13533235 |
+| Рядок списку, другий | Востаннє працювала: `{27 грудня 2026}` | Last active: `{27 December 2026}` | погоджено 2026-12-27 (канва) (дату пишемо словами) |
+| Кнопка в рядку (обведена, з aria-label «Вимкнути `{назва програми}`») | Вимкнути | Disconnect (aria-label “Disconnect `{app name}`”) | погоджено 2026-12-27 (канва); гайд: https://support.google.com/accounts/answer/13533235 |
 | Підтвердження в тому самому рядку (блок у рамці, як рядок стану) | Вимкнути «`{назва програми}`»? Програма одразу втратить доступ. Твої вітрини й картки лишаться, а підключити її знову можна будь-коли. | Turn off “`{app name}`”? The app will lose access right away. Your points of interest and cards will stay, and you can connect it again any time. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
 | Кнопка підтвердження (головна, залита; не червона) | Вимкнути | Turn off | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: NN/g (той самий), https://design-system.service.gov.uk/components/button/ |
 | Поруч — кнопка, що виглядає як посилання | Скасувати | Cancel | пропозиція |
 | Після вимкнення, зверху | Програму «`{назва програми}`» вимкнено. | “`{app name}`” turned off. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://design-patterns.service.justice.gov.uk/patterns/confirm-an-action/ |
 | Порожній список | Жодної програми не підключено. | No apps connected. | пропозиція |
-| Коли жоден ключ не синхронізується | Твій ключ доступу збережено лише на одному пристрої. Додай ще один, щоб не загубити вхід. | Your passkey is saved on only one device. Add another one so you don’t lose access. | пропозиція; гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
-| Друга кнопка (обведена) | Додати ключ доступу на іншому пристрої | Add a passkey on another device | пропозиція; гайд: Google (той самий) |
-| Посилання внизу | Видалити мене з Мережі вітрин | Remove me from Connect by Interests | пропозиція; гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
+| Коли жоден ключ не синхронізується | Твій ключ доступу збережено лише на одному пристрої. Додай ще один, щоб не загубити вхід. | Your passkey is saved on one device only. Add another so you don’t lose access. | погоджено 2026-12-27 (канва); гайд: https://developers.google.com/identity/passkeys/ux/user-journeys |
+| Друга кнопка (обведена) | Додати ключ доступу на іншому пристрої | Add a passkey on another device | погоджено 2026-12-27 (канва); гайд: Google (той самий) |
+| Посилання внизу | Видалити мене з Мережі вітрин | Remove me from Connect by Interests | погоджено 2026-12-27 (канва); гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
 
 ## Видалити мене з Мережі вітрин (окрема сторінка під ключем)
 
