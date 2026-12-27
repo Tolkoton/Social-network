@@ -23,14 +23,27 @@ class Settings:
     database_url: str
     region: str
     armor_image_location: str
+    gcp_project: str
+    cloudsql_instance: str
+    db_name: str
+    db_iam_user: str
+    quarantine_bucket: str
+    originals_bucket: str
+    armor_template: str
+    collection_prefix: str
+    embedding_model: str
+    embedding_dim: int | None
+    impersonate_sa: str
 
 
 def load(environ: Mapping[str, str] = os.environ) -> Settings:
-    """Settings зі змінних BASE_URL, DATABASE_URL, REGION, ARMOR_IMAGE_LOCATION.
+    """Settings зі змінних BASE_URL, DATABASE_URL, REGION, ARMOR_IMAGE_LOCATION і назв ресурсів Google.
 
-    Порожні BASE_URL і DATABASE_URL приймає. Відмовляє (ConfigRefused), коли REGION не europe-west3,
-    ARMOR_IMAGE_LOCATION не eu, або непорожній BASE_URL — не https://ХОСТ і не http://localhost:ПОРТ
-    чи http://127.0.0.1:ПОРТ (без шляху).
+    Назви ресурсів (GCP_PROJECT, CLOUDSQL_INSTANCE, DB_NAME, DB_IAM_USER, QUARANTINE_BUCKET, ORIGINALS_BUCKET,
+    ARMOR_TEMPLATE, COLLECTION_PREFIX, EMBEDDING_MODEL, EMBEDDING_DIM, IMPERSONATE_SA), BASE_URL і DATABASE_URL
+    порожніми приймає. Відмовляє (ConfigRefused), коли REGION не europe-west3, ARMOR_IMAGE_LOCATION не eu,
+    непорожній BASE_URL — не https://ХОСТ і не http://localhost:ПОРТ чи http://127.0.0.1:ПОРТ (без шляху),
+    або непорожній EMBEDDING_DIM — не додатне ціле.
     """
     base_url = environ.get("BASE_URL", "")
     database_url = environ.get("DATABASE_URL", "")
@@ -42,11 +55,25 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         raise ConfigRefused(f"ARMOR_IMAGE_LOCATION не {ARMOR_IMAGE_LOCATION}")
     if base_url and not _valid_base_url(base_url):
         raise ConfigRefused("BASE_URL не https://ХОСТ і не http://localhost:ПОРТ чи http://127.0.0.1:ПОРТ (без шляху)")
+    embedding_dim = environ.get("EMBEDDING_DIM", "")
+    if embedding_dim and (not embedding_dim.isascii() or not embedding_dim.isdigit() or int(embedding_dim) < 1):
+        raise ConfigRefused("EMBEDDING_DIM не додатне ціле")
     return Settings(
         base_url=base_url,
         database_url=database_url,
         region=region,
         armor_image_location=armor_image_location,
+        gcp_project=environ.get("GCP_PROJECT", ""),
+        cloudsql_instance=environ.get("CLOUDSQL_INSTANCE", ""),
+        db_name=environ.get("DB_NAME", ""),
+        db_iam_user=environ.get("DB_IAM_USER", ""),
+        quarantine_bucket=environ.get("QUARANTINE_BUCKET", ""),
+        originals_bucket=environ.get("ORIGINALS_BUCKET", ""),
+        armor_template=environ.get("ARMOR_TEMPLATE", ""),
+        collection_prefix=environ.get("COLLECTION_PREFIX", ""),
+        embedding_model=environ.get("EMBEDDING_MODEL", ""),
+        embedding_dim=int(embedding_dim) if embedding_dim else None,
+        impersonate_sa=environ.get("IMPERSONATE_SA", ""),
     )
 
 

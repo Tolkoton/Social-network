@@ -1,0 +1,25 @@
+# Профіль dev для `vn --at dev`: проєкт Google Cloud vitryny-dev-481925 (картка 02, запит deploy/002-gcp-dev.md).
+# DATABASE_URL тут не лежить: vn бере його з .env у корені (кладе Сонько). Та сама назва в .env має те саме значення.
+[env]
+GCP_PROJECT = "vitryny-dev-481925"
+REGION = "europe-west3"
+ARMOR_IMAGE_LOCATION = "eu"
+BASE_URL = ""  # дасть картка 14
+CLOUDSQL_INSTANCE = "vitryny-dev-481925:europe-west3:vitryny-dev"
+DB_NAME = "vitryny"
+DB_IAM_USER = "vitryny-run@vitryny-dev-481925.iam"
+QUARANTINE_BUCKET = "vitryny-dev-481925-vitryny-dev-quarantine"
+ORIGINALS_BUCKET = "vitryny-dev-481925-vitryny-dev-originals"
+ARMOR_TEMPLATE = "vitryny-dev"
+COLLECTION_PREFIX = "vitryny-dev"
+EMBEDDING_MODEL = ""  # поверне Сонько за deploy/002, запише картка 04
+EMBEDDING_DIM = ""  # поверне Сонько за deploy/002, запише картка 04
+
+# Змінна середовища → назва секрету в Secret Manager. Значень тут немає.
+[secrets]
+SIGNING_KEY = "vitryny-dev-signing-key"
+
+# До Google vn іде як vitryny-ops (impersonation, без ключів). IAM-користувача бази для нього немає:
+# у базу vn ходить з DATABASE_URL у .env.
+[ops]
+ops_account = "vitryny-ops@vitryny-dev-481925.iam.gserviceaccount.com"

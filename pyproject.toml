@@ -4,6 +4,14 @@ version = "0.1.0"
 description = "Мережа вітрин: сервер для agents і людей"
 requires-python = ">=3.12"
 dependencies = [
+    "cloud-sql-python-connector>=1.24.4",
+    "google-auth>=2.63.7",
+    "google-cloud-logging>=3.17.3",
+    "google-cloud-modelarmor>=0.7.5",
+    "google-cloud-secret-manager>=2.34.0",
+    "google-cloud-storage>=3.18.2",
+    "google-cloud-vectorsearch>=0.11.7",
+    "google-genai>=3.12.0",
     "httpx>=0.29.0",
     "starlette>=1.11.2",
     "uvicorn>=0.58.0",

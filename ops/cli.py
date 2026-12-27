@@ -1,4 +1,4 @@
-"""`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml і .env з кореня йдуть у змінні середовища."""
+"""`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml і .env з кореня йдуть у змінні середовища, [ops] ops_account — у IMPERSONATE_SA."""
 
 import argparse
 import json
@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 import httpx
 import uvicorn
 
+from ops import ready
 from vitryny.base import config
 from vitryny.web.app import create_app
 
@@ -31,7 +32,10 @@ def main() -> None:
     at = argparse.ArgumentParser(add_help=False)
     at.add_argument("--at", choices=PROFILES, default=argparse.SUPPRESS, help="профіль: local (типово) чи dev")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("about", parents=[at], help="профіль, адреса, регіон, база; дві перевірки відмови config.load")
+    about = commands.add_parser(
+        "about", parents=[at], help="профіль, адреса, регіон, база, назви ресурсів Google; дві перевірки відмови config.load"
+    )
+    about.add_argument("--ready", action="store_true", help="як vitryny-ops спитати Google, чи є кожен ресурс профілю")
     commands.add_parser("serve", parents=[at], help="сервер create_app в uvicorn на хості й порті з BASE_URL, без журналу запитів")
     call = commands.add_parser("call", parents=[at], help="запит до сервера: код, Location, Content-Type, тіло JSON")
     call.add_argument("method", metavar="МЕТОД", help="GET, POST, …")
@@ -50,12 +54,12 @@ def main() -> None:
     mcp.add_argument("--as", dest="agent", metavar="ІМ'Я", help="token з .cache/vn/ПРОФІЛЬ/agents/ІМ'Я.json")
     args = parser.parse_args()
     try:
-        _apply_profile(args.at)
+        secrets = _apply_profile(args.at)
     except ProfileRefused as refused:
         print(f"vn: {refused}", file=sys.stderr)
         sys.exit(2)
     if args.command == "about":
-        sys.exit(_about(args.at))
+        sys.exit(_about(args.at, secrets, args.ready))
     if args.command == "serve":
         sys.exit(_serve())
     if args.command == "call":
@@ -68,23 +72,40 @@ class ProfileRefused(Exception):
     """Профіль чи .env не годяться: немає файлу профілю, немає [env], .env не розбирається чи суперечить профілю."""
 
 
+def _strings(profile: str, table: object, section: str) -> dict[str, str]:
+    """Таблиця профілю, де всі значення — рядки; таблиці немає — порожньо."""
+    if table is None:
+        return {}
+    if not isinstance(table, dict):
+        raise ProfileRefused(f"у deploy/{profile}.toml [{section}] — не таблиця")
+    for name, value in table.items():
+        if not isinstance(value, str):
+            raise ProfileRefused(f"у deploy/{profile}.toml [{section}] {name} — не рядок")
+    return dict(table)
+
+
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
 
 
-def _apply_profile(profile: str) -> None:
+def _apply_profile(profile: str) -> dict[str, str]:
     """[env] з deploy/ПРОФІЛЬ.toml і рядки .env з кореня — у os.environ; DATABASE_URL — лише з .env (немає — порожньо).
 
+    [ops] ops_account — у IMPERSONATE_SA. Повертає [secrets]: змінна → назва секрету (без значень).
     Та сама назва з різним значенням у профілі й .env — відмова: пріоритету немає, щоб розбіжність не сховалася.
     """
     path = ROOT / "deploy" / f"{profile}.toml"
     if not path.is_file():
         raise ProfileRefused(f"немає профілю deploy/{profile}.toml")
-    env = tomllib.loads(path.read_text(encoding="utf-8")).get("env")
-    if not isinstance(env, dict):
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data.get("env"), dict):
         raise ProfileRefused(f"у deploy/{profile}.toml немає [env]")
-    for name, value in env.items():
-        if not isinstance(value, str):
-            raise ProfileRefused(f"у deploy/{profile}.toml [env] {name} — не рядок")
+    env = _strings(profile, data["env"], "env")
+    secrets = _strings(profile, data.get("secrets"), "secrets")
+    ops_account = _strings(profile, data.get("ops"), "ops").get("ops_account", "")
+    if "IMPERSONATE_SA" in env:
+        raise ProfileRefused("IMPERSONATE_SA — лише з [ops] ops_account")
+    if ops_account:
+        env["IMPERSONATE_SA"] = ops_account
     if "DATABASE_URL" in env:
         raise ProfileRefused("DATABASE_URL — лише в .env")
     dotenv = _read_dotenv(ROOT / ".env")
@@ -94,6 +115,7 @@ def _apply_profile(profile: str) -> None:
     os.environ.update(env)
     os.environ.update(dotenv)
     os.environ["DATABASE_URL"] = dotenv.get("DATABASE_URL", "")
+    return secrets
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
@@ -116,8 +138,11 @@ def _read_dotenv(path: Path) -> dict[str, str]:
     return values
 
 
-def _about(profile: str) -> int:
-    """Друкує середовище без секретів і дві відмови; код 1, якщо котрась не відбулася."""
+def _about(profile: str, secrets: dict[str, str], check_ready: bool) -> int:
+    """Друкує середовище без секретів і дві відмови; код 1, якщо котрась не відбулася.
+
+    З --ready далі питає Google як vitryny-ops (ops/ready.py); код 1, якщо чогось немає.
+    """
     try:
         settings = config.load()
     except config.ConfigRefused as refused:
@@ -129,6 +154,19 @@ def _about(profile: str) -> int:
     print(f"регіон: {settings.region}")
     print(f"ARMOR_IMAGE_LOCATION: {settings.armor_image_location}")
     print(f"база: {_database(settings.database_url)}")
+    print(f"проєкт: {settings.gcp_project or 'порожньо'}")
+    print(f"Cloud SQL: {settings.cloudsql_instance or 'порожньо'}")
+    print(f"база в Cloud SQL: {settings.db_name or 'порожньо'}")
+    print(f"IAM-користувач бази: {settings.db_iam_user or 'порожньо'}")
+    print(f"бакет карантину: {settings.quarantine_bucket or 'порожньо'}")
+    print(f"бакет оригіналів: {settings.originals_bucket or 'порожньо'}")
+    print(f"шаблон Model Armor: {settings.armor_template or 'порожньо'}")
+    print(f"колекції: {', '.join(ready.collections(settings)) if settings.collection_prefix else 'порожньо'}")
+    print(f"модель: {settings.embedding_model or 'порожньо'}")
+    print(f"розмір вектора: {settings.embedding_dim or 'порожньо'}")
+    for variable, secret in secrets.items():
+        print(f"секрет {variable}: {secret}")
+    print(f"до Google як: {settings.impersonate_sa or 'облікові дані середовища'}")
     code = 0
     for name, wrong in (("REGION", "us-central1"), ("ARMOR_IMAGE_LOCATION", "us")):
         try:
@@ -138,6 +176,8 @@ def _about(profile: str) -> int:
         else:
             print(f"не відмовила: {name}={wrong}")
             code = 1
+    if check_ready:
+        code = max(code, ready.run(settings, secrets))
     return code
 
 
