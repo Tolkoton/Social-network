@@ -109,7 +109,9 @@ TEXTS: dict[str, str] = {
         "Propose an idea for the Workshop in your own words: topic (a code from topics), words (the idea, no links"
         " or markup) and lang (the language you wrote it in; the server does not guess). Optional: version_of (an"
         " idea number) or combines (two different idea numbers)."
-        " To propose a new topic, add an idea in w.showcases. Returns the idea number and its state."
+        " To propose a new topic, add an idea in w.showcases. Returns the idea number, its state and similar"
+        " open or voting ideas (idea number and similarity 0-100): make a version or a combination instead of a"
+        " duplicate."
     ),
     "tool.ideas.name": "ideas",
     "tool.ideas.description": (

@@ -31,6 +31,7 @@ dev = [
     "cbor2>=6.3.0",
     "babel>=2.19.0",
     "pycountry>=26.2.16",
+    "types-protobuf>=7.37.0.20261227",
 ]
 
 [build-system]

@@ -14,6 +14,7 @@ from vitryny.auth.token import Access
 from vitryny.human.put import LANGS
 from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, Refusal
+from vitryny.retrieval.client import RetrievalFailed
 from vitryny.store import db
 from vitryny.workshop import ideas as workshop
 from vitryny.workshop import votes
@@ -37,8 +38,18 @@ def idea_add(access: Access | None, arguments: Mapping[str, object]) -> Value | 
     if access is None:
         raise NoAccess("idea_add: без token")
     # Відмова Model Armor теж фіксує транзакцію: рядок `human_text` і подія `text.screened` лишаються (картка 55).
-    with db.connect() as conn, db.transaction(conn) as tx:
-        return workshop.add(tx, access.showcase, access.client, arguments)
+    # Вектор — між транзакціями: виклики Google не йдуть під замком журналу (Docs/conventions.md, «Журнал»).
+    with db.connect() as conn:
+        with db.transaction(conn) as tx:
+            screened = workshop.screen(tx, access.showcase, arguments)
+        if isinstance(screened, Refusal):
+            return screened
+        try:
+            vector = workshop.vector(screened)
+            with db.transaction(conn) as tx:
+                return workshop.add(tx, access.showcase, access.client, screened, vector)
+        except RetrievalFailed:
+            return Refusal(ErrorCode.FAULT)
 
 
 def ideas(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:

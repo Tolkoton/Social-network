@@ -39,6 +39,8 @@ from vitryny.out.texts import TEXTS
 from vitryny.out.values import Code, Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
+from vitryny.retrieval import client as retrieval_client
+from vitryny.retrieval import collections as retrieval_collections
 from vitryny.settings.start import ARMOR_MAX_CHARS, TOPICS
 from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
@@ -339,6 +341,11 @@ def main() -> None:
     human_text.add_argument("text", nargs="?", metavar="ТЕКСТ", help="слова, як їх написала б людина")
     human_text.add_argument("--chars", type=_positive, metavar="N", help="слова з N літер, складені самим vn")
     human_text.add_argument("--sample", choices=("html",), help="html — текст з розміткою, складений самим vn")
+    retrieval = commands.add_parser("retrieval", help="колекції Agent Retrieval: status")
+    retrieval_commands = retrieval.add_subparsers(dest="retrieval_command", required=True)
+    retrieval_commands.add_parser(
+        "status", parents=[at], help="скільки об'єктів у кожній із шести колекцій; збій Google — код 1"
+    )
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
     backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token, showcase")
@@ -409,6 +416,8 @@ def main() -> None:
         sys.exit(_human_put(args.at, args.agent, given, args.lang, args.purpose))
     if args.command == "local" and args.backdate_command == "showcase":
         sys.exit(_backdate_showcase(args.at, args.agent, args.days))
+    if args.command == "retrieval":
+        sys.exit(_retrieval_status())
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -2127,6 +2136,21 @@ def _letters(count: int) -> str:
 
 # Текст `vn human put --sample html`: розмітка, якої `base/plain.py: fault` не пропускає.
 _SAMPLE_HTML = "Привіт, <b>друзі</b>! Пишіть &amp; заходьте"
+
+
+def _retrieval_status() -> int:
+    """Рядок на колекцію: назва, вид і скільки об'єктів, або «немає: причина»; хоч одна відмова — код 1."""
+    code = 0
+    for kind in retrieval_client.KINDS:
+        try:
+            name = retrieval_client.collection(kind).rsplit("/", 1)[-1]
+            total = retrieval_collections.count(kind)
+        except retrieval_client.RetrievalFailed as failed:
+            print(f"колекція {kind}: немає: {failed}")
+            code = 1
+        else:
+            print(f"колекція {name} ({kind}): об'єктів {total}")
+    return code
 
 
 def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: str) -> int:
