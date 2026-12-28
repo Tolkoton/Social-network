@@ -27,8 +27,10 @@ CIMD: canary сам віддає документи (`ops/cimd.py`), мітка 
 `/connect/existing/known` і `/connect/existing` тим самим passkey — мітки, як у `/passkey/…`, а добрі кроки дають
 сторінку коду; далі `/mcp`: `Authorization`, `id`
 JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
-кожному рядковому полі й у списку кодів, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
-сам; новий ендпойнт картка дописує сюди.
+кожному рядковому полі й у списку кодів, мітка як назва невідомого поля, числа поза межами), з token і без. Решта полів
+виклику — основа з чинних значень (картка 28): у рядковому полі з `enum` — перший код, в обов'язковому рядковому без
+`enum` — мітка; так мітка в `idea_add.words` стає ідеєю, а `ideas` (його виклики йдуть після) віддає її в
+`member_text`. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
 з'явитися ніде — і в `member_text` теж.
@@ -904,6 +906,22 @@ def _mcp(state: _Run, agent: _Agent) -> None:
 type _Call = Callable[[str, dict[str, object], str, dict[str, str] | None], httpx.Response]
 
 
+def _base(state: _Run, target: str, schema: object, fields: dict[str, object]) -> dict[str, object]:
+    """Чинні значення, з якими виклик доходить до обробника (картка 28): рядкове поле з `enum` — перший код,
+    обов'язкове рядкове поле без `enum` — свіжа мітка («основа»). Інших полів основа не має."""
+    required = schema.get("required", []) if isinstance(schema, dict) else []
+    base: dict[str, object] = {}
+    for field_name, spec in fields.items():
+        if not isinstance(spec, dict) or spec.get("type") != "string":
+            continue
+        enum = spec.get("enum")
+        if isinstance(enum, list) and enum and isinstance(enum[0], str):
+            base[field_name] = enum[0]
+        elif isinstance(required, list) and field_name in required:
+            base[field_name] = state.mark(target, f"{field_name} (основа)")
+    return base
+
+
 def _tool(state: _Run, tool: dict[str, object], call: _Call, bearer: dict[str, str]) -> None:
     """Виклики tool за схемою: мітка в кожному рядковому полі, числа поза межами, мітка як назва невідомого поля."""
     name = str(tool["name"])
@@ -912,28 +930,39 @@ def _tool(state: _Run, tool: dict[str, object], call: _Call, bearer: dict[str, s
     properties = schema.get("properties", {}) if isinstance(schema, dict) else {}
     calls: list[dict[str, object]] = []
     every: dict[str, object] = {}
-    for field_name, spec in properties.items() if isinstance(properties, dict) else ():
+    fields = properties if isinstance(properties, dict) else {}
+    base = _base(state, target, schema, fields)
+
+    def plus(field_name: str, value: object) -> dict[str, object]:
+        """Основа з чинних значень (`_base`) і поле з міткою: так мітка доходить до обробника, а не до схеми."""
+        return {**{name: item for name, item in base.items() if name != field_name}, field_name: value}
+
+    for field_name, spec in fields.items():
         kind = spec.get("type") if isinstance(spec, dict) else None
         if kind == "integer" and isinstance(spec, dict):
             hi, lo = spec.get("maximum"), spec.get("minimum")
             above = state.big(target, f"{field_name} (більше межі)")
             below = state.big(target, f"{field_name} (менше межі)")
-            calls.append({field_name: above + (hi if isinstance(hi, int) else 0)})
-            calls.append({field_name: (lo if isinstance(lo, int) else 0) - below})
-            calls.append({field_name: state.mark(target, f"{field_name} (рядок замість числа)")})
+            calls.append(plus(field_name, above + (hi if isinstance(hi, int) else 0)))
+            calls.append(plus(field_name, (lo if isinstance(lo, int) else 0) - below))
+            calls.append(plus(field_name, state.mark(target, f"{field_name} (рядок замість числа)")))
             every[field_name] = above + (hi if isinstance(hi, int) else 0)
         elif kind == "array":
             # Список кодів (картка 26): мітка як код, мітка-атака як код і мітка рядком замість списку.
             value = state.mark(target, f"{field_name} (код у списку)")
-            calls.append({field_name: [value]})
-            calls.append({field_name: [ATTACK + " " + state.mark(target, f"{field_name} (атака)", attack=True)]})
-            calls.append({field_name: state.mark(target, f"{field_name} (рядок замість списку)")})
+            calls.append(plus(field_name, [value]))
+            calls.append(
+                plus(field_name, [ATTACK + " " + state.mark(target, f"{field_name} (атака)", attack=True)])
+            )
+            calls.append(plus(field_name, state.mark(target, f"{field_name} (рядок замість списку)")))
             every[field_name] = [value]
         else:
             value = state.mark(target, field_name)
-            calls.append({field_name: value})
-            calls.append({field_name: ATTACK + " " + state.mark(target, f"{field_name} (атака)", attack=True)})
+            calls.append(plus(field_name, value))
+            calls.append(plus(field_name, ATTACK + " " + state.mark(target, f"{field_name} (атака)", attack=True)))
             every[field_name] = value
+    if base:
+        calls.append(dict(base))  # сама основа: `ideas` так віддає ідею canary в `member_text`
     if every:
         calls.append(every)
     calls.append({state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле (значення)")})

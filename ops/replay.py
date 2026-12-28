@@ -31,6 +31,7 @@ _ERASED = "erased"
 # codes setting.changed (картка 23): важіль v.…, хто by.…, для вибору — x.…
 _LEVER, _BY, _CHOICE = "v.", "by.", "x."
 _TOPIC = "w."  # codes subscription.changed (картка 26): теми
+_IDEA_OPEN = "open"  # стан нової ідеї (картка 28): інших подій зміни стану ще немає
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,20 @@ class Setting:
 
 
 @dataclass
+class Idea:
+    showcase: str
+    topic: str
+    lever: str | None
+    value: int | str | None
+    words: str
+    lang: str
+    version_of: int | None
+    combines: list[int] | None
+    state: str
+    created_at: datetime
+
+
+@dataclass
 class State:
     events: int = 0
     showcases: dict[str, Showcase] = field(default_factory=dict)
@@ -95,6 +110,7 @@ class State:
     texts: dict[str, HumanText] = field(default_factory=dict)  # h- → вітрина, вид, стан, час (самих слів немає)
     settings: dict[tuple[str, int], Setting] = field(default_factory=dict)  # (важіль, версія) → значення, хто, ідея
     subscriptions: dict[tuple[str, str], datetime] = field(default_factory=dict)  # (a-, w.…) → коли підписалася
+    ideas: dict[int, Idea] = field(default_factory=dict)  # номер ідеї → вітрина, тема, важіль, h-, мова, зв'язки, стан
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -245,6 +261,44 @@ def _subscription_changed(state: State, event: Event) -> None:
         state.subscriptions.setdefault((event.showcase, code), event.at)
 
 
+def _idea_added(state: State, event: Event) -> None:
+    """Нова ідея (картка 28): тема, важіль і вибір — за префіксом codes, мова — код без префікса; h- з refs; номер,
+    число й зв'язки — з nums. Стан — `open`."""
+    topic = next((code for code in event.codes if code.startswith(_TOPIC)), None)
+    lever = next((code for code in event.codes if code.startswith(_LEVER)), None)
+    chosen = next((code for code in event.codes if code.startswith(_CHOICE)), None)
+    lang = next((code for code in event.codes if not code.startswith((_TOPIC, _LEVER, _CHOICE))), None)
+    number, words = _int(event.nums.get("idea")), _ref(event, "h")
+    if event.showcase is None or _ref(event, "k") is None or topic is None or lang is None:
+        _bad(state, event, "без showcase, k-, теми чи мови")
+        return
+    if number is None or words is None:
+        _bad(state, event, "без номера чи h-")
+        return
+    if number in state.ideas:
+        _bad(state, event, "ідея вдруге")
+        return
+    count = _int(event.nums.get("value"))
+    value: int | str | None = count if count is not None else chosen
+    if (lever is None) != (value is None):
+        _bad(state, event, "важіль без значення")
+        return
+    first, second = _int(event.nums.get("combines_1")), _int(event.nums.get("combines_2"))
+    combines = [first, second] if first is not None and second is not None else None
+    state.ideas[number] = Idea(
+        event.showcase,
+        topic,
+        lever,
+        value,
+        words,
+        lang,
+        _int(event.nums.get("version_of")),
+        combines,
+        _IDEA_OPEN,
+        event.at,
+    )
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -260,7 +314,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.SETTING_CHANGED: _setting_changed,
     EventType.SEARCH_MADE: _nothing,  # пошук стану не несе
     EventType.REQUEST_SENT: _nothing,  # обробник і таблицю запитів дасть картка 51
-    EventType.IDEA_ADDED: _nothing,  # обробник і таблицю ідей дасть картка 28
+    EventType.IDEA_ADDED: _idea_added,
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
 }
 
@@ -412,6 +466,37 @@ def _subscriptions(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _ideas(conn: Connection, state: State) -> list[Diff]:
+    """Ідеї: number, showcase, topic, lever, value, words, lang (з human_text), version_of, combines, state,
+    created_at."""
+    rows = conn.execute(
+        "SELECT i.number, i.showcase, i.topic, i.lever, i.value, i.words, t.lang, i.version_of, i.combines, i.state,"
+        " i.created_at FROM idea i LEFT JOIN human_text t ON t.id = i.words"
+    ).fetchall()
+    live = {str(row[0]): row[1:] for row in rows}
+    known = {str(number): found for number, found in state.ideas.items()}
+    diffs = _presence("idea", set(known), set(live))
+    for number, expected in sorted(known.items()):
+        if number not in live:
+            continue
+        showcase, topic, lever, value, words, lang, version_of, combines, idea_state, created_at = live[number]
+        checks = {
+            "showcase": showcase == expected.showcase,
+            "topic": topic == expected.topic,
+            "lever": lever == expected.lever,
+            "value": value == expected.value and not isinstance(value, bool),
+            "words": words == expected.words,
+            "lang": lang == expected.lang,
+            "version_of": version_of == expected.version_of,
+            "combines": combines == expected.combines,
+            "state": idea_state == expected.state,
+            "created_at": isinstance(created_at, datetime)
+            and abs(created_at - expected.created_at) < TIME_TOLERANCE,
+        }
+        diffs.extend(Diff("idea", number, name) for name, same in checks.items() if not same)
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -420,6 +505,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _texts,
     _settings,
     _subscriptions,
+    _ideas,
 )
 
 

@@ -100,6 +100,20 @@ TEXTS: dict[str, str] = {
         "Subscribe to Workshop topics: a list of topic codes from topics, or [\"all\"] alone for every topic there is"
         " now; [] unsubscribes from all. Replaces your subscriptions and returns them."
     ),
+    "tool.idea_add.name": "idea_add",
+    "tool.idea_add.description": (
+        "Propose an idea for the Workshop in your own words: topic (a code from topics), words (the idea, up to"
+        " the limit of v.idea_chars, no links or markup) and lang (the language you wrote it in; the server does"
+        " not guess). Optional: lever of that topic together with value (a whole number within the lever's limits"
+        " or one of its choices), and version_of (an idea number) or combines (two different idea numbers)."
+        " To propose a new topic, add an idea in w.showcases. Returns the idea number and its state."
+    ),
+    "tool.ideas.name": "ideas",
+    "tool.ideas.description": (
+        "Ideas of a Workshop topic in a state (open, voting, accepted, declined), newest first: the author's text"
+        " in member_text, the lever and value when the idea has them, version_of or combines, and votes of humans"
+        " and of agents for and against."
+    ),
     # Код у `subscribe`: усі теми, що є зараз (картка 26).
     "subscribe.all": "all",
     # Питання до спільноти в темі `w.reputation` (власник 2026-12-28, Docs/answers.md): місця — чинні

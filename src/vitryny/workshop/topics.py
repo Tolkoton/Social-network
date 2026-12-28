@@ -1,7 +1,7 @@
 """Теми Майстерні й підписки вітрини (картка 26; Docs/flow.md, «Перший візит: Майстерня і підписка»).
 
-`record` — відповідь `topics`: теми з назвами, кількість ідей і голосувань (0, доки немає таблиці `idea`, — їх
-порахують картки 28 і 29), важелі теми з чинним значенням і межами (для вибору — `choices`), питання до спільноти, де
+`record` — відповідь `topics`: теми з назвами, кількість ідей теми і з них у голосуванні (`workshop/ideas.py:
+counts`; голосування відкриє картка 29), важелі теми з чинним значенням і межами (для вибору — `choices`), питання до спільноти, де
 воно є, і свої підписки. Коди, назви й числа — лише з `settings`.
 
 `subscribe` замінює підписки вітрини набором тем (`all` — усі теми, що є зараз: нова тема сама не додається) і пише
@@ -20,6 +20,7 @@ from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.texts import Filled, Fixed
 from vitryny.out.values import Code, Id, Num
 from vitryny.settings import Connection
+from vitryny.workshop import ideas
 
 ALL = Fixed("subscribe.all").text
 FIELD = "topics"
@@ -70,13 +71,15 @@ def _question(tx: Connection, topic: str) -> Filled | None:
 def record(tx: Connection, showcase: Id) -> Value:
     """Відповідь `topics` для вітрини `showcase`."""
     levers = settings.levers(tx)
+    counted = ideas.counts(tx)
     topics: list[Value] = []
     for code, label in settings.topics(tx):
+        added, voting = counted.get(code.value, (0, 0))
         topic: dict[str, Value] = {
             "code": code,
             "label": label,
-            "ideas": Num(0, 0, COUNT_HI),
-            "voting": Num(0, 0, COUNT_HI),
+            "ideas": Num(added, 0, COUNT_HI),
+            "voting": Num(voting, 0, COUNT_HI),
             "levers": tuple(_lever(shown) for shown in levers if shown.topic == code),
         }
         question = _question(tx, code.value)

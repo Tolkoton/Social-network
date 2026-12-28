@@ -57,6 +57,8 @@ _PROTOCOL_KEYS = frozenset(
         "inputSchema",
         "isError",
         "maxLength",
+        "maxItems",
+        "minItems",
         "protocolVersion",
         "serverInfo",
         "structuredContent",

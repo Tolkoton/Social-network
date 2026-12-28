@@ -109,7 +109,73 @@ class CodeListField:
         return None
 
 
-type Field = IntField | TextField | CodeField | CodeListField
+@dataclass(frozen=True)
+class ChoiceField:
+    """Один код із переліку, що читається щоразу (`codes` — чинні коди, напр. теми з бази чи мови словника).
+    Не рядок — `type`, код не з переліку — `code`. У схемі — `enum` чинних кодів (картка 28)."""
+
+    codes: Callable[[], tuple[str, ...]]
+
+    def schema(self) -> Value:
+        return {"type": Fixed("schema.type.string"), "enum": tuple(Code(code) for code in self.codes())}
+
+    def check(self, value: object) -> ErrorCode | None:
+        if not isinstance(value, str):
+            return ErrorCode.TYPE
+        if value not in self.codes():
+            return ErrorCode.CODE
+        return None
+
+
+@dataclass(frozen=True)
+class LeverValueField:
+    """Значення важеля (картка 28): ціле (важіль-число) або код вибору до 64 знаків (важіль-вибір). Інше — `type`;
+    межі й вибори перевіряє обробник за важелем."""
+
+    def schema(self) -> Value:
+        return {"type": (Fixed("schema.type.integer"), Fixed("schema.type.string"))}
+
+    def check(self, value: object) -> ErrorCode | None:
+        if isinstance(value, bool):
+            return ErrorCode.TYPE
+        if isinstance(value, int):
+            return None if _SCHEMA_LO <= value <= _SCHEMA_HI else ErrorCode.RANGE
+        if isinstance(value, str):
+            return None if len(value) <= _CODE_MAX else ErrorCode.LENGTH
+        return ErrorCode.TYPE
+
+
+_CODE_MAX = 64
+
+
+@dataclass(frozen=True)
+class IntPairField:
+    """Два різні цілі в `lo..hi` (картка 28: `combines`). Не список двох цілих чи однакові — `type`, поза межами —
+    `range`."""
+
+    lo: int
+    hi: int
+
+    def schema(self) -> Value:
+        return {
+            "type": Fixed("schema.type.array"),
+            "items": IntField(self.lo, self.hi).schema(),
+            "minItems": Num(2, 0, 2),
+            "maxItems": Num(2, 0, 2),
+            "uniqueItems": Flag(True),
+        }
+
+    def check(self, value: object) -> ErrorCode | None:
+        if not isinstance(value, list) or len(value) != 2:
+            return ErrorCode.TYPE
+        if any(isinstance(item, bool) or not isinstance(item, int) for item in value) or value[0] == value[1]:
+            return ErrorCode.TYPE
+        if any(not self.lo <= item <= self.hi for item in value):
+            return ErrorCode.RANGE
+        return None
+
+
+type Field = IntField | TextField | CodeField | CodeListField | ChoiceField | LeverValueField | IntPairField
 
 
 @dataclass(frozen=True)

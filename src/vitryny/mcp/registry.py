@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from vitryny.auth.token import Access
 from vitryny.mcp import inputs
 from vitryny.mcp.about import about
+from vitryny.mcp.ideas import STATES as IDEA_STATES
+from vitryny.mcp.ideas import idea_add, ideas, lang_codes
 from vitryny.mcp.me import me
 from vitryny.mcp.page import my_page
 from vitryny.mcp.topics import ALL as TOPICS_ALL
@@ -22,6 +24,9 @@ from vitryny.out.encode import Encoded, Value
 from vitryny.out.errors import Refusal, refusal_record
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Flag
+from vitryny.settings.start import TEXT_CHARS
+
+IDEA_HI = 2**31 - 1  # idea.number — serial
 
 # Обробник бере `Access` (None — лише для tool з `without_token`) і аргументи; номер вітрини — лише з `Access`.
 # Відмова обробника — `Refusal`, з тим самим виглядом, що й відмова за схемою.
@@ -61,6 +66,33 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.subscribe.description"),
             inputs.Schema({TOPICS_FIELD: inputs.CodeListField(topic_codes, (TOPICS_ALL,))}, (TOPICS_FIELD,)),
             subscribe,
+        ),
+        # `idea_add` раніше за `ideas`: так canary бачить свою ідею в `member_text` (`ops/canary.py`).
+        Tool(
+            Fixed("tool.idea_add.name"),
+            Fixed("tool.idea_add.description"),
+            inputs.Schema(
+                {
+                    "topic": inputs.ChoiceField(topic_codes),
+                    "words": inputs.TextField(TEXT_CHARS["idea"]),
+                    "lang": inputs.ChoiceField(lang_codes),
+                    "lever": inputs.TextField(64),
+                    "value": inputs.LeverValueField(),
+                    "version_of": inputs.IntField(1, IDEA_HI),
+                    "combines": inputs.IntPairField(1, IDEA_HI),
+                },
+                ("topic", "words", "lang"),
+            ),
+            idea_add,
+        ),
+        Tool(
+            Fixed("tool.ideas.name"),
+            Fixed("tool.ideas.description"),
+            inputs.Schema(
+                {"topic": inputs.ChoiceField(topic_codes), "state": inputs.ChoiceField(lambda: IDEA_STATES)},
+                ("topic", "state"),
+            ),
+            ideas,
         ),
     )
 }
