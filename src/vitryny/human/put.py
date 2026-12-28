@@ -1,10 +1,10 @@
 """Слова людини на вході (замки 2 і 3): карантин → Model Armor → оригінали або стерто.
 
-Призначення (`purpose`) — ключ `settings/start.py: TEXT_CHARS` (текст для agents у `member_text`, картка 01b) або
-`words` (слова людей для людей, чат картки 53: мови немає, `fault` не кличеться). Межу знаків (`chars`) дає той,
-хто кличе: tool — чинне значення свого важеля (картка 23), `vn human put` — `TEXT_CHARS[purpose]`.
+Призначення (`purpose`) — одне з `PURPOSES` (текст для agents у `member_text`, картка 01b) або `words` (слова людей
+для людей, чат картки 53: мови немає, `fault` не кличеться). Межа знаків одна — найбільший текст, який перевіряє
+Model Armor (`settings/start.py: ARMOR_MAX_CHARS`, картка 73); своїх меж немає.
 
-Порядок: межа знаків, `base/plain.py: fault` (посилання, розмітка, керівні знаки — `format`), мова (код групи
+Порядок: межа Model Armor, `base/plain.py: fault` (посилання, розмітка, керівні знаки — `format`), мова (код групи
 `langs`), номер `h-`, об'єкт `text/h-….txt` у карантині, `guard.screen_text`; пройшло — копія в
 оригінали й стерто з карантину (`accepted`), ні — стерто з карантину (`rejected`). Далі рядок `human_text` і подія
 `text.screened` — у транзакції `tx`. Виклики Google йдуть раніше за будь-який запис у `tx`, тож lock журналу
@@ -25,7 +25,7 @@ from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Code, Id
-from vitryny.settings.start import TEXT_CHARS
+from vitryny.settings.start import ARMOR_MAX_CHARS
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
@@ -36,6 +36,8 @@ FIELD = "words"
 WORDS = "words"  # призначення: слова людей для людей (чат)
 LANG_FIELD = "lang"
 LANGS = "langs"  # група словника з кодами мов
+# Призначення тексту до agents: вітрина, ідея, аргумент `idea_argue`, причина `reply` і `confirm`, повідомлення запиту.
+PURPOSES = ("card", "idea", "argument", "reason", "request")
 
 
 @dataclass(frozen=True)
@@ -51,21 +53,19 @@ def object_name(h: Id) -> str:
     return f"{KIND}/{h.value}.txt"
 
 
-def put_text(
-    tx: Connection, showcase: Id, text: str, lang: str | None, purpose: str, chars: int
-) -> Put | Refusal:
-    """Слова людини вітрини `showcase` з призначенням `purpose` (ключ `TEXT_CHARS` або `words`) і межею `chars`.
+def put_text(tx: Connection, showcase: Id, text: str, lang: str | None, purpose: str) -> Put | Refusal:
+    """Слова людини вітрини `showcase` з призначенням `purpose` (одне з `PURPOSES` або `words`).
 
-    Понад `chars` знаків — `Refusal(length, words)`; для тексту до agents: посилання, розмітка чи керівний знак —
+    Понад `ARMOR_MAX_CHARS` знаків — `Refusal(length, words)`; для тексту до agents: посилання, розмітка чи керівний знак —
     `Refusal(format, words)`, мова — не код групи `langs` — `Refusal(code, lang)`. У всіх трьох нічого не створено
     і до Google не звертались. Для `words` мова — None. Невідоме призначення — ValueError без значення.
 
     Збій Model Armor чи Cloud Storage — `Refusal(fault)`: рядка й події немає, об'єкти цього `h-` стерто в обох
     бакетах. Збій бази — так само стерто, а помилка psycopg іде далі (транзакцію відкотить той, хто її відкрив).
     """
-    if purpose != WORDS and purpose not in TEXT_CHARS:
+    if purpose != WORDS and purpose not in PURPOSES:
         raise ValueError("put_text: невідоме призначення")
-    if not isinstance(text, str) or len(text) > chars:
+    if not isinstance(text, str) or len(text) > ARMOR_MAX_CHARS:
         return Refusal(ErrorCode.LENGTH, FIELD)
     language: Code | None = None
     if purpose != WORDS:

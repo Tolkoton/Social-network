@@ -40,7 +40,7 @@ class Code:
 class Label:
     """Наша назва коду (чи фраза для речення): непорожній рядок без керівних знаків (категорія Unicode `C…`).
 
-    Пишемо її ми — у `vocab/data` (коди) чи `settings` (теми й важелі); видає лише `vocab` і `settings`.
+    Пишемо її ми — у `vocab/data` (коди) чи `settings/start.py` (теми); видає лише `vocab` і `workshop/topics.py`.
     Не рядок — TypeError, порожній чи з керівним знаком — ValueError, обидва без значення.
     """
 

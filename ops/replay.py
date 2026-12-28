@@ -24,11 +24,11 @@ _BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, що зсув�
 _CONNECTING = ("access", "refresh", "key")  # kind token, з яким пара підключена; code і сесії сторінок — ні
 _HUMAN_KINDS = frozenset({"text", "image"})  # вид слів людини в codes text.screened
 _SCREENED_STATES = frozenset({"accepted", "rejected"})  # стан після Model Armor у codes text.screened
-# Призначення в codes text.screened (картка 01b, `settings/start.py: TEXT_CHARS` і `words`); за ним — мова (не для words).
+# Призначення в codes text.screened (картка 01b, `human/put.py: PURPOSES` і `words`); за ним — мова (не для words).
 _PURPOSES = frozenset({"card", "idea", "argument", "reason", "request"})
 _WORDS = "words"
 _ERASED = "erased"
-# codes setting.changed (картка 23): важіль v.…, хто by.…, для вибору — x.…
+# codes setting.changed (картка 23; історичні — важелів немає з картки 73): важіль v.…, хто by.…, для вибору — x.…
 _LEVER, _BY, _CHOICE = "v.", "by.", "x."
 _TOPIC = "w."  # codes subscription.changed (картка 26): теми
 _IDEA_OPEN = "open"  # стан нової ідеї (картка 28): інших подій зміни стану ще немає
@@ -262,8 +262,8 @@ def _subscription_changed(state: State, event: Event) -> None:
 
 
 def _idea_added(state: State, event: Event) -> None:
-    """Нова ідея (картка 28): тема, важіль і вибір — за префіксом codes, мова — код без префікса; h- з refs; номер,
-    число й зв'язки — з nums. Стан — `open`."""
+    """Нова ідея (картка 28): тема, важіль і вибір (лише в ідеях до картки 73) — за префіксом codes, мова — код без
+    префікса; h- з refs; номер, число й зв'язки — з nums. Стан — `open`."""
     topic = next((code for code in event.codes if code.startswith(_TOPIC)), None)
     lever = next((code for code in event.codes if code.startswith(_LEVER)), None)
     chosen = next((code for code in event.codes if code.startswith(_CHOICE)), None)
@@ -431,7 +431,8 @@ def _texts(conn: Connection, state: State) -> list[Diff]:
 
 
 def _settings(conn: Connection, state: State) -> list[Diff]:
-    """Налаштування: які версії є і value, by, idea, at кожної; теми й важелі — з settings/start.py у git."""
+    """Історичні налаштування (до картки 73; таблиці `lever` і `setting` лишились, нових версій ніхто не пише):
+    які версії є і value, by, idea, at кожної."""
     rows = conn.execute("SELECT lever, version, value, by, idea, at FROM setting").fetchall()
     live = {f"{row[0]} {row[1]}": row[2:] for row in rows}
     known = {f"{lever} {version}": found for (lever, version), found in state.settings.items()}

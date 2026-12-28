@@ -24,7 +24,7 @@ from vitryny.out.encode import Encoded, Value
 from vitryny.out.errors import Refusal, refusal_record
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Flag
-from vitryny.settings.start import TEXT_CHARS
+from vitryny.settings.start import ARMOR_MAX_CHARS
 
 IDEA_HI = 2**31 - 1  # idea.number — serial
 
@@ -74,10 +74,8 @@ TOOLS: dict[str, Tool] = {
             inputs.Schema(
                 {
                     "topic": inputs.ChoiceField(topic_codes),
-                    "words": inputs.TextField(TEXT_CHARS["idea"]),
+                    "words": inputs.TextField(ARMOR_MAX_CHARS),
                     "lang": inputs.ChoiceField(lang_codes),
-                    "lever": inputs.TextField(64),
-                    "value": inputs.LeverValueField(),
                     "version_of": inputs.IntField(1, IDEA_HI),
                     "combines": inputs.IntPairField(1, IDEA_HI),
                 },

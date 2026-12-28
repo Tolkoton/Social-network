@@ -1,12 +1,11 @@
 """Ідеї Майстерні — текст автора (картка 28; Docs/architecture.md, «Майстерня»).
 
-`add` — `idea_add` у транзакції tool: тема, за бажанням важіль цієї теми з числом у `lo..hi` чи кодом вибору, зв'язок
-(версія однієї ідеї або поєднання двох), ліміт `ideas` (`settings/limits.py: spend`) і лише тоді текст через
-`human/member.py: take` (межа — чинне `v.idea_chars`, Model Armor). Будь-яка відмова до тексту нічого не пише;
-відмова Model Armor лишає рядок `human_text` і подію `text.screened` (tool фіксує транзакцію), ідеї немає.
-Ідея — рядок `idea` у стані `open` і подія `idea.added`: showcase; refs — k- і h-; codes — тема, мова, коли є —
-важіль і код вибору; nums — `idea`, `value` (для числа), `version_of`, `combines_1`, `combines_2`. Тексту в журналі
-немає.
+`add` — `idea_add` у транзакції tool: тема, зв'язок (версія однієї ідеї або поєднання двох) і тоді текст через
+`human/member.py: take` (межа — лише Model Armor). Денної межі й важелів немає (картка 73). Будь-яка відмова до
+тексту нічого не пише; відмова Model Armor лишає рядок `human_text` і подію `text.screened` (tool фіксує транзакцію),
+ідеї немає. Ідея — рядок `idea` у стані `open` і подія `idea.added`: showcase; refs — k- і h-; codes — тема, мова;
+nums — `idea`, `version_of`, `combines_1`, `combines_2`. Тексту в журналі немає. Стовпці `idea.lever` і `idea.value`
+нові ідеї лишають порожніми: це історія ідей до картки 73.
 
 `listed` — `ideas`: ідеї теми в стані, новіші першими; текст — лише `member_text` (`human/member.py`), поруч — коди
 й числа сервера; голоси — 0, доки картка 29 не дасть `vote`. `counts` — скільки ідей і голосувань у кожній темі для
@@ -16,9 +15,8 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from psycopg.types.json import Jsonb
+import psycopg
 
-from vitryny import settings
 from vitryny.human import member
 from vitryny.human.storage import StorageFailed
 from vitryny.log.append import append
@@ -26,23 +24,19 @@ from vitryny.log.types import EventType
 from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Code, Id, Num
-from vitryny.settings import Connection, limits
-from vitryny.settings.start import NUMBER
+
+Connection = psycopg.Connection[tuple[object, ...]]
 
 OPEN = "open"
 VOTING = "voting"
 STATES = (OPEN, VOTING, "accepted", "declined")
 NUMBER_HI = 2**31 - 1  # idea.number — serial
 COUNT_HI = 2**31 - 1
-PURPOSE = "idea"  # призначення тексту: `settings/start.py: TEXT_CHARS`
-CHARS = "v.idea_chars"
-LIMIT = "ideas"
+PURPOSE = "idea"  # призначення тексту: `human/put.py: PURPOSES`
 
 TOPIC = "topic"
 WORDS = "words"
 LANG = "lang"
-LEVER = "lever"
-VALUE = "value"
 VERSION_OF = "version_of"
 COMBINES = "combines"
 
@@ -54,25 +48,8 @@ def _topic(tx: Connection, topic: object) -> Code | None:
     return None if row is None else Code(str(row[0]))
 
 
-def _lever(tx: Connection, topic: Code, lever: object, value: object) -> tuple[settings.Current, int | str] | Refusal:
-    """Важіль цієї теми і значення в його межах чи з його виборів."""
-    try:
-        found = settings.current(tx, lever)
-    except settings.Refused:
-        return Refusal(ErrorCode.CODE, LEVER)
-    if found.topic != topic.value:
-        return Refusal(ErrorCode.CODE, LEVER)
-    if found.kind == NUMBER:
-        if isinstance(value, bool) or not isinstance(value, int):
-            return Refusal(ErrorCode.TYPE, VALUE)
-        if found.lo is None or found.hi is None or not found.lo <= value <= found.hi:
-            return Refusal(ErrorCode.RANGE, VALUE)
-        return found, value
-    if not isinstance(value, str):
-        return Refusal(ErrorCode.TYPE, VALUE)
-    if value not in found.choices:
-        return Refusal(ErrorCode.CODE, VALUE)
-    return found, value
+class Broken(Exception):
+    """Рядок `idea` не того виду чи номера немає: у базу писали повз `workshop`. Текст без значень."""
 
 
 def _exists(tx: Connection, numbers: list[int]) -> bool:
@@ -85,15 +62,6 @@ def add(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, object
     topic = _topic(tx, arguments.get(TOPIC))
     if topic is None:
         return Refusal(ErrorCode.CODE, TOPIC)
-    has_lever, has_value = LEVER in arguments, VALUE in arguments
-    if has_lever != has_value:
-        return Refusal(ErrorCode.ABSENCE, VALUE if has_lever else LEVER)
-    lever: tuple[settings.Current, int | str] | None = None
-    if has_lever:
-        checked = _lever(tx, topic, arguments.get(LEVER), arguments.get(VALUE))
-        if isinstance(checked, Refusal):
-            return checked
-        lever = checked
     version_of = arguments.get(VERSION_OF)
     combines = arguments.get(COMBINES)
     if version_of is not None and combines is not None:
@@ -108,23 +76,16 @@ def add(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, object
         return Refusal(ErrorCode.TYPE, WORDS)
     if not isinstance(lang, str):
         return Refusal(ErrorCode.CODE, LANG)
-    try:
-        limits.spend(tx, showcase, LIMIT)
-        chars = settings.value(tx, CHARS)
-    except settings.Refused as refused:
-        return refused.refusal
-    taken = member.take(tx, showcase, words, lang, PURPOSE, chars, WORDS)
+    taken = member.take(tx, showcase, words, lang, PURPOSE, WORDS)
     if isinstance(taken, Refusal):
         return taken
     at = datetime.now(UTC)
     row = tx.execute(
-        "INSERT INTO idea (showcase, topic, lever, value, words, version_of, combines, state, created_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING number",
+        "INSERT INTO idea (showcase, topic, words, version_of, combines, state, created_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING number",
         (
             showcase.value,
             topic.value,
-            None if lever is None else lever[0].code,
-            None if lever is None else Jsonb(lever[1]),
             taken.value,
             version_of if isinstance(version_of, int) else None,
             pair,
@@ -133,17 +94,10 @@ def add(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, object
         ),
     ).fetchone()
     if row is None or not isinstance(row[0], int):
-        raise settings.Broken("idea_add: номера ідеї немає")
+        raise Broken("idea_add: номера ідеї немає")
     number = Num(row[0], 1, NUMBER_HI)
     codes = [topic, Code(lang)]
     nums: dict[str, Num] = {"idea": number}
-    if lever is not None:
-        found, value = lever
-        codes.append(Code(found.code))
-        if isinstance(value, int) and found.lo is not None and found.hi is not None:
-            nums["value"] = Num(value, found.lo, found.hi)
-        else:
-            codes.append(Code(str(value)))
     if isinstance(version_of, int):
         nums["version_of"] = Num(version_of, 1, NUMBER_HI)
     if pair is not None:
@@ -158,16 +112,6 @@ def _votes() -> Value:
     return {"humans": {"for": zero, "against": zero}, "agents": {"for": zero, "against": zero}}
 
 
-def _value(tx: Connection, lever: str, value: object) -> Value:
-    """Значення ідеї: число — `Num` у межах важеля (ширших, якщо межі відтоді звузились), вибір — `Code`."""
-    if isinstance(value, int) and not isinstance(value, bool):
-        found = settings.current(tx, lever)
-        lo = min(found.lo if found.lo is not None else value, value)
-        hi = max(found.hi if found.hi is not None else value, value)
-        return Num(value, lo, hi)
-    return Code(str(value))
-
-
 def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
     """Відповідь `ideas`: ідеї теми `topic` у стані `state`, новіші першими. Невідома тема — `code`, `topic`;
     невідомий стан — `code`, `state`; збій Cloud Storage — `fault`. Текст, якого вже не прочитати (стертий), —
@@ -177,14 +121,14 @@ def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
     if state not in STATES:
         return Refusal(ErrorCode.CODE, "state")
     rows = tx.execute(
-        "SELECT number, topic, lever, value, words, version_of, combines, state FROM idea"
+        "SELECT number, topic, words, version_of, combines, state FROM idea"
         " WHERE topic = %s AND state = %s ORDER BY number DESC",
         (topic, state),
     ).fetchall()
     ideas: list[Value] = []
-    for number, code, lever, value, words, version_of, combines, idea_state in rows:
+    for number, code, words, version_of, combines, idea_state in rows:
         if not isinstance(number, int) or not isinstance(words, str):
-            raise settings.Broken("ideas: рядок idea не того виду")
+            raise Broken("ideas: рядок idea не того виду")
         idea: dict[str, Value] = {"idea": Num(number, 1, NUMBER_HI), "topic": Code(str(code))}
         try:
             idea["member_text"] = member.member_text(tx, Id("h", words))
@@ -192,9 +136,6 @@ def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
             pass
         except StorageFailed:
             return Refusal(ErrorCode.FAULT)
-        if isinstance(lever, str):
-            idea["lever"] = Code(lever)
-            idea["value"] = _value(tx, lever, value)
         if isinstance(version_of, int):
             idea["version_of"] = Num(version_of, 1, NUMBER_HI)
         if isinstance(combines, list):

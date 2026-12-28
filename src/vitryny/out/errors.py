@@ -20,7 +20,6 @@ class ErrorCode(StrEnum):
     ABSENCE = "absence"
     OWNERSHIP = "ownership"
     STATE = "state"
-    LIMIT = "limit"
     REPETITION = "repetition"
     CLOSURE = "closure"
     TOKEN = "token"

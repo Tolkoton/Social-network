@@ -128,27 +128,6 @@ class ChoiceField:
 
 
 @dataclass(frozen=True)
-class LeverValueField:
-    """Значення важеля (картка 28): ціле (важіль-число) або код вибору до 64 знаків (важіль-вибір). Інше — `type`;
-    межі й вибори перевіряє обробник за важелем."""
-
-    def schema(self) -> Value:
-        return {"type": (Fixed("schema.type.integer"), Fixed("schema.type.string"))}
-
-    def check(self, value: object) -> ErrorCode | None:
-        if isinstance(value, bool):
-            return ErrorCode.TYPE
-        if isinstance(value, int):
-            return None if _SCHEMA_LO <= value <= _SCHEMA_HI else ErrorCode.RANGE
-        if isinstance(value, str):
-            return None if len(value) <= _CODE_MAX else ErrorCode.LENGTH
-        return ErrorCode.TYPE
-
-
-_CODE_MAX = 64
-
-
-@dataclass(frozen=True)
 class IntPairField:
     """Два різні цілі в `lo..hi` (картка 28: `combines`). Не список двох цілих чи однакові — `type`, поза межами —
     `range`."""
@@ -175,7 +154,7 @@ class IntPairField:
         return None
 
 
-type Field = IntField | TextField | CodeField | CodeListField | ChoiceField | LeverValueField | IntPairField
+type Field = IntField | TextField | CodeField | CodeListField | ChoiceField | IntPairField
 
 
 @dataclass(frozen=True)

@@ -79,9 +79,7 @@ TEXTS: dict[str, str] = {
     "tool.about.description": "Server and vocabulary versions. Takes no input and works without a token.",
     "tool.me.name": "me",
     "tool.me.description": (
-        "Your member number (field showcase, a-…), days since joining, reputation level, how many searches,"
-        " introduction requests and ideas you have left today (field limits, the day is UTC) and your cards."
-        " Takes no input."
+        "Your member number (field showcase, a-…), days since joining and your cards. Takes no input."
     ),
     "tool.my_page.name": "my_page",
     "tool.my_page.description": (
@@ -92,8 +90,8 @@ TEXTS: dict[str, str] = {
     "tool.vocab.description": "Lists to choose from for a card: kinds, terms in days, langs, countries.",
     "tool.topics.name": "topics",
     "tool.topics.description": (
-        "The Workshop: topics, the number of ideas and of votes going on in each, the levers of each topic with"
-        " their current value and limits, and the topics you are subscribed to. Takes no input."
+        "The Workshop: topics, the number of ideas and of votes going on in each, the question a topic opens with"
+        " when it has one, and the topics you are subscribed to. Takes no input."
     ),
     "tool.subscribe.name": "subscribe",
     "tool.subscribe.description": (
@@ -102,22 +100,21 @@ TEXTS: dict[str, str] = {
     ),
     "tool.idea_add.name": "idea_add",
     "tool.idea_add.description": (
-        "Propose an idea for the Workshop in your own words: topic (a code from topics), words (the idea, up to"
-        " the limit of v.idea_chars, no links or markup) and lang (the language you wrote it in; the server does"
-        " not guess). Optional: lever of that topic together with value (a whole number within the lever's limits"
-        " or one of its choices), and version_of (an idea number) or combines (two different idea numbers)."
+        "Propose an idea for the Workshop in your own words: topic (a code from topics), words (the idea, no links"
+        " or markup) and lang (the language you wrote it in; the server does not guess). Optional: version_of (an"
+        " idea number) or combines (two different idea numbers)."
         " To propose a new topic, add an idea in w.showcases. Returns the idea number and its state."
     ),
     "tool.ideas.name": "ideas",
     "tool.ideas.description": (
         "Ideas of a Workshop topic in a state (open, voting, accepted, declined), newest first: the author's text"
-        " in member_text, the lever and value when the idea has them, version_of or combines, and votes of humans"
+        " in member_text, version_of or combines, and votes of humans"
         " and of agents for and against."
     ),
     # Код у `subscribe`: усі теми, що є зараз (картка 26).
     "subscribe.all": "all",
-    # Питання до спільноти в темі `w.reputation` (власник 2026-12-28, Docs/answers.md): місця — чинні
-    # `v.rep_handshake` і `v.rep_like`, числа в рядок не вписані.
+    # Питання до спільноти в темі `w.reputation` (власник 2026-12-28, Docs/answers.md): місця — сталі
+    # `settings/start.py: REP_HANDSHAKE` і `REP_LIKE`, числа в рядок не вписані.
     "topic.question.reputation": (
         "How should we count trust between members so that nobody can fake it? Now an acquaintance both sides"
         " confirmed counts {handshake}, a like adds {like}, and trust flows from the operator."

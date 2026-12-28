@@ -1,7 +1,7 @@
 """Tools `idea_add` і `ideas`: ідеї Майстерні текстом автора (картка 28, `workshop/ideas.py`).
 
 Номер вітрини й програми — лише з token (`auth/token.py: Access`). `idea_add` бере `topic`, `words`, `lang` і за
-бажанням `lever` з `value`, `version_of` або `combines`; `ideas` — `topic` і `state`. Замок 1 — схема
+бажанням `version_of` або `combines`; `ideas` — `topic` і `state`. Замок 1 — схема
 (`inputs.ChoiceField` з чинними темами й мовами словника); решту перевіряє `workshop`.
 """
 

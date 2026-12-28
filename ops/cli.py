@@ -27,8 +27,8 @@ from ops import armor, canary, cimd, lang, passkey, ready, replay, smoke, vocab
 from vitryny.base import config, ids
 from vitryny.human import storage
 from vitryny.human.member import Unreadable, member_text
+from vitryny.human.put import PURPOSES, Put, put_text
 from vitryny.human.put import WORDS as PURPOSE_WORDS
-from vitryny.human.put import Put, put_text
 from vitryny.human.put import object_name as put_object_name
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
@@ -39,16 +39,12 @@ from vitryny.out.texts import TEXTS
 from vitryny.out.values import Code, Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
-from vitryny.settings import Refused as SettingRefused
-from vitryny.settings import levers as setting_levers
-from vitryny.settings import topics as setting_topics
-from vitryny.settings.change import OPERATOR, revert, set_value
-from vitryny.settings.seed import SeedRefused, seed
-from vitryny.settings.start import TEXT_CHARS, WORDS_CHARS
+from vitryny.settings.start import ARMOR_MAX_CHARS, TOPICS
 from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
 from vitryny.vocab import version as vocab_version
 from vitryny.web.app import create_app
+from vitryny.workshop.topics import seed as seed_topics
 
 ROOT = Path(__file__).resolve().parent.parent
 PROFILES = ("local", "dev")
@@ -241,23 +237,9 @@ def main() -> None:
         "migrate",
         parents=[at],
         help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated;"
-        " далі засіяти теми й важелі з settings/start.py (скільки засіяно) і завантажити словник"
+        " далі засіяти теми з settings/start.py (скільки тем) і завантажити словник"
         " з src/vitryny/vocab/data, як vn vocab load",
     )
-    settings_command = commands.add_parser("settings", help="налаштування: show, set чи revert")
-    settings_commands = settings_command.add_subparsers(dest="settings_command", required=True)
-    settings_commands.add_parser(
-        "show", parents=[at], help="теми; важелі: код, тема, назва, вид, межі чи вибори, чинне значення, версія"
-    )
-    settings_set = settings_commands.add_parser(
-        "set", parents=[at], help="нова версія важеля від оператора: версія й значення; відмова — код і поле, код 1"
-    )
-    settings_set.add_argument("code", metavar="КОД", help="код важеля v.…")
-    settings_set.add_argument("value", metavar="ЗНАЧЕННЯ", help="ціле для важеля-числа чи код x.… для вибору")
-    settings_revert = settings_commands.add_parser(
-        "revert", parents=[at], help="нова версія зі значенням передостанньої: версія й значення; відмова — код 1"
-    )
-    settings_revert.add_argument("code", metavar="КОД", help="код важеля v.…")
     words = commands.add_parser("vocab", help="словник: load, show чи build")
     words_commands = words.add_subparsers(dest="vocab_command", required=True)
     words_load = words_commands.add_parser(
@@ -299,14 +281,15 @@ def main() -> None:
     log_commands.add_parser(
         "replay",
         parents=[at],
-        help="відтворити вітрини, програми, пари, словник, слова людей і налаштування з журналу й звірити з таблицями:"
+        help="відтворити вітрини, програми, пари, словник, слова людей, історичні налаштування, підписки й ідеї з журналу"
+        " й звірити з таблицями:"
         " «збіг» чи розбіжності, код 1",
     )
     commands.add_parser(
         "lang",
         parents=[at],
         help="кирилиця в тому, що сервер віддає людям і agents: WORDS, TEXTS, vocab/data, static поза коментарями,"
-        " <html lang=\"en\">, назви тем і важелів, label у таблицях code, topic і lever;"
+        " <html lang=\"en\">, назви тем, label у таблицях code і topic;"
         " «кирилиці немає» чи файл, ключ і рядок — код 1",
     )
     commands.add_parser(
@@ -348,9 +331,9 @@ def main() -> None:
     human_put.add_argument("--lang", metavar="КОД", help="мова тексту — код групи langs (для words — не потрібна)")
     human_put.add_argument(
         "--purpose",
-        choices=(*TEXT_CHARS, PURPOSE_WORDS),
+        choices=(*PURPOSES, PURPOSE_WORDS),
         default="card",
-        help="призначення: межа з settings/start.py (TEXT_CHARS, words — WORDS_CHARS); без нього — card",
+        help="призначення; межа одна — ARMOR_MAX_CHARS з settings/start.py (Model Armor); без нього — card",
     )
     human_text = human_put.add_mutually_exclusive_group(required=True)
     human_text.add_argument("text", nargs="?", metavar="ТЕКСТ", help="слова, як їх написала б людина")
@@ -430,8 +413,6 @@ def main() -> None:
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
         sys.exit(_db(args.db_command))
-    if args.command == "settings":
-        sys.exit(_settings(args.settings_command, getattr(args, "code", ""), getattr(args, "value", "")))
     if args.command == "vocab":
         if args.vocab_command == "build":
             sys.exit(_vocab_build(args.lists))
@@ -639,64 +620,16 @@ def _db(command: str) -> int:
 
 
 def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
-    """Нові міграції, засів тем і важелів (`settings/seed.py`), далі словник з типової теки.
+    """Нові міграції, засів тем (`workshop/topics.py: seed`) однією транзакцією, далі словник з типової теки.
 
-    Відмова засіву чи словника — код 1; засів — одна транзакція: відмова нічого не записує.
+    Відмова словника — код 1.
     """
     new = migrate.apply(conn, then=_migrated)
     print(f"застосовано: {_versions(new)}" if new else "нового немає")
-    try:
-        with db.transaction(conn) as tx:
-            seeded = seed(tx)
-    except SeedRefused as refused:
-        print(f"налаштування: відмова — {refused}", file=sys.stderr)
-        return 1
-    print(f"засіяно важелів: {seeded}")
+    with db.transaction(conn) as tx:
+        seed_topics(tx)
+    print(f"тем: {len(TOPICS)}")
     return _vocab_load(conn, VOCAB_DATA)
-
-
-def _settings(command: str, code: str, given: str) -> int:
-    """vn settings show | set КОД ЗНАЧЕННЯ | revert КОД (by — operator)."""
-    if command == "show":
-        return _with_db("vn settings show", _settings_show)
-    return _with_db(f"vn settings {command}", lambda conn: _settings_change(conn, command, code, given))
-
-
-def _settings_show(conn: psycopg.Connection[tuple[object, ...]]) -> int:
-    """Теми, тоді важелі: код, тема (— — не міняється в Майстерні), назва, вид, межі чи вибори, значення, версія."""
-    found = setting_topics(conn)
-    print(f"тем: {len(found)}")
-    for code, label in found:
-        print(f"{code.value} {label.value}")
-    shown = setting_levers(conn)
-    print(f"важелів: {len(shown)}")
-    for lever in shown:
-        topic = lever.topic.value if lever.topic is not None else "—"
-        if isinstance(lever.value, Num):
-            kind, bounds = "число", f"{lever.value.lo}..{lever.value.hi}"
-        else:
-            kind, bounds = "вибір", "|".join(choice.value for choice in lever.choices)
-        print(
-            f"{lever.code.value} {topic} «{lever.label.value}» {kind} {bounds}"
-            f" значення {lever.value.value} версія {lever.version.value}"
-        )
-    return 0
-
-
-def _settings_change(conn: psycopg.Connection[tuple[object, ...]], command: str, code: str, given: str) -> int:
-    """Нова версія від оператора в одній транзакції; відмова — «відмова: КОД ПОЛЕ», нічого не записано, код 1."""
-    try:
-        with db.transaction(conn) as tx:
-            if command == "revert":
-                version, value = revert(tx, code, OPERATOR)
-            else:
-                value = int(given) if re.fullmatch(r"-?[0-9]{1,12}", given) else given
-                version = set_value(tx, code, value, OPERATOR)
-    except SettingRefused as refused:
-        print(f"відмова: {refused.refusal.code.value} {refused.refusal.field or '—'}")
-        return 1
-    print(f"{code} версія {version} значення {value}")
-    return 0
 
 
 def _vocab(command: str, folder: Path | None, group: str) -> int:
@@ -830,7 +763,7 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"підключених пар: {sum(state.pairs.values())}")
     print(f"кодів словника: {len(state.codes)}")
     print(f"слів людей: {len(state.texts)}")
-    print(f"версій налаштувань: {len(state.settings)}")
+    print(f"версій налаштувань (історія до картки 73): {len(state.settings)}")
     return 0
 
 
@@ -2200,7 +2133,7 @@ def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: s
     """`vn human put --as ІМ'Я --lang КОД [--purpose ВИД] 'ТЕКСТ' | --chars N | --sample html`: вітрина — з живого
     access token програми в базі.
 
-    `put_text` з межею `TEXT_CHARS[purpose]` (`words` — `WORDS_CHARS`) — у транзакції `vn`; друкує призначення,
+    `put_text` (межа — `ARMOR_MAX_CHARS`, Model Armor) — у транзакції `vn`; друкує призначення,
     межу, h-, стан, коди вердикту з `human_text`, «є» чи «немає» об'єкта в карантині й оригіналах і чи складається
     `member_text` (`human/member.py`, автор, мова, речення сервера). Відмова (`length`, `format`, `code`) — код 0
     (це відповідь сервера), `fault` — код 1. Тексту не друкує.
@@ -2211,7 +2144,6 @@ def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: s
     except AgentMissing as missing:
         print(f"{command}: {missing}", file=sys.stderr)
         return 2
-    chars = WORDS_CHARS if purpose == PURPOSE_WORDS else TEXT_CHARS[purpose]
 
     def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
         row = conn.execute(
@@ -2224,7 +2156,7 @@ def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: s
         showcase = Id("a", row[0])
         made = ""
         with db.transaction(conn) as tx:
-            result = put_text(tx, showcase, words, lang, purpose, chars)
+            result = put_text(tx, showcase, words, lang, purpose)
             verdict = None
             if isinstance(result, Put):
                 found = tx.execute("SELECT verdict FROM human_text WHERE id = %s", (result.id.value,)).fetchone()
@@ -2238,7 +2170,7 @@ def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: s
                     made = f"не складається ({result.state})"
         print(f"вітрина: {showcase.value}")
         print(f"призначення: {purpose}")
-        print(f"межа: {chars}")
+        print(f"межа: {ARMOR_MAX_CHARS}")
         print(f"знаків: {len(words)}")
         if isinstance(result, Refusal):
             print(f"відмова: {result.code.value}" + (f", поле {result.field}" if result.field else ""))

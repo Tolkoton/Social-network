@@ -20,14 +20,16 @@ class EventType(StrEnum):
     # стан (accepted, rejected), фільтри
     TEXT_SCREENED = "text.screened"
     TEXT_ERASED = "text.erased"  # слова людини стерто з оригіналів; showcase: a-; refs: h-
-    # нова версія налаштування (засів, оператор, ідея Майстерні); codes: важіль v.…, хто (by.seed, by.operator),
-    # для вибору — його код x.…; nums: version, value (для числа), idea (коли є)
+    # історична (картки 23–72; важелів немає з картки 73, нових таких подій ніхто не пише): нова версія налаштування
+    # (засів, оператор, ідея Майстерні); codes: важіль v.…, хто (by.seed, by.operator), для вибору — його код x.…;
+    # nums: version, value (для числа), idea (коли є)
     SETTING_CHANGED = "setting.changed"
-    # дії, які рахує денний ліміт (`settings/limits.py`, картка 25); showcase: a-; пише сама дія в своїй транзакції:
+    # дії вітрини; showcase: a-; пише сама дія в своїй транзакції:
     SEARCH_MADE = "search.made"  # вітрина шукала (`search`, картка 42); стану не несе
     REQUEST_SENT = "request.sent"  # вітрина надіслала запит на знайомство (`request`, картка 51)
-    # вітрина додала ідею в Майстерню (`idea_add`, картка 28); refs: k-, h- тексту; codes: тема w.…, мова, коли є —
-    # важіль v.… і код вибору x.…; nums: idea, value (для числа), version_of, combines_1, combines_2 (коли є)
+    # вітрина додала ідею в Майстерню (`idea_add`, картка 28); refs: k-, h- тексту; codes: тема w.…, мова, а в ідеях
+    # до картки 73 ще важіль v.… і код вибору x.…; nums: idea, value (лише до картки 73), version_of, combines_1,
+    # combines_2 (коли є)
     IDEA_ADDED = "idea.added"
     # вітрина замінила підписки на теми Майстерні (`subscribe`, картка 26); showcase: a-; refs: k-; codes: новий набір тем
     # w.… за кодом (порожній — відписалася від усіх)

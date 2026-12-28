@@ -9,7 +9,7 @@
 собі, і під ключем `member_text` — що завгодно інше, ніж `MemberText`, — TypeError.
 
 `Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»); у `Value` вони стануть з першою tool,
-яка їх віддасть. `Code` і `Label` віддає `vocab` (коди) і `settings` (теми й важелі). `Id` віддає реєстрація програми (`client_id`).
+яка їх віддасть. `Code` і `Label` віддає `vocab` (коди) і `workshop/topics.py` (теми). `Id` віддає реєстрація програми (`client_id`).
 """
 
 import json

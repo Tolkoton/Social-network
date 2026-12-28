@@ -154,12 +154,12 @@
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
 | Заголовок | Додати малюнок | Add a picture | пропозиція |
-| Підказка над кнопкою | Фото чи малюнок, до `{v.image_mb}` МБ. | Photo or picture, up to `{v.image_mb}` MB. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (межа — з Docs); гайд: https://design-system.dwp.gov.uk/contribute/file-upload/upload-submit |
+| Підказка над кнопкою | Фото чи малюнок, до 4 МБ. | Photo or picture, up to 4 MB. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (межа — з Docs); гайд: https://design-system.dwp.gov.uk/contribute/file-upload/upload-submit |
 | Кнопка до вибору | Вибрати малюнок | Choose a picture | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/components/multi-file-upload/ |
 | Після вибору | Сторінка показує вибране фото; головна кнопка «Надіслати» (і з JavaScript) і посилання «Вибрати інший» — щоб випадково не надіслати особисте фото. Фото, більше за межу, сторінка сама зменшує перед надсиланням | Send / Choose another | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
 | Поки надсилається | Надсилання… | Sending… | пропозиція |
 | Після | Малюнок отримано. Він з'явиться на картці після перевірки. | Picture received. It will appear on the card after it’s checked. | пропозиція |
-| Помилки, над кнопкою | Файл має бути JPEG, PNG або BMP. / Файл має бути до `{v.image_mb}` МБ. (лише коли зменшити не вдалося) / Файл порожній. / Цей малюнок не пройшов перевірку. Вибери інший. / Не вдалося надіслати. Спробуй ще раз. | File must be JPEG, PNG or BMP. / File must be up to `{v.image_mb}` MB. / The file is empty. / This picture didn’t pass the check. Choose another one. / Couldn’t send. Please try again. | пропозиція; гайд: https://design-system.service.gov.uk/components/file-upload/ |
+| Помилки, над кнопкою | Файл має бути JPEG, PNG або BMP. / Файл має бути до 4 МБ. (лише коли зменшити не вдалося) / Файл порожній. / Цей малюнок не пройшов перевірку. Вибери інший. / Не вдалося надіслати. Спробуй ще раз. | File must be JPEG, PNG or BMP. / File must be up to 4 MB. / The file is empty. / This picture didn’t pass the check. Choose another one. / Couldn’t send. Please try again. | пропозиція; гайд: https://design-system.service.gov.uk/components/file-upload/ |
 | Головна кнопка після вибору (з JavaScript і без) | Надіслати | Send | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: MOJ (вище) |
 
 ## Чат (`/chat/r-…`, картка 53)

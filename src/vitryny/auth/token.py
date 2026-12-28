@@ -8,13 +8,13 @@
 `grant_type=refresh_token` — потрібні `refresh_token` і `client_id`: живий refresh тієї самої програми; його
 відкликано, видано нову пару. `resource`, якщо є, — точно `resource` коду чи refresh (інакше `invalid_target`);
 немає — годиться (authorize теж його не вимагає, а token однаково прив'язано до BASE_URL + `/mcp`).
-Видає access і refresh token (`ids.secret()`; у `token` лише sha256), `Bearer`, `expires_in` — `v.token_days` у
-секундах (`settings.value`, картка 23); події `token.issued` і `token.refreshed` (refs a-, k-). Відмова — 400 `{"error": КОД}` без опису,
+Видає access і refresh token (`ids.secret()`; у `token` лише sha256) і `Bearer`; `expires_in` немає: строку token
+не має (картка 73). Події `token.issued` і `token.refreshed` (refs a-, k-). Відмова — 400 `{"error": КОД}` без опису,
 нічого не змінено. Відповідь `/token` (і відмова) — з `Cache-Control: no-store` (`web/routes.py`).
 
 `bearer`: заголовок `Authorization: Bearer …` → `Access` (вітрина й програма) для живого access token чи коду
-для Muse (kind key) з `resource` BASE_URL + `/mcp`; той самий запит оновлює `last_seen` і `calls`. Строк —
-`v.token_days` (`settings.value`) від `last_seen`.
+для Muse (kind key) з `resource` BASE_URL + `/mcp`; той самий запит оновлює `last_seen` і `calls`. Token діє, доки
+людина не вимкне програму на «Your apps» (картка 19).
 
 `key` — код для Muse (картка 20; Docs/architecture.md, «Запасний шлях для Muse»): у транзакції `tx` нова програма
 `client` kind key з номером k-… (без назви й адрес) і token kind key (`ids.secret()`, у базі sha256, `resource`
@@ -38,8 +38,7 @@ from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Code, Id, Link, Num, Secret
-from vitryny.settings import value as setting
+from vitryny.out.values import Code, Id, Link, Secret
 from vitryny.store import db
 
 FORM_MAX = 8192  # байтів: поля /token короткі
@@ -52,8 +51,6 @@ KEY_KIND = "key"  # код для Muse: і вид програми в `client`, 
 _BEARER_KINDS = (ACCESS_KIND, KEY_KIND)
 _ACTIVE = "active"
 _VERIFIER = re.compile(r"[A-Za-z0-9._~-]{43,128}")  # RFC 7636, розділ 4.1
-_SECONDS_HI = 2**31 - 1
-TOKEN_DAYS = "v.token_days"  # важіль строку token і ключа (картка 23)
 
 
 @dataclass(frozen=True)
@@ -104,11 +101,10 @@ def bearer(header: str) -> Access | None:
         return None
     now = datetime.now(UTC)
     with db.connect() as conn:
-        days = setting(conn, TOKEN_DAYS)
         row = conn.execute(
             "UPDATE token SET last_seen = %s, calls = calls + 1 WHERE hash = %s AND kind = ANY(%s)"
-            " AND revoked_at IS NULL AND last_seen > %s AND resource = %s RETURNING showcase, client",
-            (now, ids.digest(secret.value), list(_BEARER_KINDS), now - timedelta(days=days), Link("/mcp").url),
+            " AND revoked_at IS NULL AND resource = %s RETURNING showcase, client",
+            (now, ids.digest(secret.value), list(_BEARER_KINDS), Link("/mcp").url),
         ).fetchone()
     if row is None:
         return None
@@ -184,14 +180,13 @@ def _from_refresh(fields: dict[str, str]) -> Answer:
     with db.connect() as conn, db.transaction(conn) as tx:
         row = tx.execute(
             "UPDATE token SET revoked_at = %s WHERE hash = %s AND kind = %s AND revoked_at IS NULL"
-            " RETURNING showcase, client, resource, last_seen",
+            " RETURNING showcase, client, resource",
             (now, digest, REFRESH_KIND),
         ).fetchone()
         if row is None:
             raise _Refused("oauth.error.invalid_grant")
-        showcase, client, resource, last_seen = row
-        days = setting(tx, TOKEN_DAYS)
-        if not isinstance(last_seen, datetime) or last_seen <= now - timedelta(days=days) or client != program_id:
+        showcase, client, resource = row
+        if client != program_id:
             raise _Refused("oauth.error.invalid_grant")
         _check_resource(fields, resource)
         number, program = _ids(showcase, client)
@@ -214,7 +209,6 @@ def _issue(tx: psycopg.Connection[tuple[object, ...]], showcase: Id, client: Id,
         {
             "access_token": Secret(access),
             "token_type": Fixed("oauth.token_type.bearer"),
-            "expires_in": Num(setting(tx, TOKEN_DAYS) * 86400, 1, _SECONDS_HI),
             "refresh_token": Secret(refresh),
         },
     )

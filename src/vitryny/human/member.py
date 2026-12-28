@@ -27,15 +27,13 @@ __all__ = ["Unreadable", "member_text", "take"]
 _FIELD_REFUSALS = frozenset({ErrorCode.LENGTH, ErrorCode.FORMAT})
 
 
-def take(
-    tx: Connection, showcase: Id, text: str, lang: str | None, purpose: str, chars: int, field: str
-) -> Id | Refusal:
+def take(tx: Connection, showcase: Id, text: str, lang: str | None, purpose: str, field: str) -> Id | Refusal:
     """Текст вітрини `showcase` до agents: номер `h-` (`accepted`) чи відмова з полем `field` tool.
 
-    `length`, `format` — `Refusal(код, field)`; мова — `Refusal(code, lang)`; `rejected` — `Refusal(rejection,
+    `length` (понад межу Model Armor, `settings/start.py: ARMOR_MAX_CHARS`), `format` — `Refusal(код, field)`; мова — `Refusal(code, lang)`; `rejected` — `Refusal(rejection,
     field)`, рядок і подія в `tx`; збій Google — `Refusal(fault)`.
     """
-    result = put_text(tx, showcase, text, lang, purpose, chars)
+    result = put_text(tx, showcase, text, lang, purpose)
     if isinstance(result, Refusal):
         return Refusal(result.code, field) if result.code in _FIELD_REFUSALS else result
     if result.state != ACCEPTED:
