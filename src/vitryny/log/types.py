@@ -37,6 +37,10 @@ class EventType(StrEnum):
     # вітрина проголосувала за ідею чи проти (`vote`, картка 29); refs: k- (програма з token); codes: сторона (for,
     # against), хто (human, agent); nums: idea
     VOTE_CAST = "vote.cast"
+    # рішення оператора (`vn ideas accept|decline`, картка 35): ідею прийнято чи відхилено; showcase немає (це не дія
+    # вітрини); codes: тема w.…; nums: idea
+    IDEA_ACCEPTED = "idea.accepted"
+    IDEA_DECLINED = "idea.declined"
     # вітрина замінила підписки на теми Майстерні (`subscribe`, картка 26); showcase: a-; refs: k-; codes: новий набір тем
     # w.… за кодом (порожній — відписалася від усіх)
     SUBSCRIPTION_CHANGED = "subscription.changed"

@@ -46,6 +46,7 @@ from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
 from vitryny.vocab import version as vocab_version
 from vitryny.web.app import create_app
+from vitryny.workshop import decide
 from vitryny.workshop.topics import seed as seed_topics
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -346,6 +347,16 @@ def main() -> None:
     retrieval_commands.add_parser(
         "status", parents=[at], help="скільки об'єктів у кожній із шести колекцій; збій Google — код 1"
     )
+    ideas = commands.add_parser("ideas", help="рішення оператора про ідею Майстерні: accept чи decline")
+    ideas_commands = ideas.add_subparsers(dest="ideas_command", required=True)
+    for decision, what in (("accept", "прийняти"), ("decline", "відхилити")):
+        decide_parser = ideas_commands.add_parser(
+            decision,
+            parents=[at],
+            help=f"{what} ідею N: стан ідеї в базі й у колекції Майстерні, подія idea.{decision}ed;"
+            " налаштувань не міняє; відмова — код і поле",
+        )
+        decide_parser.add_argument("number", type=_positive, metavar="N", help="номер ідеї")
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
     backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token, showcase")
@@ -418,6 +429,8 @@ def main() -> None:
         sys.exit(_backdate_showcase(args.at, args.agent, args.days))
     if args.command == "retrieval":
         sys.exit(_retrieval_status())
+    if args.command == "ideas":
+        sys.exit(_ideas_decide(args.ideas_command, args.number))
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -773,7 +786,33 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"кодів словника: {len(state.codes)}")
     print(f"слів людей: {len(state.texts)}")
     print(f"версій налаштувань (історія до картки 73): {len(state.settings)}")
+    print(f"ідей: {len(state.ideas)}")
     return 0
+
+
+def _ideas_decide(decision: str, number: int) -> int:
+    """vn ideas accept|decline N: одна транзакція (`workshop/decide.py`). Відмова — «відмова: код поле», код 0, як
+    відмови `human put`; збій Agent Retrieval — код 1, нічого не записано."""
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        try:
+            with db.transaction(conn) as tx:
+                done = decide.accept(tx, number) if decision == "accept" else decide.decline(tx, number)
+        except retrieval_client.RetrievalFailed as failed:
+            print(f"vn ideas {decision}: Agent Retrieval — {failed}; нічого не записано", file=sys.stderr)
+            return 1
+        if isinstance(done, Refusal):
+            print(f"ідея {number}: відмова — {done.code.value} {done.field or ''}".rstrip())
+            return 0
+        print(f"ідея {done.idea}: {done.state}")
+        print(f"тема: {done.topic}")
+        print(f"об'єкт у колекції Майстерні: {done.state if done.collection else 'немає (ідея до картки 34)'}")
+        print("нової версії налаштування немає: важелів немає (картка 73)")
+        if done.state == decide.ACCEPTED and done.topic == decide.NEW_TOPIC:
+            print("нова тема: рядок у TOPICS у settings/start.py лише з назвою від власника, тоді vn db migrate")
+        return 0
+
+    return _with_db(f"vn ideas {decision}", run)
 
 
 def _with_db(name: str, run: Callable[[psycopg.Connection[tuple[object, ...]]], int]) -> int:

@@ -31,9 +31,10 @@ _ERASED = "erased"
 # codes setting.changed (картка 23; історичні — важелів немає з картки 73): важіль v.…, хто by.…, для вибору — x.…
 _LEVER, _BY, _CHOICE = "v.", "by.", "x."
 _TOPIC = "w."  # codes subscription.changed (картка 26): теми
-_IDEA_OPEN = "open"  # стан нової ідеї (картка 28): інших подій зміни стану ще немає
+_IDEA_OPEN = "open"  # стан нової ідеї (картка 28); далі його міняють idea.accepted і idea.declined (картка 35)
 _SIDES = frozenset({"for", "against"})  # codes idea.argued і vote.cast (картка 29): сторона
 _VOTE_BY = frozenset({"human", "agent"})  # codes vote.cast: хто вирішив
+_DECIDED = frozenset({"accepted", "declined"})  # стани ідеї після рішення оператора (картка 35)
 
 
 @dataclass(frozen=True)
@@ -356,6 +357,31 @@ def _vote_cast(state: State, event: Event) -> None:
     state.votes[key] = Vote(side, by, event.at)
 
 
+def _decided(state: State, event: Event, to: str) -> None:
+    """Рішення оператора (картка 35): ідея з nums, тема з codes — та сама, що в ідеї; стан — `to`. Рішення про вже
+    вирішену ідею — розбіжність (`workshop/decide.py` його відмовляє)."""
+    number = _int(event.nums.get("idea"))
+    found = state.ideas.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "ідеї ще немає")
+        return
+    if event.codes != (found.topic,):
+        _bad(state, event, "тема не та")
+        return
+    if found.state in _DECIDED:
+        _bad(state, event, "рішення вдруге")
+        return
+    found.state = to
+
+
+def _idea_accepted(state: State, event: Event) -> None:
+    _decided(state, event, "accepted")
+
+
+def _idea_declined(state: State, event: Event) -> None:
+    _decided(state, event, "declined")
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -375,6 +401,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
     EventType.IDEA_ARGUED: _idea_argued,
     EventType.VOTE_CAST: _vote_cast,
+    EventType.IDEA_ACCEPTED: _idea_accepted,
+    EventType.IDEA_DECLINED: _idea_declined,
 }
 
 

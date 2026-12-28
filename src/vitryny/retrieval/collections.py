@@ -81,12 +81,18 @@ def upsert(kind: str, obj: Obj) -> None:
         raise _failed("upsert", error) from None
 
 
-def set_state(kind: str, number: str, state: str) -> None:
-    """Новий стан об'єкта `number` у колекції виду `kind`; решта даних і вектор лишаються. Немає — `RetrievalFailed`."""
+def set_state(kind: str, number: str, state: str) -> bool:
+    """Новий стан об'єкта `number` у колекції виду `kind`; решта даних і вектор лишаються. Об'єкта немає (ідея до
+    картки 34) — `False`, нічого не змінено; інший збій — `RetrievalFailed`."""
     name = f"{collection(kind)}/dataObjects/{ID_PREFIX}{number}"
     found = clients()
     try:
         current = found.objects.get_data_object(name=name, timeout=TIMEOUT)
+    except api_exceptions.NotFound:
+        return False
+    except (api_exceptions.GoogleAPIError, auth_exceptions.GoogleAuthError) as error:
+        raise _failed("set_state", error) from None
+    try:
         data = struct_pb2.Struct()
         data.CopyFrom(vectorsearch_v1.DataObject.pb(current).data)
         data["state"] = state
@@ -99,6 +105,7 @@ def set_state(kind: str, number: str, state: str) -> None:
         )
     except (api_exceptions.GoogleAPIError, auth_exceptions.GoogleAuthError) as error:
         raise _failed("set_state", error) from None
+    return True
 
 
 def _filter(filters: Mapping[str, str | Sequence[str]]) -> struct_pb2.Struct:
