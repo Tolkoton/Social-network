@@ -2,7 +2,8 @@
 
 Кроки: `about` без token (200, дві версії); `initialize` без token (401 і адреса метаданих у `WWW-Authenticate`);
 метадані ресурсу за тією адресою й метадані сервера входу (200); `/register` (201, k-…); вхід програмним passkey
-(`ops/passkey.py`) з origin `BASE_URL` (303 з кодом, той самий `state` і `iss`); `/token` (200); `me` (200, a-…);
+(`ops/passkey.py`) з origin `BASE_URL` (303 з кодом, той самий `state` і `iss`); `/token` (200; `expires_in` — `v.token_days` днів
+з налаштувань бази, картка 23); `me` (200, a-…);
 refresh (200, нова пара); `me` новим token (200, та сама вітрина). Рядок — номер, що зроблено, код відповіді, що
 очікувано і «збіг» чи «розбіжність»; самих token, кодів і ключів не друкує. Розбіжність — код 1; крок, до якого не
 дійшло, — теж розбіжність.
@@ -22,8 +23,12 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
+import psycopg
 
 from ops import passkey
+from vitryny.base import config
+from vitryny.settings import Refused, value
+from vitryny.store import db
 
 MCP_VERSION = "2026-07-28"
 REDIRECT = "http://127.0.0.1:8766/cb"
@@ -34,6 +39,7 @@ _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 _ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
 _SUFFIX = 8
 _STEPS = 10
+_DAY = 86400
 
 
 @dataclass
@@ -150,7 +156,11 @@ def _walk(state: _Smoke, folder: Path, name: str, first: httpx.Response) -> None
     }
     issued = state.client.post("/token", data=form)
     pair = _pair(issued)
-    if not state.step("/token", issued, 200, "пара token" if pair else "token немає", pair is not None):
+    days, given = _token_days(), _json(issued).get("expires_in")
+    lasts = days is not None and given == days * _DAY
+    shown = f"expires_in {given // _DAY if isinstance(given, int) else '—'} днів, v.token_days {days or '—'}"
+    detail = f"{'пара token' if pair else 'token немає'}; {shown}"
+    if not state.step("/token", issued, 200, detail, pair is not None and lasts):
         return
     assert pair is not None
     agent = {"client_id": client_id, "redirect_uri": REDIRECT, "showcase": showcase}
@@ -249,6 +259,15 @@ def _result(response: httpx.Response) -> dict[str, object]:
     result = _json(response).get("result")
     content = result.get("structuredContent") if isinstance(result, dict) else None
     return content if isinstance(content, dict) else {}
+
+
+def _token_days() -> int | None:
+    """Чинне `v.token_days` зі спільної бази (`settings.value`); бази чи важеля немає — None."""
+    try:
+        with db.connect() as conn:
+            return value(conn, "v.token_days")
+    except (config.ConfigRefused, db.DatabaseUnreachable, Refused, psycopg.Error):
+        return None
 
 
 def _pair(response: httpx.Response) -> tuple[str, str] | None:

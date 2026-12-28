@@ -28,6 +28,8 @@ _SCREENED_STATES = frozenset({"accepted", "rejected"})  # стан після Mo
 _PURPOSES = frozenset({"card", "idea", "argument", "reason", "request"})
 _WORDS = "words"
 _ERASED = "erased"
+# codes setting.changed (картка 23): важіль v.…, хто by.…, для вибору — x.…
+_LEVER, _BY, _CHOICE = "v.", "by.", "x."
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,14 @@ class HumanText:
 
 
 @dataclass
+class Setting:
+    value: int | str
+    by: str
+    idea: int | None
+    at: datetime
+
+
+@dataclass
 class State:
     events: int = 0
     showcases: dict[str, Showcase] = field(default_factory=dict)
@@ -82,6 +92,7 @@ class State:
     pairs: dict[tuple[str, str], bool] = field(default_factory=dict)  # (a-, k-) → підключена
     codes: dict[str, int] = field(default_factory=dict)  # код словника → version (назви — з vocab/data у git)
     texts: dict[str, HumanText] = field(default_factory=dict)  # h- → вітрина, вид, стан, час (самих слів немає)
+    settings: dict[tuple[str, int], Setting] = field(default_factory=dict)  # (важіль, версія) → значення, хто, ідея
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -197,6 +208,26 @@ def _text_erased(state: State, event: Event) -> None:
     found.state = _ERASED
 
 
+def _int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _setting_changed(state: State, event: Event) -> None:
+    """Нова версія налаштування: важіль, хто й вибір — з codes, version, value (число) й idea — з nums."""
+    lever = next((code for code in event.codes if code.startswith(_LEVER)), None)
+    by = next((code.removeprefix(_BY) for code in event.codes if code.startswith(_BY)), None)
+    chosen = next((code for code in event.codes if code.startswith(_CHOICE)), None)
+    version, number = _int(event.nums.get("version")), _int(event.nums.get("value"))
+    value = number if number is not None else chosen
+    if lever is None or by is None or version is None or value is None:
+        _bad(state, event, "без важеля, хто, версії чи значення")
+        return
+    if (lever, version) in state.settings:
+        _bad(state, event, "версія вдруге")
+        return
+    state.settings[(lever, version)] = Setting(value, by, _int(event.nums.get("idea")), event.at)
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -209,6 +240,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.VOCAB_LOADED: _vocab_loaded,
     EventType.TEXT_SCREENED: _text_screened,
     EventType.TEXT_ERASED: _text_erased,
+    EventType.SETTING_CHANGED: _setting_changed,
 }
 
 
@@ -323,7 +355,35 @@ def _texts(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
-TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (_showcases, _clients, _pairs, _codes, _texts)
+def _settings(conn: Connection, state: State) -> list[Diff]:
+    """Налаштування: які версії є і value, by, idea, at кожної; теми й важелі — з settings/start.py у git."""
+    rows = conn.execute("SELECT lever, version, value, by, idea, at FROM setting").fetchall()
+    live = {f"{row[0]} {row[1]}": row[2:] for row in rows}
+    known = {f"{lever} {version}": found for (lever, version), found in state.settings.items()}
+    diffs = _presence("setting", set(known), set(live))
+    for number, expected in sorted(known.items()):
+        if number not in live:
+            continue
+        value, by, idea, at = live[number]
+        if value != expected.value or isinstance(value, bool):
+            diffs.append(Diff("setting", number, "value"))
+        if by != expected.by:
+            diffs.append(Diff("setting", number, "by"))
+        if idea != expected.idea:
+            diffs.append(Diff("setting", number, "idea"))
+        if not isinstance(at, datetime) or abs(at - expected.at) >= TIME_TOLERANCE:
+            diffs.append(Diff("setting", number, "at"))
+    return diffs
+
+
+TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
+    _showcases,
+    _clients,
+    _pairs,
+    _codes,
+    _texts,
+    _settings,
+)
 
 
 def compare(conn: Connection, state: State) -> list[Diff]:

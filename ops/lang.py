@@ -4,7 +4,8 @@
 `src/vitryny/vocab/data/*.toml` (через `ops/vocab.py: read` — коментарі TOML не беруться); текст
 `pages/static/*.js` і `*.css` поза коментарями (у JS — без `/* … */` і без усього від `//` до кінця рядка, також
 після коду; у CSS — без `/* … */`); мова документа `pages/frame.py: document` — `<html lang="en">`; `label` і
-`phrase` у таблиці `code` спільної бази. Кирилиця — знак, чия назва Unicode починається з CYRILLIC. Нове джерело
+`phrase` у таблиці `code` спільної бази; назви тем і важелів `settings/start.py` (`TOPICS`, `LEVERS`) і `label` у
+таблицях `topic` і `lever` бази (картка 23). Кирилиця — знак, чия назва Unicode починається з CYRILLIC. Нове джерело
 тексту для сервера — дописати сюди.
 """
 
@@ -18,6 +19,7 @@ from ops import vocab
 from vitryny.out.texts import TEXTS
 from vitryny.pages import frame
 from vitryny.pages.words import WORDS
+from vitryny.settings.start import LEVERS, TOPICS
 from vitryny.vocab import DATA
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -66,16 +68,26 @@ def files() -> list[str]:
         for number, line in _code_lines(path):
             if cyrillic(line):
                 found.append(_finding(str(path.relative_to(_ROOT)), f"рядок {number}", line))
+    found += [_finding("src/vitryny/settings/start.py TOPICS", code, text) for code, text in TOPICS.items() if cyrillic(text)]
+    found += [
+        _finding("src/vitryny/settings/start.py LEVERS", lever.code, lever.label)
+        for lever in LEVERS
+        if cyrillic(lever.label)
+    ]
     if _LANG not in frame.document(""):
         found.append(f"src/vitryny/pages/frame.py document: немає {_LANG}")
     return found
 
 
 def database(conn: Connection) -> list[str]:
-    """Знахідки в `label` і `phrase` таблиці `code` спільної бази."""
+    """Знахідки в `label` і `phrase` таблиці `code` і в `label` таблиць `topic` і `lever` спільної бази."""
     found: list[str] = []
     for code, label, phrase in conn.execute("SELECT code, label, phrase FROM code ORDER BY code").fetchall():
         for field, value in (("label", label), ("phrase", phrase)):
             if isinstance(value, str) and cyrillic(value):
                 found.append(_finding("база code", f"{code} {field}", value))
+    for table in ("topic", "lever"):
+        for code, label in conn.execute(f"SELECT code, label FROM {table} ORDER BY code").fetchall():
+            if isinstance(label, str) and cyrillic(label):
+                found.append(_finding(f"база {table}", f"{code} label", label))
     return found

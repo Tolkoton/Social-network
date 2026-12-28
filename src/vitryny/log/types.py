@@ -18,3 +18,6 @@ class EventType(StrEnum):
     # стан (accepted, rejected), фільтри
     TEXT_SCREENED = "text.screened"
     TEXT_ERASED = "text.erased"  # слова людини стерто з оригіналів; showcase: a-; refs: h-
+    # нова версія налаштування (засів, оператор, ідея Майстерні); codes: важіль v.…, хто (by.seed, by.operator),
+    # для вибору — його код x.…; nums: version, value (для числа), idea (коли є)
+    SETTING_CHANGED = "setting.changed"

@@ -39,6 +39,11 @@ from vitryny.out.texts import TEXTS
 from vitryny.out.values import Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
+from vitryny.settings import Refused as SettingRefused
+from vitryny.settings import levers as setting_levers
+from vitryny.settings import topics as setting_topics
+from vitryny.settings.change import OPERATOR, revert, set_value
+from vitryny.settings.seed import SeedRefused, seed
 from vitryny.settings.start import TEXT_CHARS, WORDS_CHARS
 from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
@@ -236,8 +241,23 @@ def main() -> None:
         "migrate",
         parents=[at],
         help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated;"
-        " далі завантажити словник з src/vitryny/vocab/data, як vn vocab load",
+        " далі засіяти теми й важелі з settings/start.py (скільки засіяно) і завантажити словник"
+        " з src/vitryny/vocab/data, як vn vocab load",
     )
+    settings_command = commands.add_parser("settings", help="налаштування: show, set чи revert")
+    settings_commands = settings_command.add_subparsers(dest="settings_command", required=True)
+    settings_commands.add_parser(
+        "show", parents=[at], help="теми; важелі: код, тема, назва, вид, межі чи вибори, чинне значення, версія"
+    )
+    settings_set = settings_commands.add_parser(
+        "set", parents=[at], help="нова версія важеля від оператора: версія й значення; відмова — код і поле, код 1"
+    )
+    settings_set.add_argument("code", metavar="КОД", help="код важеля v.…")
+    settings_set.add_argument("value", metavar="ЗНАЧЕННЯ", help="ціле для важеля-числа чи код x.… для вибору")
+    settings_revert = settings_commands.add_parser(
+        "revert", parents=[at], help="нова версія зі значенням передостанньої: версія й значення; відмова — код 1"
+    )
+    settings_revert.add_argument("code", metavar="КОД", help="код важеля v.…")
     words = commands.add_parser("vocab", help="словник: load, show чи build")
     words_commands = words.add_subparsers(dest="vocab_command", required=True)
     words_load = words_commands.add_parser(
@@ -279,13 +299,15 @@ def main() -> None:
     log_commands.add_parser(
         "replay",
         parents=[at],
-        help="відтворити вітрини, програми й пари з журналу і звірити з таблицями: «збіг» чи розбіжності, код 1",
+        help="відтворити вітрини, програми, пари, словник, слова людей і налаштування з журналу й звірити з таблицями:"
+        " «збіг» чи розбіжності, код 1",
     )
     commands.add_parser(
         "lang",
         parents=[at],
         help="кирилиця в тому, що сервер віддає людям і agents: WORDS, TEXTS, vocab/data, static поза коментарями,"
-        " <html lang=\"en\">, label у таблиці code; «кирилиці немає» чи файл, ключ і рядок — код 1",
+        " <html lang=\"en\">, назви тем і важелів, label у таблицях code, topic і lever;"
+        " «кирилиці немає» чи файл, ключ і рядок — код 1",
     )
     commands.add_parser(
         "smoke",
@@ -399,6 +421,8 @@ def main() -> None:
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
         sys.exit(_db(args.db_command))
+    if args.command == "settings":
+        sys.exit(_settings(args.settings_command, getattr(args, "code", ""), getattr(args, "value", "")))
     if args.command == "vocab":
         if args.vocab_command == "build":
             sys.exit(_vocab_build(args.lists))
@@ -606,10 +630,64 @@ def _db(command: str) -> int:
 
 
 def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
-    """Нові міграції, далі словник з типової теки (засіву налаштувань ще немає); відмова словника — код 1."""
+    """Нові міграції, засів тем і важелів (`settings/seed.py`), далі словник з типової теки.
+
+    Відмова засіву чи словника — код 1; засів — одна транзакція: відмова нічого не записує.
+    """
     new = migrate.apply(conn, then=_migrated)
     print(f"застосовано: {_versions(new)}" if new else "нового немає")
+    try:
+        with db.transaction(conn) as tx:
+            seeded = seed(tx)
+    except SeedRefused as refused:
+        print(f"налаштування: відмова — {refused}", file=sys.stderr)
+        return 1
+    print(f"засіяно важелів: {seeded}")
     return _vocab_load(conn, VOCAB_DATA)
+
+
+def _settings(command: str, code: str, given: str) -> int:
+    """vn settings show | set КОД ЗНАЧЕННЯ | revert КОД (by — operator)."""
+    if command == "show":
+        return _with_db("vn settings show", _settings_show)
+    return _with_db(f"vn settings {command}", lambda conn: _settings_change(conn, command, code, given))
+
+
+def _settings_show(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+    """Теми, тоді важелі: код, тема (— — не міняється в Майстерні), назва, вид, межі чи вибори, значення, версія."""
+    found = setting_topics(conn)
+    print(f"тем: {len(found)}")
+    for code, label in found:
+        print(f"{code.value} {label.value}")
+    shown = setting_levers(conn)
+    print(f"важелів: {len(shown)}")
+    for lever in shown:
+        topic = lever.topic.value if lever.topic is not None else "—"
+        if isinstance(lever.value, Num):
+            kind, bounds = "число", f"{lever.value.lo}..{lever.value.hi}"
+        else:
+            kind, bounds = "вибір", "|".join(choice.value for choice in lever.choices)
+        print(
+            f"{lever.code.value} {topic} «{lever.label.value}» {kind} {bounds}"
+            f" значення {lever.value.value} версія {lever.version.value}"
+        )
+    return 0
+
+
+def _settings_change(conn: psycopg.Connection[tuple[object, ...]], command: str, code: str, given: str) -> int:
+    """Нова версія від оператора в одній транзакції; відмова — «відмова: КОД ПОЛЕ», нічого не записано, код 1."""
+    try:
+        with db.transaction(conn) as tx:
+            if command == "revert":
+                version, value = revert(tx, code, OPERATOR)
+            else:
+                value = int(given) if re.fullmatch(r"-?[0-9]{1,12}", given) else given
+                version = set_value(tx, code, value, OPERATOR)
+    except SettingRefused as refused:
+        print(f"відмова: {refused.refusal.code.value} {refused.refusal.field or '—'}")
+        return 1
+    print(f"{code} версія {version} значення {value}")
+    return 0
 
 
 def _vocab(command: str, folder: Path | None, group: str) -> int:
@@ -743,6 +821,7 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"підключених пар: {sum(state.pairs.values())}")
     print(f"кодів словника: {len(state.codes)}")
     print(f"слів людей: {len(state.texts)}")
+    print(f"версій налаштувань: {len(state.settings)}")
     return 0
 
 
