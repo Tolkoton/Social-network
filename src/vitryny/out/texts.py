@@ -75,7 +75,8 @@ TEXTS: dict[str, str] = {
     "tool.about.description": "Server and vocabulary versions. Takes no input and works without a token.",
     "tool.me.name": "me",
     "tool.me.description": (
-        "Your member number (field showcase, a-…), days since joining, reputation level and your cards."
+        "Your member number (field showcase, a-…), days since joining, reputation level, how many searches,"
+        " introduction requests and ideas you have left today (field limits, the day is UTC) and your cards."
         " Takes no input."
     ),
     "tool.my_page.name": "my_page",

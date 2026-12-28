@@ -241,6 +241,9 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TEXT_SCREENED: _text_screened,
     EventType.TEXT_ERASED: _text_erased,
     EventType.SETTING_CHANGED: _setting_changed,
+    EventType.SEARCH_MADE: _nothing,  # пошук стану не несе
+    EventType.REQUEST_SENT: _nothing,  # обробник і таблицю запитів дасть картка 51
+    EventType.IDEA_ADDED: _nothing,  # обробник і таблицю ідей дасть картка 28
 }
 
 

@@ -36,7 +36,7 @@ from vitryny.log.verify import verify
 from vitryny.out.encode import encode
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.texts import TEXTS
-from vitryny.out.values import Id, Num
+from vitryny.out.values import Code, Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
 from vitryny.settings import Refused as SettingRefused
@@ -358,7 +358,7 @@ def main() -> None:
     human_text.add_argument("--sample", choices=("html",), help="html — текст з розміткою, складений самим vn")
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
-    backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token")
+    backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token, showcase")
     backdate_commands = backdate.add_subparsers(dest="backdate_command", required=True)
     backdate_token = backdate_commands.add_parser(
         "token",
@@ -367,6 +367,13 @@ def main() -> None:
     )
     backdate_token.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
     backdate_token.add_argument("--days", required=True, type=_positive, metavar="D", help="на скільки днів назад")
+    backdate_showcase = backdate_commands.add_parser(
+        "showcase",
+        parents=[at],
+        help="зсунути created_at вітрини програми vn з .cache/vn/local/agents/ на D днів назад; подія ops.backdated",
+    )
+    backdate_showcase.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
+    backdate_showcase.add_argument("--days", required=True, type=_positive, metavar="D", help="на скільки днів назад")
     args = parser.parse_args()
     try:
         secrets = _apply_profile(args.at)
@@ -417,6 +424,8 @@ def main() -> None:
     if args.command == "human":
         given = args.text if args.text is not None else _SAMPLE_HTML if args.sample else _letters(args.chars or 0)
         sys.exit(_human_put(args.at, args.agent, given, args.lang, args.purpose))
+    if args.command == "local" and args.backdate_command == "showcase":
+        sys.exit(_backdate_showcase(args.at, args.agent, args.days))
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -2110,6 +2119,64 @@ def _backdate_token(profile: str, name: str, days: int) -> int:
         print(f"вітрина: {showcase.value}")
         print(f"зсунуто рядків token: {len(rows)} на {days} дн. назад")
         print("подія: ops.backdated")
+        return 0
+
+    return _with_db(command, run)
+
+
+BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, за яким `ops/replay.py` зсуває created_at вітрини
+
+
+def _backdate_showcase(profile: str, name: str, days: int) -> int:
+    """Лише local: зсуває created_at вітрини програми vn ІМ'Я на D днів назад; подія ops.backdated.
+
+    Вітрина — з живого access token програми з .cache/vn/local/agents/ у базі: вітрина пробного agent, не людини.
+    Зсув лягає в єдину базу мережі, тож тільки для вітрин перевірок; `a1` і `b1` — ні (Docs/conventions.md, «`vn`»).
+    """
+    command = "vn local backdate showcase"
+    if profile != "local":
+        print(f"{command}: лише з профілю local", file=sys.stderr)
+        return 2
+    if days > BACKDATE_DAYS_HI:
+        print(f"{command}: D — до {BACKDATE_DAYS_HI}", file=sys.stderr)
+        return 2
+    try:
+        token = _agent_token(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        with db.transaction(conn) as tx:
+            row = tx.execute(
+                "SELECT showcase FROM token WHERE hash = %s AND kind = 'access' AND revoked_at IS NULL",
+                (ids.digest(token),),
+            ).fetchone()
+            if row is None or not isinstance(row[0], str):
+                print(f"{command}: живого token програми {name} у базі немає", file=sys.stderr)
+                return 1
+            showcase = Id("a", row[0])
+            moved = tx.execute(
+                "UPDATE showcase SET created_at = created_at - make_interval(days => %s) WHERE id = %s"
+                " RETURNING created_at",
+                (days, showcase.value),
+            ).fetchone()
+            if moved is None:
+                print(f"{command}: вітрини {showcase.value} немає", file=sys.stderr)
+                raise psycopg.Rollback()
+            append(
+                tx,
+                EventType.OPS_BACKDATED,
+                showcase=showcase,
+                refs=(showcase,),
+                codes=(Code(BACKDATE_SHOWCASE),),
+                nums={"days": Num(days, 1, BACKDATE_DAYS_HI)},
+            )
+        if moved is None:
+            return 1
+        print(f"вітрина: {showcase.value}")
+        print(f"created_at зсунуто на {days} дн. назад")
+        print("подія: ops.backdated (backdate.showcase)")
         return 0
 
     return _with_db(command, run)

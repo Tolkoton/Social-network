@@ -11,7 +11,9 @@ class EventType(StrEnum):
     TOKEN_ISSUED = "token.issued"  # код обміняно на access і refresh token; showcase: a-; refs: a-, k-
     TOKEN_REFRESHED = "token.refreshed"  # refresh token обміняно на нову пару, старий відкликано; showcase: a-; refs: a-, k-
     CLIENT_DISCONNECTED = "client.disconnected"  # людина вимкнула програму на «Your apps»; showcase: a-; refs: a-, k-
-    OPS_BACKDATED = "ops.backdated"  # vn local backdate token зсунув last_seen token програми vn; refs: a-, k-; nums: days
+    # vn local backdate token зсунув last_seen token програми vn (refs: a-, k-) чи vn local backdate showcase —
+    # created_at вітрини (refs: a-; codes: backdate.showcase); nums: days
+    OPS_BACKDATED = "ops.backdated"
     VOCAB_LOADED = "vocab.loaded"  # vn vocab load записав нові й змінені коди словника; codes: вони; nums: version
     # слова людини пройшли Model Armor чи ні; showcase: a-; refs: h-; codes — порядок сталий: вид (text), призначення
     # (card, idea, argument, reason, request, words), мова (код langs; для words і подій до картки 01b — немає),
@@ -21,3 +23,7 @@ class EventType(StrEnum):
     # нова версія налаштування (засів, оператор, ідея Майстерні); codes: важіль v.…, хто (by.seed, by.operator),
     # для вибору — його код x.…; nums: version, value (для числа), idea (коли є)
     SETTING_CHANGED = "setting.changed"
+    # дії, які рахує денний ліміт (`settings/limits.py`, картка 25); showcase: a-; пише сама дія в своїй транзакції:
+    SEARCH_MADE = "search.made"  # вітрина шукала (`search`, картка 42); стану не несе
+    REQUEST_SENT = "request.sent"  # вітрина надіслала запит на знайомство (`request`, картка 51)
+    IDEA_ADDED = "idea.added"  # вітрина додала ідею в Майстерню (`idea_add`, картка 28)
