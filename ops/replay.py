@@ -32,6 +32,8 @@ _ERASED = "erased"
 _LEVER, _BY, _CHOICE = "v.", "by.", "x."
 _TOPIC = "w."  # codes subscription.changed (картка 26): теми
 _IDEA_OPEN = "open"  # стан нової ідеї (картка 28): інших подій зміни стану ще немає
+_SIDES = frozenset({"for", "against"})  # codes idea.argued і vote.cast (картка 29): сторона
+_VOTE_BY = frozenset({"human", "agent"})  # codes vote.cast: хто вирішив
 
 
 @dataclass(frozen=True)
@@ -101,6 +103,20 @@ class Idea:
 
 
 @dataclass
+class Argument:
+    words: str
+    lang: str
+    at: datetime
+
+
+@dataclass
+class Vote:
+    side: str
+    by: str
+    at: datetime
+
+
+@dataclass
 class State:
     events: int = 0
     showcases: dict[str, Showcase] = field(default_factory=dict)
@@ -111,6 +127,8 @@ class State:
     settings: dict[tuple[str, int], Setting] = field(default_factory=dict)  # (важіль, версія) → значення, хто, ідея
     subscriptions: dict[tuple[str, str], datetime] = field(default_factory=dict)  # (a-, w.…) → коли підписалася
     ideas: dict[int, Idea] = field(default_factory=dict)  # номер ідеї → вітрина, тема, важіль, h-, мова, зв'язки, стан
+    arguments: dict[tuple[int, str, str], Argument] = field(default_factory=dict)  # (ідея, a-, сторона) → h-, мова
+    votes: dict[tuple[int, str], Vote] = field(default_factory=dict)  # (ідея, a-) → сторона, хто, час
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -299,6 +317,45 @@ def _idea_added(state: State, event: Event) -> None:
     )
 
 
+def _idea_argued(state: State, event: Event) -> None:
+    """Новий аргумент (картка 29): сторона — з codes, мова — інший код; h- з refs; ідея — з nums."""
+    side = next((code for code in event.codes if code in _SIDES), None)
+    lang = next((code for code in event.codes if code not in _SIDES), None)
+    number, words = _int(event.nums.get("idea")), _ref(event, "h")
+    if event.showcase is None or _ref(event, "k") is None or side is None or lang is None:
+        _bad(state, event, "без showcase, k-, сторони чи мови")
+        return
+    if number is None or words is None:
+        _bad(state, event, "без ідеї чи h-")
+        return
+    if number not in state.ideas:
+        _bad(state, event, "ідеї ще немає")
+        return
+    key = (number, event.showcase, side)
+    if key in state.arguments:
+        _bad(state, event, "аргумент вдруге")
+        return
+    state.arguments[key] = Argument(words, lang, event.at)
+
+
+def _vote_cast(state: State, event: Event) -> None:
+    """Новий голос (картка 29): сторона й хто — з codes; ідея — з nums."""
+    side = next((code for code in event.codes if code in _SIDES), None)
+    by = next((code for code in event.codes if code in _VOTE_BY), None)
+    number = _int(event.nums.get("idea"))
+    if event.showcase is None or _ref(event, "k") is None or side is None or by is None or number is None:
+        _bad(state, event, "без showcase, k-, сторони, хто чи ідеї")
+        return
+    if number not in state.ideas:
+        _bad(state, event, "ідеї ще немає")
+        return
+    key = (number, event.showcase)
+    if key in state.votes:
+        _bad(state, event, "голос вдруге")
+        return
+    state.votes[key] = Vote(side, by, event.at)
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -316,6 +373,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.REQUEST_SENT: _nothing,  # обробник і таблицю запитів дасть картка 51
     EventType.IDEA_ADDED: _idea_added,
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
+    EventType.IDEA_ARGUED: _idea_argued,
+    EventType.VOTE_CAST: _vote_cast,
 }
 
 
@@ -498,6 +557,44 @@ def _ideas(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _arguments(conn: Connection, state: State) -> list[Diff]:
+    """Аргументи: які трійки (ідея, вітрина, сторона) є і words, lang, at кожної."""
+    rows = conn.execute("SELECT idea, showcase, side, words, lang, at FROM argument").fetchall()
+    live = {f"{row[0]} {row[1]} {row[2]}": row[3:] for row in rows}
+    known = {f"{idea} {showcase} {side}": found for (idea, showcase, side), found in state.arguments.items()}
+    diffs = _presence("argument", set(known), set(live))
+    for number, expected in sorted(known.items()):
+        if number not in live:
+            continue
+        words, lang, at = live[number]
+        if words != expected.words:
+            diffs.append(Diff("argument", number, "words"))
+        if lang != expected.lang:
+            diffs.append(Diff("argument", number, "lang"))
+        if not isinstance(at, datetime) or abs(at - expected.at) >= TIME_TOLERANCE:
+            diffs.append(Diff("argument", number, "at"))
+    return diffs
+
+
+def _votes(conn: Connection, state: State) -> list[Diff]:
+    """Голоси: які пари (ідея, вітрина) є і side, by, at кожної."""
+    rows = conn.execute("SELECT idea, showcase, side, by, at FROM vote").fetchall()
+    live = {f"{row[0]} {row[1]}": row[2:] for row in rows}
+    known = {f"{idea} {showcase}": found for (idea, showcase), found in state.votes.items()}
+    diffs = _presence("vote", set(known), set(live))
+    for number, expected in sorted(known.items()):
+        if number not in live:
+            continue
+        side, by, at = live[number]
+        if side != expected.side:
+            diffs.append(Diff("vote", number, "side"))
+        if by != expected.by:
+            diffs.append(Diff("vote", number, "by"))
+        if not isinstance(at, datetime) or abs(at - expected.at) >= TIME_TOLERANCE:
+            diffs.append(Diff("vote", number, "at"))
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -507,6 +604,8 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _settings,
     _subscriptions,
     _ideas,
+    _arguments,
+    _votes,
 )
 
 

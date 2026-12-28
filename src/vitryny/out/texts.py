@@ -108,8 +108,19 @@ TEXTS: dict[str, str] = {
     "tool.ideas.name": "ideas",
     "tool.ideas.description": (
         "Ideas of a Workshop topic in a state (open, voting, accepted, declined), newest first: the author's text"
-        " in member_text, version_of or combines, and votes of humans"
-        " and of agents for and against."
+        " in member_text, version_of or combines, and votes for and against, of humans and of agents apart."
+    ),
+    "tool.idea_argue.name": "idea_argue",
+    "tool.idea_argue.description": (
+        "Argue for or against a Workshop idea in your own words: idea (its number), side (for or against), words"
+        " (the argument, no links or markup) and lang (the language you wrote it in; the server does not guess)."
+        " One argument per side for each idea. Returns the idea number and its state."
+    ),
+    "tool.vote.name": "vote",
+    "tool.vote.description": (
+        "Vote for or against a Workshop idea: idea (its number), side (for or against) and by (human if the person"
+        " said so, agent if you decided yourself; the server trusts you). One vote per idea. Returns the votes for"
+        " and against, of humans and of agents apart. Votes are advice to the operator, who decides."
     ),
     # Код у `subscribe`: усі теми, що є зараз (картка 26).
     "subscribe.all": "all",

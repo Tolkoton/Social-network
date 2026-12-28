@@ -11,8 +11,10 @@ from dataclasses import dataclass
 from vitryny.auth.token import Access
 from vitryny.mcp import inputs
 from vitryny.mcp.about import about
+from vitryny.mcp.ideas import BY as VOTE_BY
+from vitryny.mcp.ideas import SIDES as IDEA_SIDES
 from vitryny.mcp.ideas import STATES as IDEA_STATES
-from vitryny.mcp.ideas import idea_add, ideas, lang_codes
+from vitryny.mcp.ideas import idea_add, idea_argue, ideas, lang_codes, vote
 from vitryny.mcp.me import me
 from vitryny.mcp.page import my_page
 from vitryny.mcp.topics import ALL as TOPICS_ALL
@@ -91,6 +93,33 @@ TOOLS: dict[str, Tool] = {
                 ("topic", "state"),
             ),
             ideas,
+        ),
+        Tool(
+            Fixed("tool.idea_argue.name"),
+            Fixed("tool.idea_argue.description"),
+            inputs.Schema(
+                {
+                    "idea": inputs.IntField(1, IDEA_HI),
+                    "side": inputs.ChoiceField(lambda: IDEA_SIDES),
+                    "words": inputs.TextField(ARMOR_MAX_CHARS),
+                    "lang": inputs.ChoiceField(lang_codes),
+                },
+                ("idea", "side", "words", "lang"),
+            ),
+            idea_argue,
+        ),
+        Tool(
+            Fixed("tool.vote.name"),
+            Fixed("tool.vote.description"),
+            inputs.Schema(
+                {
+                    "idea": inputs.IntField(1, IDEA_HI),
+                    "side": inputs.ChoiceField(lambda: IDEA_SIDES),
+                    "by": inputs.ChoiceField(lambda: VOTE_BY),
+                },
+                ("idea", "side", "by"),
+            ),
+            vote,
         ),
     )
 }

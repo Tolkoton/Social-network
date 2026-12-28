@@ -31,6 +31,12 @@ class EventType(StrEnum):
     # до картки 73 ще важіль v.… і код вибору x.…; nums: idea, value (лише до картки 73), version_of, combines_1,
     # combines_2 (коли є)
     IDEA_ADDED = "idea.added"
+    # вітрина дала аргумент «за» чи «проти» ідеї (`idea_argue`, картка 29); refs: k-, h- тексту; codes: сторона
+    # (for, against), мова; nums: idea
+    IDEA_ARGUED = "idea.argued"
+    # вітрина проголосувала за ідею чи проти (`vote`, картка 29); refs: k- (програма з token); codes: сторона (for,
+    # against), хто (human, agent); nums: idea
+    VOTE_CAST = "vote.cast"
     # вітрина замінила підписки на теми Майстерні (`subscribe`, картка 26); showcase: a-; refs: k-; codes: новий набір тем
     # w.… за кодом (порожній — відписалася від усіх)
     SUBSCRIPTION_CHANGED = "subscription.changed"

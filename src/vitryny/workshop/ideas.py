@@ -8,8 +8,8 @@ nums — `idea`, `version_of`, `combines_1`, `combines_2`. Тексту в жу�
 нові ідеї лишають порожніми: це історія ідей до картки 73.
 
 `listed` — `ideas`: ідеї теми в стані, новіші першими; текст — лише `member_text` (`human/member.py`), поруч — коди
-й числа сервера; голоси — 0, доки картка 29 не дасть `vote`. `counts` — скільки ідей і голосувань у кожній темі для
-`topics`.
+й числа сервера і голоси за й проти, людей і agents окремо (`tally`, картка 29). Текстів аргументів `ideas` не
+віддає. `counts` — скільки ідей і голосувань у кожній темі для `topics`.
 """
 
 from collections.abc import Mapping
@@ -107,9 +107,32 @@ def add(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, object
     return {"idea": number, "state": Code(OPEN)}
 
 
-def _votes() -> Value:
-    zero = Num(0, 0, COUNT_HI)
-    return {"humans": {"for": zero, "against": zero}, "agents": {"for": zero, "against": zero}}
+FOR, AGAINST = "for", "against"
+SIDES = (FOR, AGAINST)
+HUMAN, AGENT = "human", "agent"
+BY = (HUMAN, AGENT)
+
+
+def tally(tx: Connection, numbers: list[int]) -> dict[int, Value]:
+    """Голоси кожної ідеї з `numbers`: `{"for": {"humans": n, "agents": n}, "against": {…}}` (картка 29); ідея без
+    голосів — нулі."""
+    counted: dict[tuple[int, str, str], int] = {}
+    rows = tx.execute(
+        "SELECT idea, side, by, count(*) FROM vote WHERE idea = ANY(%s) GROUP BY idea, side, by", (numbers,)
+    ).fetchall()
+    for idea, side, by, count in rows:
+        if isinstance(idea, int) and isinstance(side, str) and isinstance(by, str) and isinstance(count, int):
+            counted[(idea, side, by)] = count
+    return {
+        number: {
+            side: {
+                "humans": Num(counted.get((number, side, HUMAN), 0), 0, COUNT_HI),
+                "agents": Num(counted.get((number, side, AGENT), 0), 0, COUNT_HI),
+            }
+            for side in SIDES
+        }
+        for number in numbers
+    }
 
 
 def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
@@ -125,6 +148,7 @@ def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
         " WHERE topic = %s AND state = %s ORDER BY number DESC",
         (topic, state),
     ).fetchall()
+    votes = tally(tx, [int(row[0]) for row in rows if isinstance(row[0], int)])
     ideas: list[Value] = []
     for number, code, words, version_of, combines, idea_state in rows:
         if not isinstance(number, int) or not isinstance(words, str):
@@ -141,7 +165,7 @@ def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
         if isinstance(combines, list):
             idea["combines"] = tuple(Num(int(item), 1, NUMBER_HI) for item in combines)
         idea["state"] = Code(str(idea_state))
-        idea["votes"] = _votes()
+        idea["votes"] = votes[number]
         ideas.append(idea)
     return {"ideas": tuple(ideas)}
 

@@ -1,8 +1,10 @@
-"""Tools `idea_add` і `ideas`: ідеї Майстерні текстом автора (картка 28, `workshop/ideas.py`).
+"""Tools `idea_add` і `ideas`: ідеї Майстерні текстом автора (картка 28, `workshop/ideas.py`); `idea_argue` і `vote`:
+аргументи текстом і голоси (картка 29, `workshop/votes.py`).
 
 Номер вітрини й програми — лише з token (`auth/token.py: Access`). `idea_add` бере `topic`, `words`, `lang` і за
 бажанням `version_of` або `combines`; `ideas` — `topic` і `state`. Замок 1 — схема
-(`inputs.ChoiceField` з чинними темами й мовами словника); решту перевіряє `workshop`.
+(`inputs.ChoiceField` з чинними темами й мовами словника); решту перевіряє `workshop`. `idea_argue` бере `idea`,
+`side`, `words`, `lang`; `vote` — `idea`, `side`, `by`.
 """
 
 from collections.abc import Mapping
@@ -14,12 +16,15 @@ from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.store import db
 from vitryny.workshop import ideas as workshop
+from vitryny.workshop import votes
 
 STATES = workshop.STATES
+SIDES = workshop.SIDES
+BY = workshop.BY
 
 
 class NoAccess(Exception):
-    """`idea_add` чи `ideas` без token: `mcp/server.py` таких викликів не пропускає."""
+    """Tool Майстерні без token: `mcp/server.py` таких викликів не пропускає."""
 
 
 def lang_codes() -> tuple[str, ...]:
@@ -44,3 +49,18 @@ def ideas(access: Access | None, arguments: Mapping[str, object]) -> Value | Ref
         return Refusal(ErrorCode.TYPE, workshop.TOPIC if not isinstance(topic, str) else "state")
     with db.connect() as conn:
         return workshop.listed(conn, topic, state)
+
+
+def idea_argue(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:
+    if access is None:
+        raise NoAccess("idea_argue: без token")
+    # Як і `idea_add`: відмова Model Armor фіксує транзакцію з рядком `human_text` і подією `text.screened`.
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return votes.argue(tx, access.showcase, access.client, arguments)
+
+
+def vote(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:
+    if access is None:
+        raise NoAccess("vote: без token")
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return votes.vote(tx, access.showcase, access.client, arguments)
