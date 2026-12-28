@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from vitryny.auth.token import Access
 from vitryny.mcp import inputs
 from vitryny.mcp.about import about
+from vitryny.mcp.cards import card_publish, card_withdraw, country_codes, kind_codes
 from vitryny.mcp.ideas import BY as VOTE_BY
 from vitryny.mcp.ideas import SIDES as IDEA_SIDES
 from vitryny.mcp.ideas import STATES as IDEA_STATES
@@ -29,9 +30,10 @@ from vitryny.out.encode import Encoded, Value
 from vitryny.out.errors import Refusal, refusal_record
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Flag
-from vitryny.settings.start import ARMOR_MAX_CHARS
+from vitryny.settings.start import ARMOR_MAX_CHARS, CARD_TERMS
 
 IDEA_HI = 2**31 - 1  # idea.number — serial
+CARD_ID_LENGTH = 14  # c- і 12 цифр (`base/ids.py`)
 
 # Обробник бере `Access` (None — лише для tool з `without_token`) і аргументи; номер вітрини — лише з `Access`.
 # Відмова обробника — `Refusal`, з тим самим виглядом, що й відмова за схемою.
@@ -70,6 +72,28 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.vocab.description"),
             inputs.Schema({VOCAB_FIELD: inputs.TextField(64)}),
             vocab_list,
+        ),
+        Tool(
+            Fixed("tool.card_publish.name"),
+            Fixed("tool.card_publish.description"),
+            inputs.Schema(
+                {
+                    "kind": inputs.ChoiceField(kind_codes),
+                    "words": inputs.TextField(ARMOR_MAX_CHARS),
+                    "lang": inputs.ChoiceField(lang_codes),
+                    "langs": inputs.CodeListField(lang_codes, least=1),
+                    "country": inputs.ChoiceField(country_codes),
+                    "term": inputs.IntChoiceField(CARD_TERMS),
+                },
+                ("kind", "words", "lang", "langs", "term"),
+            ),
+            card_publish,
+        ),
+        Tool(
+            Fixed("tool.card_withdraw.name"),
+            Fixed("tool.card_withdraw.description"),
+            inputs.Schema({"card": inputs.TextField(CARD_ID_LENGTH)}, ("card",)),
+            card_withdraw,
         ),
         Tool(Fixed("tool.topics.name"), Fixed("tool.topics.description"), inputs.Schema({}), topics),
         Tool(

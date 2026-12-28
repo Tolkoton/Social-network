@@ -77,17 +77,18 @@ class CodeField:
 @dataclass(frozen=True)
 class CodeListField:
     """Список різних кодів із переліку, що читається щоразу (`codes` — чинні коди, напр. теми з бази), і кодів
-    `alone`, які стоять лише самі. Не список чи не рядок у ньому — `type`; код не з переліку, повтор чи код `alone`
-    разом з іншими — `code`. Порожній список годиться.
+    `alone`, які стоять лише самі. Не список чи не рядок у ньому — `type`; менше `least` кодів — `range`; код не з
+    переліку, повтор чи код `alone` разом з іншими — `code`. Порожній список годиться, коли `least` — 0.
 
-    У схемі — `enum` чинних кодів і кодів `alone`, `uniqueItems`.
+    У схемі — `enum` чинних кодів і кодів `alone`, `uniqueItems`, а з `least` — ще `minItems`.
     """
 
     codes: Callable[[], tuple[str, ...]]
-    alone: tuple[str, ...]
+    alone: tuple[str, ...] = ()
+    least: int = 0
 
     def schema(self) -> Value:
-        return {
+        schema: dict[str, Value] = {
             "type": Fixed("schema.type.array"),
             "items": {
                 "type": Fixed("schema.type.string"),
@@ -95,10 +96,15 @@ class CodeListField:
             },
             "uniqueItems": Flag(True),
         }
+        if self.least:
+            schema["minItems"] = Num(self.least, 0, _SCHEMA_HI)
+        return schema
 
     def check(self, value: object) -> ErrorCode | None:
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             return ErrorCode.TYPE
+        if len(value) < self.least:
+            return ErrorCode.RANGE
         if len(set(value)) != len(value):
             return ErrorCode.CODE
         if any(item in self.alone for item in value):
@@ -154,7 +160,28 @@ class IntPairField:
         return None
 
 
-type Field = IntField | TextField | CodeField | CodeListField | ChoiceField | IntPairField
+@dataclass(frozen=True)
+class IntChoiceField:
+    """Одне ціле з переліку `choices` (картка 39: строк картки з `CARD_TERMS`). Не ціле — `type`, не з переліку —
+    `range`. У схемі — `enum` цілих."""
+
+    choices: tuple[int, ...]
+
+    def schema(self) -> Value:
+        return {
+            "type": Fixed("schema.type.integer"),
+            "enum": tuple(Num(choice, _SCHEMA_LO, _SCHEMA_HI) for choice in self.choices),
+        }
+
+    def check(self, value: object) -> ErrorCode | None:
+        if isinstance(value, bool) or not isinstance(value, int):
+            return ErrorCode.TYPE
+        if value not in self.choices:
+            return ErrorCode.RANGE
+        return None
+
+
+type Field = IntField | TextField | CodeField | CodeListField | ChoiceField | IntPairField | IntChoiceField
 
 
 @dataclass(frozen=True)

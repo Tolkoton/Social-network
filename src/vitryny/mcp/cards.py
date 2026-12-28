@@ -1,0 +1,49 @@
+"""Tools `card_publish` і `card_withdraw` (картка 39, `cards/publish.py` і `cards/withdraw.py`).
+
+Номер вітрини й програми — лише з token (`auth/token.py: Access`). `card_publish` бере `kind`, `words`, `lang`,
+`langs`, за бажанням `country`, і `term`; `card_withdraw` — `card`. Замок 1 — схема (`inputs.ChoiceField` з видами
+без `custom`, мовами й країнами словника, `inputs.IntChoiceField` зі строками); решту перевіряє `cards`.
+"""
+
+from collections.abc import Mapping
+
+from vitryny import vocab
+from vitryny.auth.token import Access
+from vitryny.cards import publish, withdraw
+from vitryny.out.encode import Value
+from vitryny.out.errors import Refusal
+from vitryny.store import db
+
+
+class NoAccess(Exception):
+    """Tool карток без token: `mcp/server.py` таких викликів не пропускає."""
+
+
+def _group(grp: str) -> tuple[str, ...]:
+    with db.connect() as conn:
+        return tuple(code.value for code, _ in vocab.group(conn, grp))
+
+
+def kind_codes() -> tuple[str, ...]:
+    """Види карток для схеми `card_publish`: група `kinds` без `custom` (його дасть картка 46)."""
+    return tuple(code for code in _group(publish.KINDS) if code != publish.CUSTOM)
+
+
+def country_codes() -> tuple[str, ...]:
+    """Коди країн словника (група `countries`) для схеми `card_publish`."""
+    return _group(publish.COUNTRIES)
+
+
+def card_publish(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:
+    if access is None:
+        raise NoAccess("card_publish: без token")
+    # Відмова Model Armor теж фіксує транзакцію: рядок `human_text` і подія `text.screened` лишаються (картка 55).
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return publish.publish(tx, access.showcase, access.client, arguments)
+
+
+def card_withdraw(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:
+    if access is None:
+        raise NoAccess("card_withdraw: без token")
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return withdraw.withdraw(tx, access.showcase, arguments)

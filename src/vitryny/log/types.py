@@ -44,3 +44,7 @@ class EventType(StrEnum):
     # вітрина замінила підписки на теми Майстерні (`subscribe`, картка 26); showcase: a-; refs: k-; codes: новий набір тем
     # w.… за кодом (порожній — відписалася від усіх)
     SUBSCRIPTION_CHANGED = "subscription.changed"
+    # вітрина опублікувала картку (`card_publish`, картка 39); refs: c-, k-, h- тексту; codes — порядок сталий: вид,
+    # мова тексту, мови (стільки, скільки nums.langs), країна (коли є); nums: term, langs. Тексту в журналі немає
+    CARD_PUBLISHED = "card.published"
+    CARD_WITHDRAWN = "card.withdrawn"  # вітрина зняла свою картку (`card_withdraw`, картка 39); refs: c-

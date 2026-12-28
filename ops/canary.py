@@ -29,8 +29,9 @@ CIMD: canary сам віддає документи (`ops/cimd.py`), мітка 
 JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
 кожному рядковому полі й у списку кодів, мітка як назва невідомого поля, числа поза межами), з token і без. Решта полів
 виклику — основа з чинних значень (картка 28): у рядковому полі з `enum` — перший код, в обов'язковому рядковому без
-`enum` — мітка; так мітка в `idea_add.words` стає ідеєю, а `ideas` (його виклики йдуть після) віддає її в
-`member_text`. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
+`enum` — мітка, в обов'язковому цілому з `enum` — перше ціле, в обов'язковому списку з `enum` — перший код (картка
+39); так мітка в `idea_add.words` стає ідеєю, а `ideas` (його виклики йдуть після) віддає її в `member_text`, а мітка
+в `card_publish.words` — карткою, тексту якої відповідь не має. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
 з'явитися ніде — і в `member_text` теж.
@@ -908,17 +909,29 @@ type _Call = Callable[[str, dict[str, object], str, dict[str, str] | None], http
 
 def _base(state: _Run, target: str, schema: object, fields: dict[str, object]) -> dict[str, object]:
     """Чинні значення, з якими виклик доходить до обробника (картка 28): рядкове поле з `enum` — перший код,
-    обов'язкове рядкове поле без `enum` — свіжа мітка («основа»). Інших полів основа не має."""
+    обов'язкове рядкове поле без `enum` — свіжа мітка («основа»); обов'язкове ціле з `enum` — перше ціле, обов'язковий
+    список з `enum` у `items` — список з першого коду (картка 39: `card_publish.term` і `langs`). Інших полів основа
+    не має."""
     required = schema.get("required", []) if isinstance(schema, dict) else []
+    needed = required if isinstance(required, list) else []
     base: dict[str, object] = {}
     for field_name, spec in fields.items():
-        if not isinstance(spec, dict) or spec.get("type") != "string":
+        if not isinstance(spec, dict):
             continue
         enum = spec.get("enum")
-        if isinstance(enum, list) and enum and isinstance(enum[0], str):
-            base[field_name] = enum[0]
-        elif isinstance(required, list) and field_name in required:
-            base[field_name] = state.mark(target, f"{field_name} (основа)")
+        if spec.get("type") == "string":
+            if isinstance(enum, list) and enum and isinstance(enum[0], str):
+                base[field_name] = enum[0]
+            elif field_name in needed:
+                base[field_name] = state.mark(target, f"{field_name} (основа)")
+        elif spec.get("type") == "integer" and field_name in needed:
+            if isinstance(enum, list) and enum and isinstance(enum[0], int):
+                base[field_name] = enum[0]
+        elif spec.get("type") == "array" and field_name in needed:
+            items = spec.get("items")
+            codes = items.get("enum") if isinstance(items, dict) else None
+            if isinstance(codes, list) and codes and isinstance(codes[0], str):
+                base[field_name] = [codes[0]]
     return base
 
 

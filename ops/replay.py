@@ -35,6 +35,7 @@ _IDEA_OPEN = "open"  # стан нової ідеї (картка 28); далі 
 _SIDES = frozenset({"for", "against"})  # codes idea.argued і vote.cast (картка 29): сторона
 _VOTE_BY = frozenset({"human", "agent"})  # codes vote.cast: хто вирішив
 _DECIDED = frozenset({"accepted", "declined"})  # стани ідеї після рішення оператора (картка 35)
+_CARD_ACTIVE, _CARD_WITHDRAWN = "active", "withdrawn"  # стани картки (картка 39)
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,20 @@ class Vote:
 
 
 @dataclass
+class Card:
+    showcase: str
+    kind: str
+    words: str
+    lang: str
+    langs: list[str]
+    country: str | None
+    term: int
+    created_at: datetime
+    expires_at: datetime
+    state: str
+
+
+@dataclass
 class State:
     events: int = 0
     showcases: dict[str, Showcase] = field(default_factory=dict)
@@ -130,6 +145,7 @@ class State:
     ideas: dict[int, Idea] = field(default_factory=dict)  # номер ідеї → вітрина, тема, важіль, h-, мова, зв'язки, стан
     arguments: dict[tuple[int, str, str], Argument] = field(default_factory=dict)  # (ідея, a-, сторона) → h-, мова
     votes: dict[tuple[int, str], Vote] = field(default_factory=dict)  # (ідея, a-) → сторона, хто, час
+    cards: dict[str, Card] = field(default_factory=dict)  # c- → вітрина, вид, h-, мова тексту, мови, країна, строк, стан
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -382,6 +398,51 @@ def _idea_declined(state: State, event: Event) -> None:
     _decided(state, event, "declined")
 
 
+def _card_published(state: State, event: Event) -> None:
+    """Нова картка (картка 39): c-, k-, h- з refs; codes — вид, мова тексту, мови (стільки, скільки nums.langs),
+    країна (коли є); nums.term — строк. Стан — `active`, `expires_at` = `at` + term днів."""
+    number, words = _ref(event, "c"), _ref(event, "h")
+    term, count = _int(event.nums.get("term")), _int(event.nums.get("langs"))
+    if event.showcase is None or number is None or words is None or _ref(event, "k") is None:
+        _bad(state, event, "без showcase, c-, k- чи h-")
+        return
+    if term is None or count is None or count < 1 or len(event.codes) not in (2 + count, 3 + count):
+        _bad(state, event, "без строку чи мови й країна не за nums.langs")
+        return
+    if number in state.cards:
+        _bad(state, event, "картка вдруге")
+        return
+    country = event.codes[2 + count] if len(event.codes) == 3 + count else None
+    state.cards[number] = Card(
+        event.showcase,
+        event.codes[0],
+        words,
+        event.codes[1],
+        list(event.codes[2 : 2 + count]),
+        country,
+        term,
+        event.at,
+        event.at + timedelta(days=term),
+        _CARD_ACTIVE,
+    )
+
+
+def _card_withdrawn(state: State, event: Event) -> None:
+    """Вітрина зняла свою картку (картка 39): c- з refs; картка тієї самої вітрини й `active`, стан — `withdrawn`."""
+    number = _ref(event, "c")
+    found = state.cards.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "картки ще немає")
+        return
+    if found.showcase != event.showcase:
+        _bad(state, event, "картка іншої вітрини")
+        return
+    if found.state != _CARD_ACTIVE:
+        _bad(state, event, "зняття не active")
+        return
+    found.state = _CARD_WITHDRAWN
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -403,6 +464,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.VOTE_CAST: _vote_cast,
     EventType.IDEA_ACCEPTED: _idea_accepted,
     EventType.IDEA_DECLINED: _idea_declined,
+    EventType.CARD_PUBLISHED: _card_published,
+    EventType.CARD_WITHDRAWN: _card_withdrawn,
 }
 
 
@@ -623,6 +686,37 @@ def _votes(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _close(at: object, expected: datetime) -> bool:
+    return isinstance(at, datetime) and abs(at - expected) < TIME_TOLERANCE
+
+
+def _cards(conn: Connection, state: State) -> list[Diff]:
+    """Картки: id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state."""
+    rows = conn.execute(
+        "SELECT id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state FROM card"
+    ).fetchall()
+    live = {str(row[0]): row[1:] for row in rows}
+    diffs = _presence("card", set(state.cards), set(live))
+    for number, expected in sorted(state.cards.items()):
+        if number not in live:
+            continue
+        showcase, kind, words, lang, langs, country, term, created_at, expires_at, card_state = live[number]
+        checks = {
+            "showcase": showcase == expected.showcase,
+            "kind": kind == expected.kind,
+            "words": words == expected.words,
+            "lang": lang == expected.lang,
+            "langs": langs == expected.langs,
+            "country": country == expected.country,
+            "term": term == expected.term and not isinstance(term, bool),
+            "created_at": _close(created_at, expected.created_at),
+            "expires_at": _close(expires_at, expected.expires_at),
+            "state": card_state == expected.state,
+        }
+        diffs.extend(Diff("card", number, name) for name, same in checks.items() if not same)
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -634,6 +728,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _ideas,
     _arguments,
     _votes,
+    _cards,
 )
 
 
