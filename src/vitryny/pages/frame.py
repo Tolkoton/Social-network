@@ -5,7 +5,7 @@
 заборони масштабу, `<meta name="robots" content="noindex">` (у пошук сторінка не йде), `<title>`
 «Connect by Interests», `/static/page.css` і `<main>` з тілом. `word(key, **значення)` —
 слово `pages/words.py` з місцями `{…}`, заповненими екранованими значеннями (чужий текст — лише так).
-`refusal(code, key)` — сторінка 400: `<main data-code="код">`, заголовок і рядок з `refusal.КЛЮЧ.title|line`;
+`refusal(code, key, status)` — сторінка відмови (усталено 400; картка 40 — 404): `<main data-code="код">`, заголовок і рядок з `refusal.КЛЮЧ.title|line`;
 кнопок і переходу немає. `style()` — `/static/page.css` (Docs/page-words.md, «Вигляд усіх сторінок»).
 `member(value)` — текст іншого учасника (`MemberText`, картка 01b): `<div class="member-text" data-member-text
 data-author="a-…" lang="…">`, текст екрановано, переноси — `<br>` (canary знає цей елемент як законне місце мітки).
@@ -62,11 +62,11 @@ def document(body: str, main: str = "<main>") -> str:
     )
 
 
-def refusal(code: str, key: str) -> HTMLResponse:
-    """400: сторінка відмови без кнопок і переходу; `code` — наш код (для `vn`), `key` — `refusal.КЛЮЧ`."""
+def refusal(code: str, key: str, status: int = 400) -> HTMLResponse:
+    """Сторінка відмови (усталено 400) без кнопок і переходу; `code` — наш код (для `vn`), `key` — `refusal.КЛЮЧ`."""
     body = f"<h1>{word(f'refusal.{key}.title')}</h1>\n<p>{word(f'refusal.{key}.line')}</p>\n"
     main = f'<main data-code="{escape(code, quote=True)}">'
-    return HTMLResponse(document(body, main), status_code=400, headers=HEADERS)
+    return HTMLResponse(document(body, main), status_code=status, headers=HEADERS)
 
 
 def style() -> Response:

@@ -32,6 +32,9 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 `enum` — мітка, в обов'язковому цілому з `enum` — перше ціле, в обов'язковому списку з `enum` — перший код (картка
 39); так мітка в `idea_add.words` стає ідеєю, а `ideas` (його виклики йдуть після) віддає її в `member_text`, а мітка
 в `card_publish.words` — карткою, тексту якої відповідь не має. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
+Наприкінці — сторінка оригіналу картки (картка 40): `view_link` на картку canary і `GET /v/…` без сесії, з
+cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
+`data-member-text`.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
 з'явитися ніде — і в `member_text` теж.
@@ -85,7 +88,8 @@ _FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 _START_SECONDS = 20
 _STOP_SECONDS = 10
-_TIMEOUT = 15
+# секунд на відповідь: `ideas` читає тексти всіх ідей теми з Cloud Storage по черзі, а прогони canary їх множать
+_TIMEOUT = 60
 _VERIFIER_LENGTH = 43
 _NAME_MAX = 100  # auth/register.py: NAME_MAX — довша назва дає відмову
 _LOCAL_REDIRECT = "http://127.0.0.1:8766/cb/"
@@ -162,6 +166,7 @@ class _Run:
     agent: "_Agent | None" = None
     notes: list[str] = field(default_factory=list)
     tokens: set[str] = field(default_factory=set)  # token, які видано програмам canary: з них — їхні вітрини
+    session: dict[str, str] | None = None  # cookie сесії сторінок з `/signin` (картка 18) — для `/v/…` (картка 40)
 
     def mark(self, target: str, name: str, attack: bool = False) -> str:
         """Свіжа мітка для поля: `zq` і 10 випадкових латинських літер і цифр; `attack` — мітка з атакою."""
@@ -286,7 +291,7 @@ def _walk(state: _Run) -> str:
     if broken:
         return broken
     _mcp(state, agent)
-    return ""
+    return _view(state, agent)
 
 
 def _robots(state: _Run) -> None:
@@ -639,6 +644,7 @@ def _signin(state: _Run, path: Path) -> str:
     # httpx сам кладе Set-Cookie у свій кошик: тоді «без сесії» насправді йшло б із сесією. Cookie — лише явно.
     state.client.cookies.clear()
     session = {"Cookie": cookies[0].split(";")[0].strip()}
+    state.session = session
     name = session["Cookie"].partition("=")[0]
     target = "/agents"
     state.send(target, "GET", "/agents", headers={"Cookie": f"{name}={state.mark(target, 'cookie')}"})
@@ -905,6 +911,58 @@ def _mcp(state: _Run, agent: _Agent) -> None:
 
 
 type _Call = Callable[[str, dict[str, object], str, dict[str, str] | None], httpx.Response]
+
+
+def _view(state: _Run, agent: _Agent) -> str:
+    """Сторінка оригіналу картки (картка 40): `view_link` на картку canary (її текст — мітка-основа з
+    `card_publish.words`), тоді `GET /v/…` без сесії, з cookie-міткою, із сесією і з невідомим рядком-міткою. Мітка
+    тексту законна лише в `data-member-text` сторінки; мітка з `view_link.card` (її кладе `_tool`) — ніде.
+    На чому обірвався — рядок, інакше порожньо."""
+    card = next((number for number in map(_published, state.seen) if number is not None), None)
+    if card is None:
+        state.notes.append("/v/…: card_publish не дав картки (текст-основу не пропустив Model Armor?)")
+        return ""
+    target = "tool view_link"
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "view_link", "arguments": {"card": card}}}
+    sent = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": MCP_VERSION,
+        "Authorization": f"Bearer {agent.access}",
+    }
+    linked = state.send(target, "POST", "/mcp", content=json.dumps(message).encode("utf-8"), headers=sent)
+    try:
+        address = linked.json()["result"]["structuredContent"]["link"]
+    except (ValueError, KeyError, TypeError):
+        return "view_link не дав посилання"
+    if not isinstance(address, str) or not address.startswith(state.base_url + "/v/"):
+        return "view_link дав не посилання /v/…"
+    path = address[len(state.base_url) :]
+    target = "/v/…"
+    state.send(target, "GET", path)
+    if state.session is None:
+        return "/v/…: немає сесії сторінок"
+    name = state.session["Cookie"].partition("=")[0]
+    state.send(target, "GET", path, headers={"Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    state.send(target, "GET", path, params={state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле")}, headers=state.session)
+    shown = state.send(target, "GET", path, headers=state.session)
+    if shown.status_code != 200 or "data-member-text" not in shown.text:
+        return "/v/… із сесією — не сторінка картки"
+    state.send(target, "GET", "/v/" + state.mark(target, "рядок"), headers=state.session)
+    filled = state.mark(target, "рядок (43 знаки)")
+    state.send(target, "GET", "/v/" + filled + "a" * (43 - len(filled)), headers=state.session)
+    return ""
+
+
+def _published(seen: _Seen) -> str | None:
+    """Номер картки з доброї відповіді `card_publish` (з token) або None."""
+    if seen.target != "tool card_publish" or seen.response.status_code != 200:
+        return None
+    try:
+        number = seen.response.json()["result"]["structuredContent"]["card"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return number if isinstance(number, str) and number.startswith("c-") else None
 
 
 def _base(state: _Run, target: str, schema: object, fields: dict[str, object]) -> dict[str, object]:

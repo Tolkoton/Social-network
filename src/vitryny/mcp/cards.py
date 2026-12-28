@@ -1,7 +1,8 @@
-"""Tools `card_publish` і `card_withdraw` (картка 39, `cards/publish.py` і `cards/withdraw.py`).
+"""Tools `card_publish` і `card_withdraw` (картка 39, `cards/publish.py` і `cards/withdraw.py`) і `view_link`
+(картка 40, `cards/view.py`).
 
 Номер вітрини й програми — лише з token (`auth/token.py: Access`). `card_publish` бере `kind`, `words`, `lang`,
-`langs`, за бажанням `country`, і `term`; `card_withdraw` — `card`. Замок 1 — схема (`inputs.ChoiceField` з видами
+`langs`, за бажанням `country`, і `term`; `card_withdraw` і `view_link` — `card`. Замок 1 — схема (`inputs.ChoiceField` з видами
 без `custom`, мовами й країнами словника, `inputs.IntChoiceField` зі строками); решту перевіряє `cards`.
 """
 
@@ -9,7 +10,7 @@ from collections.abc import Mapping
 
 from vitryny import vocab
 from vitryny.auth.token import Access
-from vitryny.cards import publish, withdraw
+from vitryny.cards import publish, view, withdraw
 from vitryny.out.encode import Value
 from vitryny.out.errors import Refusal
 from vitryny.store import db
@@ -47,3 +48,10 @@ def card_withdraw(access: Access | None, arguments: Mapping[str, object]) -> Val
         raise NoAccess("card_withdraw: без token")
     with db.connect() as conn, db.transaction(conn) as tx:
         return withdraw.withdraw(tx, access.showcase, arguments)
+
+
+def view_link(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:
+    if access is None:
+        raise NoAccess("view_link: без token")
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return view.link(tx, access.showcase, access.client, arguments)

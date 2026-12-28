@@ -23,6 +23,13 @@
 Docs/page-words.md (у чернетці — пропозиція): `muse.copied`, `muse.copy_failed`. `{field}` — назва поля в Muse
 (`pages/muse.py: MUSE_FIELD`; поки невідома — речення `muse.where` сторінка не показує), `{address}` — адреса
 `/connect` від `BASE_URL`.
+
+`card.*` — підписи сторінки оригіналу картки `/v/…` (картка 40): та сама вітрина, що на відкритому сайті, тож
+підписи — ті самі слова сайту, погоджені з карткою 65 (власник 2026-12-28: «Добре, що таке чернетка важелів і чисел?
+Слова, сторінки, ідеї, кодів. І питання про підтримку Google. Що це за питання такі? Сформулюй правильно.»; питання
+https://trello.com/c/1GPFGroD закрито без вибору; Docs/answers.md): `card.number`, `card.member`, `card.kind`,
+`card.written_in`, `card.speaks`, `card.country`, `card.open_until` (дата словами, `pages/agents.py: day`) і
+`card.pictures` (над малюнками, картка 44).
 """
 
 WORDS: dict[str, str] = {
@@ -106,4 +113,12 @@ WORDS: dict[str, str] = {
     "muse.where": "Paste the code into Muse, in the “{field}” field. This is not your passkey.",
     "muse.once": "Once you close or refresh this page, you won’t see this code again. Don’t show it to anyone.",
     "muse.lost": "Lost it? Open this address again and get a new code: {address}",
+    "card.number": "Point of interest",
+    "card.member": "Member",
+    "card.kind": "Kind",
+    "card.written_in": "Written in",
+    "card.speaks": "Speaks",
+    "card.country": "Country",
+    "card.open_until": "Open until",
+    "card.pictures": "Pictures",
 }

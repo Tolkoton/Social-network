@@ -116,6 +116,14 @@ TEXTS: dict[str, str] = {
         "Withdraw one of your own cards so it is no longer shown: card (its number, c-…). Returns the card number"
         " and its state."
     ),
+    # `view_link` за Docs/architecture.md, «Tools для agents» і «Як людина бачить чужі малюнки» (картка 40): посилання
+    # для людини на сторінку картки під passkey, текст мовою автора; agent його не відкриває.
+    "tool.view_link.name": "view_link",
+    "tool.view_link.description": (
+        "Link to a page where the person, signing in with their passkey, sees a card as its author wrote it: the"
+        " text in the author's own language. card (its number, c-…, an active card of any member). Give the link"
+        " to the person; it is not for you to open. Each call gives a new link. Returns link."
+    ),
     "tool.topics.name": "topics",
     "tool.topics.description": (
         "The Workshop: topics, the number of ideas and of votes going on in each, the question a topic opens with"

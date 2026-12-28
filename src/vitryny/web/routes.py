@@ -15,7 +15,7 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import agents, frame, login, muse
+from vitryny.pages import agents, frame, login, muse, view
 from vitryny.pages import session as page_session
 
 
@@ -170,6 +170,11 @@ async def apps_off(request: Request) -> Response:
     return await run_in_threadpool(agents.off, request, body)
 
 
+async def card_page(request: Request) -> Response:
+    """Сторінка оригіналу картки (картка 40): 404 `absence`, без сесії — 302 на `/signin?next=/v/…`, із сесією — 200."""
+    return await run_in_threadpool(view.page, request, str(request.path_params["secret"]))
+
+
 async def signin_script(request: Request) -> Response:
     return page_session.script()
 
@@ -219,6 +224,7 @@ ROUTES: list[BaseRoute] = [
     Route("/agents", apps_page, methods=["GET"]),
     Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),
+    Route("/v/{secret}", card_page, methods=["GET"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/signin.js", signin_script, methods=["GET"]),
     Route("/static/apps.js", apps_script, methods=["GET"]),
