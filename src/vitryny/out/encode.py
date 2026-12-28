@@ -8,8 +8,9 @@
 "notice"}`, де `notice` — речення сервера `member_text.notice`. `MemberText` під іншим ключем, у переліку чи сам по
 собі, і під ключем `member_text` — що завгодно інше, ніж `MemberText`, — TypeError.
 
-`Day`, `Moment` уже є в `out/values.py` (Docs/conventions.md, «Вихід»); у `Value` вони стануть з першою tool,
-яка їх віддасть. `Code` і `Label` віддає `vocab` (коди) і `workshop/topics.py` (теми). `Id` віддає реєстрація програми (`client_id`).
+`Day` — день ISO 8601 (`РРРР-ММ-ДД`): `come_back` у `news` (картка 30). `Moment` уже є в `out/values.py`
+(Docs/conventions.md, «Вихід»); у `Value` він стане з першою tool, яка його віддасть. `Code` і `Label` віддає
+`vocab` (коди) і `workshop/topics.py` (теми). `Id` віддає реєстрація програми (`client_id`).
 """
 
 import json
@@ -22,7 +23,7 @@ from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Filled, Fixed
-from vitryny.out.values import Code, Echo, EchoForm, Flag, Host, Id, Label, Link, MemberText, Num, Sealed, Secret
+from vitryny.out.values import Code, Day, Echo, EchoForm, Flag, Host, Id, Label, Link, MemberText, Num, Sealed, Secret
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
@@ -35,6 +36,7 @@ type Value = (
     | Filled
     | Num
     | Flag
+    | Day
     | Echo
     | Id
     | Secret
@@ -148,6 +150,8 @@ def _plain(value: object) -> _Plain:
         return value.value
     if isinstance(value, Host):
         return value.name
+    if isinstance(value, Day):
+        return value.value.isoformat()
     if isinstance(value, Encoded):
         return encode(value.record).decode("utf-8")
     if isinstance(value, tuple):

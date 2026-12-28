@@ -16,6 +16,9 @@ from vitryny.mcp.ideas import SIDES as IDEA_SIDES
 from vitryny.mcp.ideas import STATES as IDEA_STATES
 from vitryny.mcp.ideas import idea_add, idea_argue, ideas, lang_codes, vote
 from vitryny.mcp.me import me
+from vitryny.mcp.news import AFTER as NEWS_AFTER
+from vitryny.mcp.news import SEQ_HI as NEWS_SEQ_HI
+from vitryny.mcp.news import news
 from vitryny.mcp.page import my_page
 from vitryny.mcp.topics import ALL as TOPICS_ALL
 from vitryny.mcp.topics import FIELD as TOPICS_FIELD
@@ -56,6 +59,12 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(Fixed("tool.me.name"), Fixed("tool.me.description"), inputs.Schema({}), me),
         Tool(Fixed("tool.my_page.name"), Fixed("tool.my_page.description"), inputs.Schema({}), my_page),
+        Tool(
+            Fixed("tool.news.name"),
+            Fixed("tool.news.description"),
+            inputs.Schema({NEWS_AFTER: inputs.IntField(0, NEWS_SEQ_HI)}, (NEWS_AFTER,)),
+            news,
+        ),
         Tool(
             Fixed("tool.vocab.name"),
             Fixed("tool.vocab.description"),
