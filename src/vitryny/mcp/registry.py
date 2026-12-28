@@ -13,6 +13,9 @@ from vitryny.mcp import inputs
 from vitryny.mcp.about import about
 from vitryny.mcp.me import me
 from vitryny.mcp.page import my_page
+from vitryny.mcp.topics import ALL as TOPICS_ALL
+from vitryny.mcp.topics import FIELD as TOPICS_FIELD
+from vitryny.mcp.topics import subscribe, topic_codes, topics
 from vitryny.mcp.vocab import FIELD as VOCAB_FIELD
 from vitryny.mcp.vocab import vocab_list
 from vitryny.out.encode import Encoded, Value
@@ -51,6 +54,13 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.vocab.description"),
             inputs.Schema({VOCAB_FIELD: inputs.TextField(64)}),
             vocab_list,
+        ),
+        Tool(Fixed("tool.topics.name"), Fixed("tool.topics.description"), inputs.Schema({}), topics),
+        Tool(
+            Fixed("tool.subscribe.name"),
+            Fixed("tool.subscribe.description"),
+            inputs.Schema({TOPICS_FIELD: inputs.CodeListField(topic_codes, (TOPICS_ALL,))}, (TOPICS_FIELD,)),
+            subscribe,
         ),
     )
 }

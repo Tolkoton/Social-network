@@ -30,6 +30,7 @@ _WORDS = "words"
 _ERASED = "erased"
 # codes setting.changed (картка 23): важіль v.…, хто by.…, для вибору — x.…
 _LEVER, _BY, _CHOICE = "v.", "by.", "x."
+_TOPIC = "w."  # codes subscription.changed (картка 26): теми
 
 
 @dataclass(frozen=True)
@@ -93,6 +94,7 @@ class State:
     codes: dict[str, int] = field(default_factory=dict)  # код словника → version (назви — з vocab/data у git)
     texts: dict[str, HumanText] = field(default_factory=dict)  # h- → вітрина, вид, стан, час (самих слів немає)
     settings: dict[tuple[str, int], Setting] = field(default_factory=dict)  # (важіль, версія) → значення, хто, ідея
+    subscriptions: dict[tuple[str, str], datetime] = field(default_factory=dict)  # (a-, w.…) → коли підписалася
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -228,6 +230,21 @@ def _setting_changed(state: State, event: Event) -> None:
     state.settings[(lever, version)] = Setting(value, by, _int(event.nums.get("idea")), event.at)
 
 
+def _subscription_changed(state: State, event: Event) -> None:
+    """Новий набір тем вітрини (картка 26): теми не з набору зникають, нові дістають `at` події, решта — свій."""
+    if event.showcase is None or _ref(event, "k") is None:
+        _bad(state, event, "без showcase чи k-")
+        return
+    if any(not code.startswith(_TOPIC) for code in event.codes):
+        _bad(state, event, "код не тема")
+        return
+    chosen = set(event.codes)
+    for key in [key for key in state.subscriptions if key[0] == event.showcase and key[1] not in chosen]:
+        del state.subscriptions[key]
+    for code in chosen:
+        state.subscriptions.setdefault((event.showcase, code), event.at)
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -244,6 +261,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.SEARCH_MADE: _nothing,  # пошук стану не несе
     EventType.REQUEST_SENT: _nothing,  # обробник і таблицю запитів дасть картка 51
     EventType.IDEA_ADDED: _nothing,  # обробник і таблицю ідей дасть картка 28
+    EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
 }
 
 
@@ -379,6 +397,21 @@ def _settings(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _subscriptions(conn: Connection, state: State) -> list[Diff]:
+    """Підписки: які пари (вітрина, тема) є і `at` кожної."""
+    rows = conn.execute("SELECT showcase, topic, at FROM subscription").fetchall()
+    live = {f"{row[0]} {row[1]}": row[2] for row in rows}
+    known = {f"{showcase} {topic}": at for (showcase, topic), at in state.subscriptions.items()}
+    diffs = _presence("subscription", set(known), set(live))
+    for number, expected in sorted(known.items()):
+        if number not in live:
+            continue
+        at = live[number]
+        if not isinstance(at, datetime) or abs(at - expected) >= TIME_TOLERANCE:
+            diffs.append(Diff("subscription", number, "at"))
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -386,6 +419,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _codes,
     _texts,
     _settings,
+    _subscriptions,
 )
 
 

@@ -4,13 +4,13 @@
 відмова не повторює.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, FieldName, Refusal
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Flag, Num
+from vitryny.out.values import Code, Flag, Num
 
 _SCHEMA_LO, _SCHEMA_HI = -(2**53 - 1), 2**53 - 1
 
@@ -74,31 +74,78 @@ class CodeField:
         return None
 
 
-type Field = IntField | TextField | CodeField
+@dataclass(frozen=True)
+class CodeListField:
+    """Список різних кодів із переліку, що читається щоразу (`codes` — чинні коди, напр. теми з бази), і кодів
+    `alone`, які стоять лише самі. Не список чи не рядок у ньому — `type`; код не з переліку, повтор чи код `alone`
+    разом з іншими — `code`. Порожній список годиться.
+
+    У схемі — `enum` чинних кодів і кодів `alone`, `uniqueItems`.
+    """
+
+    codes: Callable[[], tuple[str, ...]]
+    alone: tuple[str, ...]
+
+    def schema(self) -> Value:
+        return {
+            "type": Fixed("schema.type.array"),
+            "items": {
+                "type": Fixed("schema.type.string"),
+                "enum": tuple(Code(code) for code in (*self.codes(), *self.alone)),
+            },
+            "uniqueItems": Flag(True),
+        }
+
+    def check(self, value: object) -> ErrorCode | None:
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            return ErrorCode.TYPE
+        if len(set(value)) != len(value):
+            return ErrorCode.CODE
+        if any(item in self.alone for item in value):
+            return None if len(value) == 1 else ErrorCode.CODE
+        known = frozenset(self.codes())
+        if any(item not in known for item in value):
+            return ErrorCode.CODE
+        return None
+
+
+type Field = IntField | TextField | CodeField | CodeListField
 
 
 @dataclass(frozen=True)
 class Schema:
-    """Поля tool: назва нашого поля → вид. Інших полів схема не приймає (`additionalProperties: false`)."""
+    """Поля tool: назва нашого поля → вид. Інших полів схема не приймає (`additionalProperties: false`).
+
+    `required` — поля, без яких виклику немає (у схемі — `required`); поля немає — `type` з його назвою.
+    """
 
     fields: Mapping[str, Field]
+    required: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for name in self.fields:
             FieldName(name)
+        if any(name not in self.fields for name in self.required):
+            raise ValueError("Schema: required не з полів")
 
     def json_schema(self) -> Value:
-        return {
+        schema: dict[str, Value] = {
             "type": Fixed("schema.type.object"),
             "properties": {name: field.schema() for name, field in self.fields.items()},
             "additionalProperties": Flag(False),
         }
+        if self.required:
+            schema["required"] = tuple(FieldName(name) for name in self.required)
+        return schema
 
 
 def check(schema: Schema, arguments: Mapping[str, object]) -> Refusal | None:
     """Перша відмова за схемою або None. Спершу — невідомі поля, тоді вид кожного нашого поля."""
     if any(name not in schema.fields for name in arguments):
         return Refusal(ErrorCode.FIELD)
+    for name in schema.required:
+        if name not in arguments:
+            return Refusal(ErrorCode.TYPE, name)
     for name, field in schema.fields.items():
         if name in arguments:
             code = field.check(arguments[name])

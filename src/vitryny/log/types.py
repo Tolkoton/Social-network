@@ -27,3 +27,6 @@ class EventType(StrEnum):
     SEARCH_MADE = "search.made"  # вітрина шукала (`search`, картка 42); стану не несе
     REQUEST_SENT = "request.sent"  # вітрина надіслала запит на знайомство (`request`, картка 51)
     IDEA_ADDED = "idea.added"  # вітрина додала ідею в Майстерню (`idea_add`, картка 28)
+    # вітрина замінила підписки на теми Майстерні (`subscribe`, картка 26); showcase: a-; refs: k-; codes: новий набір тем
+    # w.… за кодом (порожній — відписалася від усіх)
+    SUBSCRIPTION_CHANGED = "subscription.changed"

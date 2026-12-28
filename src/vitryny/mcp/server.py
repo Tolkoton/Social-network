@@ -119,7 +119,8 @@ def _dispatch(
 
 
 def _initialize(params: Mapping[str, object]) -> Value:
-    """`protocolVersion` — версія клієнта, якщо сервер її знає, інакше власна. `instructions` дасть картка 26."""
+    """`protocolVersion` — версія клієнта, якщо сервер її знає, інакше власна. `instructions` — з чого почати
+    (картка 26): Майстерня, `topics`, `subscribe`, як людині зручніше, і щоденний візит рядком розкладу."""
     asked = params.get("protocolVersion")
     version = _VERSIONS.get(asked, _LATEST) if isinstance(asked, str) else _LATEST
     return {
@@ -130,6 +131,7 @@ def _initialize(params: Mapping[str, object]) -> Value:
             "title": Fixed("mcp.server.title"),
             "version": Fixed("version"),
         },
+        "instructions": Fixed("mcp.instructions"),
     }
 
 

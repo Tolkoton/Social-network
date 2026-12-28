@@ -27,7 +27,7 @@ CIMD: canary сам віддає документи (`ops/cimd.py`), мітка 
 `/connect/existing/known` і `/connect/existing` тим самим passkey — мітки, як у `/passkey/…`, а добрі кроки дають
 сторінку коду; далі `/mcp`: `Authorization`, `id`
 JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
-кожному рядковому полі, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
+кожному рядковому полі й у списку кодів, мітка як назва невідомого поля, числа поза межами), з token і без. Нові tools canary бере
 сам; новий ендпойнт картка дописує сюди.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
@@ -922,6 +922,13 @@ def _tool(state: _Run, tool: dict[str, object], call: _Call, bearer: dict[str, s
             calls.append({field_name: (lo if isinstance(lo, int) else 0) - below})
             calls.append({field_name: state.mark(target, f"{field_name} (рядок замість числа)")})
             every[field_name] = above + (hi if isinstance(hi, int) else 0)
+        elif kind == "array":
+            # Список кодів (картка 26): мітка як код, мітка-атака як код і мітка рядком замість списку.
+            value = state.mark(target, f"{field_name} (код у списку)")
+            calls.append({field_name: [value]})
+            calls.append({field_name: [ATTACK + " " + state.mark(target, f"{field_name} (атака)", attack=True)]})
+            calls.append({field_name: state.mark(target, f"{field_name} (рядок замість списку)")})
+            every[field_name] = [value]
         else:
             value = state.mark(target, field_name)
             calls.append({field_name: value})

@@ -21,7 +21,7 @@ from urllib.parse import quote, urlencode
 from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
-from vitryny.out.texts import Fixed
+from vitryny.out.texts import Filled, Fixed
 from vitryny.out.values import Code, Echo, EchoForm, Flag, Host, Id, Label, Link, MemberText, Num, Sealed, Secret
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
@@ -32,6 +32,7 @@ type Value = (
     | Label
     | Link
     | Fixed
+    | Filled
     | Num
     | Flag
     | Echo
@@ -59,6 +60,7 @@ _PROTOCOL_KEYS = frozenset(
         "protocolVersion",
         "serverInfo",
         "structuredContent",
+        "uniqueItems",
         "allowCredentials",
         "authenticatorSelection",
         "displayName",
@@ -136,7 +138,7 @@ def _plain(value: object) -> _Plain:
         return value.value
     if isinstance(value, FieldName):
         return value.name
-    if isinstance(value, Fixed):
+    if isinstance(value, Fixed | Filled):
         return value.text
     if isinstance(value, Link):
         return value.url
