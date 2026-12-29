@@ -26,6 +26,14 @@ SIMILAR_MAX = 6
 EXCERPT_CHARS = 200
 TEXT_MIN_CHARS = 80
 DUPLICATE_MIN = 97
+# Сторінка виду (картка 67; Docs/architecture.md, «Сторінки видів»): стартові сталі вигляду, не важелі. На сторінці —
+# до `KIND_FRESH` найновіших карток виду (старіші — лише через sitemap); правило `index` — коли карток виду не менше
+# `KIND_MIN_CARDS`, інакше `noindex` (сторінка є на сайті в обох випадках).
+KIND_FRESH = 50
+KIND_MIN_CARDS = 10
+# Межа sitemap (https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap): «50,000 URLs» в
+# одному файлі; понад — лише найновіші за lastmod, у записі будівника `sitemap` — `full`.
+SITEMAP_MAX_URLS = 50_000
 
 # Межі Model Armor (https://docs.cloud.google.com/model-armor/quotas, «Token system limits» і «File size system
 # limit»): текст — до 65,536 tokens, «approximately 262,144 characters»; фільтр, якому текст задовгий, Model Armor

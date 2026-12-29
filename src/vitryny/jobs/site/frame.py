@@ -1,17 +1,18 @@
 """Рамка сторінок відкритого сайту (картка 65). Не `pages/frame.py`: там `noindex` на кожній сторінці (картка 63).
 
 `word(key, **значення)` — слово `jobs/site/words.py` з місцями `{…}`, заповненими лише значеннями сервера: `Label`,
-`Code`, `Id`, `Day` (дата словами, `date` і `month.N`), `Num` і кортеж `Label` (через `list.sep`); усе екрановано.
+`Code`, `Id`, `Day` (дата словами, `date` і `month.N`), `Num`, кортеж `Label` (через `list.sep`) і `Word` (слово з
+місцями, картка 67: `count.*` у `kind.lead`); усе екрановано.
 `str` чи інший тип — TypeError: чужий текст іде лише через `out/html.py: member`. `shown(значення)` — те саме
 значення без слова (рядок `<dd>`).
 
 `document(title, body, index, head="")` — `<!doctype>`, `<html lang="en">`, viewport без заборони масштабу,
 `<meta name="robots" content="noindex">`, коли сторінка не `index` або `SITE_INDEX` порожнє (до картки 70 —
 увесь сайт), `<title>` — `page.title` з `title`, `head` (canonical і JSON-LD — картка 66), `/site.css` і `<main>` з
-тілом. `title` — або рядок, уже складений `word` (без description), або `Title(title, description)` (картка 66;
-складає лише `jobs/site/card.py: title`): `<title>` — `page.title` з `Title.title`, `<meta name="description">` —
-`Title.description`, обидва екрановано тут. Скриптів, форм і inline-стилів немає; `<script type="application/ld+json">`
-— дані, не скрипт (CSP їх не блокує). `notice()` — речення сервера `member_text.notice` під текстом учасника,
+тілом. `title` — або рядок, уже складений `word` (без description), або `Title(title, description)` (картка 66 —
+`jobs/site/card.py: title`; сторінка виду, картка 67, — з `Word.text`): `<title>` — `page.title` з `Title.title`,
+`<meta name="description">` — `Title.description`, обидва екрановано тут. Скриптів, форм і inline-стилів немає;
+`<script type="application/ld+json">` — дані, не скрипт (CSP їх не блокує). `notice()` — речення сервера `member_text.notice` під текстом учасника,
 `<p class="notice">`.
 
 `ld(obj)` — JSON-LD (картка 66) компактно, без `\\u`-екранування не-ASCII, кожен `<` — `\\u003c` (щоб `</script>` у
@@ -33,7 +34,7 @@ from vitryny.jobs.site.words import WORDS
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Code, Day, Id, Label, Num, SiteLink
 
-type Shown = Label | Code | Id | Day | Num | tuple[Label, ...]
+type Shown = Label | Code | Id | Day | Num | tuple[Label, ...] | Word
 
 STYLE_PATH = "/site.css"
 STYLE = (Path(__file__).parent / "static" / "site.css").read_bytes()
@@ -59,6 +60,8 @@ def _plain(value: Shown) -> str:
         return _date(value.value)
     if isinstance(value, tuple) and all(isinstance(item, Label) for item in value):
         return WORDS["list.sep"].join(item.value for item in value)
+    if isinstance(value, Word):
+        return value.text
     raise TypeError(f"word: тип {type(value).__name__} не значення сервера")
 
 
@@ -89,8 +92,8 @@ class Word:
 
 @dataclass(frozen=True)
 class Title:
-    """`<title>` і description сторінки картки: текст без HTML, екранує `document`. Складає лише
-    `jobs/site/card.py: title`."""
+    """`<title>` і description сторінки: текст без HTML, екранує `document`. Складають лише `jobs/site/card.py: title`
+    (сторінка картки) і `render.py: kind_pages` (сторінка виду — лише зі слів і чисел, `Word.text`)."""
 
     title: str
     description: str

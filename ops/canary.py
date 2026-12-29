@@ -36,8 +36,8 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
 `data-member-text`; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
 курсором і пробує чужий курсор і чужу картку; тоді відкритий сайт (картка 65, `_site`): усі файли сайту, як їх склав
-би будівник зараз зі знімка `pub` (`jobs/site/render.py: pages` і `static`, з картками перевірочних вітрин; без Hosting і
-схеми `site`) — мітка тексту картки там законна лише в `data-member-text` вітрини, що її написала, і в `<title>` та
+би будівник зараз зі знімка `pub` (`jobs/site/render.py: pages`, `kind_pages`, `static` і `service` — картка 67, з
+картками перевірочних вітрин; без Hosting і схеми `site`) — мітка тексту картки там законна лише в `data-member-text` вітрини, що її написала, і в `<title>` та
 `<meta name="description">` файла `/p/c-…` її картки (заповнить картка 66), деінде — знахідка «сайт ШЛЯХ»; друкує
 «файлів сайту: N» і «місць мітки на сайті: M». Наприкінці canary знімає свої картки (`card_withdraw`, `_withdraw`).
 Вітрини canary — перевірочні (`ops/probe.py`, `_probe`): позначаються одразу після входу й після `/connect`.
@@ -84,7 +84,7 @@ from google.cloud import logging as cloud_logging
 
 from ops import cimd, passkey, probe, ready
 from vitryny.base import config, ids
-from vitryny.cards.address import PAGE_PREFIX
+from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX
 from vitryny.human import storage
 from vitryny.jobs.site import read as site_read
 from vitryny.jobs.site import render as site_render
@@ -1049,13 +1049,18 @@ def _search(state: _Run, agent: _Agent) -> str:
 
 
 def _site(state: _Run) -> str:
-    """Відкритий сайт (картка 65): усі файли, як склав би будівник зараз зі знімка `pub` (і картки перевірочних
-    вітрин; без Hosting і схеми `site`). Пошук міток у них — у `_report`. Не вийшло — рядок."""
+    """Відкритий сайт (картки 65, 67): усі файли, як склав би будівник зараз зі знімка `pub` — сторінки карток і
+    видів, службові (і картки перевірочних вітрин; без Hosting і схеми `site`). Пошук міток у них — у `_report`. Не
+    вийшло — рядок."""
     today = datetime.now(UTC).date()
     try:
         with db.connect() as conn, site_read.snapshot(conn) as tx:
             owners = {str(card): str(owner) for card, owner in tx.execute("SELECT id, showcase FROM card").fetchall()}
             pages = site_render.pages(tx, owners, today, {})
+            # Сторінки видів і службові файли (картка 67): ті самі `render`-функції, що в будівника.
+            pages += site_render.kind_pages(tx, KIND_PATHS, today, {}, probe=True)
+            entries = {page.path: (page.robots, page.lastmod) for page in pages}
+            pages += site_render.service(entries).pages
     except (
         config.ConfigRefused,
         db.DatabaseUnreachable,

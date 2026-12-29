@@ -11,10 +11,14 @@
 `vn`): `render.RENDER` інший, ніж `site.run.render`, — запуск іде як `full` і пише `render`.
 
 (в) Змінені картки — `pub.change` після `site.run.seq` до `pub.head`, `pub.expiry` з `expires_at` від `site.run.at`
-до `now()` і картки сторінок, у `site.page.cards` яких є змінена. Картка є в `pub.card` — сторінку складено, ні —
-шлях прибрано. `full` — усі `pub.card`, зайві шляхи прибрано. Службові файли (`render.static`) — щоразу: ідуть лише з
-іншим hash. Перевірочні вітрини (`probe`, картка 42) на Hosting не йдуть: викладка бере лише `NOT probe`, а `dry`
-складає і їх (нічого не викладає).
+до `now()` і картки сторінок карток, у `site.page.cards` яких є змінена. Картка є в `pub.card` — сторінку складено,
+ні — шлях прибрано. Сторінки видів (картка 67, `render.kind_pages`): вид кожної зміненої картки (`pub.card` і
+`pub.expiry` дають `kind`), вид, на сторінці якого (`site.page.cards`) є змінена картка, а коли день запуску (UTC)
+інший, ніж `site.run.day`, — усі («As of»); карток виду не стало — шлях прибрано. `full` — усі `pub.card` і всі види,
+зайві шляхи прибрано. Службові файли (`render.static` і `render.service` — sitemap, robots.txt, llms.txt, файл ключа
+IndexNow) — щоразу, з тим, що буде на сайті після запуску: ідуть лише з іншим hash; файла не стало — шлях прибрано.
+Перевірочні вітрини (`probe`, картка 42) на Hosting не йдуть: викладка бере лише `NOT probe`, а `dry` складає і їх
+(нічого не викладає).
 
 (г) Сторінку складено з `lastmod` із `site.page`: hash той самий — не змінилась, інакше — ще раз з днем `now()` UTC
 (`render.pages`).
@@ -23,24 +27,29 @@
 `unchanged`. Інакше поза транзакцією: `clone` живої версії (`full` — `create` нової з `hosting.config`), `populate`
 змінених і прибраних (`""`), `upload` лише того, що просить Hosting, `finalize`, `release`; тоді одна транзакція —
 `site.page` і `site.run`, `released`. Збій Hosting — `HostingFailed`, `site` не змінено: наступний запуск повторить.
+Після `released`, коли є `SITE_INDEX` і `INDEXNOW_KEY`, — `indexnow.ping` з адресами сторінок карток і видів, що цим
+запуском з'явились, змінились чи зникли (`full` — усі сторінки й прибрані); збій IndexNow стану не міняє й не
+повторюється.
 
 (д) `Result.record()` — запис `out`: `state` (`Fixed` `site.state.*`) і `Num` `files` (файлів на сайті після запуску),
-`cards` (з них сторінок карток), `added`, `changed`, `removed`, `uploaded`, `seq` (курсор журналу).
+`cards` (з них сторінок карток), `kinds` (сторінок видів), `urls` (адрес у sitemap), `sitemap` (`fits` чи `full` —
+обрізано до 50 000), `added`, `changed`, `removed`, `uploaded`, `seq` (курсор журналу), `indexnow` (код відповіді чи
+`off`, `idle`, `failed`).
 """
 
 import contextlib
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 
 import psycopg
 
 from vitryny.base import config
-from vitryny.cards.address import PAGE_PREFIX, page_path
-from vitryny.jobs.site import hosting, read, render
+from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX, page_path
+from vitryny.jobs.site import hosting, indexnow, read, render
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Id, Num
+from vitryny.out.values import Id, Num, SiteLink
 from vitryny.store import db
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -74,6 +83,11 @@ class Result:
     seq: int = 0
     before: int | None = None
     paths: tuple[tuple[str, str], ...] = ()
+    kinds: int = 0
+    urls: int = 0
+    sitemap_full: bool = False
+    indexnow: Num | Fixed = field(default_factory=lambda: Fixed("site.indexnow.off"))
+    pinged: int = 0
 
     def record(self) -> Value:
         def num(value: int) -> Num:
@@ -88,6 +102,10 @@ class Result:
             "removed": num(self.removed),
             "uploaded": num(self.uploaded),
             "seq": Num(self.seq, 0, SEQ_HI),
+            "kinds": num(self.kinds),
+            "urls": num(self.urls),
+            "sitemap": Fixed("site.sitemap.full" if self.sitemap_full else "site.sitemap.fits"),
+            "indexnow": self.indexnow,
         }
 
 
@@ -97,6 +115,7 @@ class Last:
 
     seq: int
     at: datetime
+    day: date
     version: str
     url: str
     indexed: bool
@@ -115,20 +134,21 @@ class Known:
 
 def last(conn: Connection) -> Last | None:
     """Рядок `site.run` або None."""
-    row = conn.execute("SELECT seq, at, version, url, indexed, render FROM site.run").fetchone()
+    row = conn.execute("SELECT seq, at, day, version, url, indexed, render FROM site.run").fetchone()
     if row is None:
         return None
-    seq, at, version, url, indexed, render_version = row
+    seq, at, day, version, url, indexed, render_version = row
     if (
         not isinstance(seq, int)
         or not isinstance(at, datetime)
+        or not isinstance(day, date)
         or not isinstance(version, str)
         or not isinstance(url, str)
         or not isinstance(indexed, bool)
         or not (render_version is None or isinstance(render_version, int))
     ):
         raise Broken("site.run: рядок не того виду")
-    return Last(seq, at, version, url, indexed, render_version)
+    return Last(seq, at, day, version, url, indexed, render_version)
 
 
 def known(conn: Connection) -> dict[str, Known]:
@@ -160,27 +180,42 @@ def _ids(rows: Iterable[tuple[object, ...]]) -> set[str]:
 
 @dataclass(frozen=True)
 class _Plan:
-    """Що складено в знімку: курсор, час, файли і прибрані шляхи."""
+    """Що складено в знімку: курсор, час, файли, прибрані шляхи і службові файли (числа sitemap)."""
 
     head: int
     now: datetime
     pages: list[render.Page]
     removed: list[str]
+    service: render.Service
+
+
+def _kinds_of(tx: Connection, cards: set[str]) -> set[str]:
+    """Види карток `cards`: з `pub.card` і `pub.expiry` (прострочена картка в `pub.card` уже не видна)."""
+    numbers = sorted(cards)
+    return _ids(
+        tx.execute(
+            "SELECT kind FROM card WHERE id = ANY(%s) UNION SELECT kind FROM expiry WHERE card = ANY(%s)",
+            (numbers, numbers),
+        ).fetchall()
+    )
 
 
 def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: bool, dry: bool) -> _Plan:
-    """У знімку `pub`: курсор, `now()`, сторінки змінених карток (чи всіх — `full`) і шляхи, які прибрати."""
+    """У знімку `pub`: курсор, `now()`, сторінки змінених карток і видів (чи всіх — `full`), службові файли і шляхи,
+    які прибрати."""
     row = tx.execute("SELECT (SELECT seq FROM head), now()").fetchone()
     if row is None or not isinstance(row[0], int) or not isinstance(row[1], datetime):
         raise Broken("pub.head: не ціле")
     head, now = row[0], row[1]
     day = now.astimezone(UTC).date()
+    known_dates = lastmods(site)
     # Перевірочні вітрини — лише в `dry` (картка 42, Уточнення 5).
     if full or previous is None:
         cards = _ids(tx.execute("SELECT id FROM card WHERE %s OR NOT probe", (dry,)).fetchall())
-        pages = render.pages(tx, cards, day, lastmods(site))
-        made = {page.path for page in pages}
-        removed = sorted(path for path in site if path.startswith(PAGE_PREFIX) and path not in made)
+        pages = render.pages(tx, cards, day, known_dates)
+        kinds = render.kind_pages(tx, KIND_PATHS, day, known_dates, probe=dry)
+        made = {page.path for page in [*pages, *kinds]}
+        removed = sorted(path for path in site if render.is_page(path) and path not in made)
     else:
         changed = _ids(
             tx.execute("SELECT DISTINCT card FROM change WHERE seq > %s AND seq <= %s", (previous.seq, head)).fetchall()
@@ -190,20 +225,52 @@ def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: b
                 "SELECT card FROM expiry WHERE expires_at > %s AND expires_at <= %s", (previous.at, now)
             ).fetchall()
         )
-        for page in site.values():
-            if changed.intersection(page.cards):
+        touched = _kinds_of(tx, changed) if changed else set()
+        touched |= {
+            kind for kind, path in KIND_PATHS.items() if path in site and changed.intersection(site[path].cards)
+        }
+        if day != previous.day:
+            touched = set(KIND_PATHS)
+        for path, page in site.items():
+            if path.startswith(PAGE_PREFIX) and changed.intersection(page.cards):
                 changed.update(page.cards)
         showable = _ids(
             tx.execute(
                 "SELECT id FROM card WHERE id = ANY(%s) AND (%s OR NOT probe)", (sorted(changed), dry)
             ).fetchall()
         )
-        pages = render.pages(tx, showable, day, lastmods(site))
-        made = {page.path for page in pages}
-        removed = sorted(
-            path for path in (page_path(Id("c", card)) for card in changed) if path in site and path not in made
-        )
-    return _Plan(head, now, [*pages, *render.static()], removed)
+        pages = render.pages(tx, showable, day, known_dates)
+        kinds = render.kind_pages(tx, touched, day, known_dates, probe=dry)
+        made = {page.path for page in [*pages, *kinds]}
+        gone = [page_path(Id("c", card)) for card in changed] + [KIND_PATHS[kind] for kind in touched]
+        removed = sorted(path for path in set(gone) if path in site and path not in made)
+    entries = {path: (page.robots, page.lastmod) for path, page in site.items() if path not in removed}
+    entries.update({page.path: (page.robots, page.lastmod) for page in [*pages, *kinds]})
+    service = render.service(entries)
+    other = [*render.static(), *service.pages]
+    kept = {page.path for page in other}
+    removed += sorted(path for path in site if not render.is_page(path) and path not in kept)
+    return _Plan(head, now, [*pages, *kinds, *other], removed, service)
+
+
+def compose(conn: Connection) -> _Plan:
+    """Файли, як склав би їх `vn site build --dry --full` зараз (для `vn site show`): усі картки `pub` з
+    перевірочними вітринами, без Hosting і запису. Не поступово: курсор `site.run` пересуває викладка, що не бачить
+    перевірочних вітрин, тож поступовий план без них не показав би, що є в `pub`."""
+    previous = last(conn)
+    site = known(conn)
+    with read.snapshot(conn) as tx:
+        return _plan(tx, previous, site, True, True)
+
+
+def _pinged(paths: list[tuple[str, str]], after: set[str], full: bool) -> list[SiteLink]:
+    """Адреси для IndexNow: сторінки карток і видів, що з'явились, змінились чи зникли (`full` — усі й прибрані)."""
+    if full:
+        chosen = {path for path in after if render.is_page(path)}
+        chosen |= {path for path, what in paths if what == REMOVED and render.is_page(path)}
+    else:
+        chosen = {path for path, what in paths if what != SAME and render.is_page(path)}
+    return [SiteLink(path) for path in sorted(chosen)]
 
 
 def run(full: bool = False, dry: bool = False, scheduled: bool = False) -> Result:
@@ -253,7 +320,11 @@ def _locked(conn: Connection, settings: config.Settings, full: bool, dry: bool, 
     after = (set(site) - set(plan.removed)) | {page.path for page in plan.pages}
     before_seq = previous.seq if previous is not None else None
 
-    def result(state: str, uploaded: int = 0) -> Result:
+    enabled = settings.site_index and bool(settings.indexnow_key)
+    urls = _pinged(paths, after, full)
+    idle = Fixed("site.indexnow.idle" if enabled else "site.indexnow.off")
+
+    def result(state: str, uploaded: int = 0, pinged: Num | Fixed = idle) -> Result:
         return Result(
             state,
             files=len(after),
@@ -265,6 +336,11 @@ def _locked(conn: Connection, settings: config.Settings, full: bool, dry: bool, 
             seq=plan.head,
             before=before_seq,
             paths=tuple(paths),
+            kinds=sum(1 for path in after if path in KIND_PATHS.values()),
+            urls=plan.service.urls,
+            sitemap_full=plan.service.full,
+            indexnow=pinged,
+            pinged=len(urls),
         )
 
     if dry:
@@ -311,4 +387,6 @@ def _locked(conn: Connection, settings: config.Settings, full: bool, dry: bool, 
             " indexed = EXCLUDED.indexed, render = EXCLUDED.render",
             (plan.head, plan.now, day, version, settings.site_url, settings.site_index, render_version),
         )
-    return result(RELEASED, len(populated.required))
+    # IndexNow — після випуску; збій стану `released` не міняє і не повторюється.
+    pinged = indexnow.ping(urls) if enabled else idle
+    return result(RELEASED, len(populated.required), pinged)

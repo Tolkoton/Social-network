@@ -396,7 +396,11 @@ def main() -> None:
         parents=[at],
         help="файл, як склав би будівник зараз: є чи немає, розмір, правило, robots; тексту не друкує",
     )
-    site_show.add_argument("path", metavar="ШЛЯХ", help="/p/c-НОМЕР, /404 чи /site.css")
+    site_show.add_argument(
+        "path",
+        metavar="ШЛЯХ",
+        help="/p/c-НОМЕР, сторінка виду (/interests, …), /404, /site.css, /robots.txt, /sitemap.xml чи /llms.txt",
+    )
     site_show.add_argument("--find", metavar="Р", help="чи є рядок у файлі: «знайдено» чи «немає»")
     site_path = site_commands.add_parser(
         "path", parents=[at], help="шлях сторінки картки, чи вона в pub і чи викладена"
@@ -679,6 +683,7 @@ def _about(profile: str, secrets: dict[str, str], check_ready: bool) -> int:
     print(f"розмір вектора: {settings.embedding_dim or 'порожньо'}")
     site = f"{settings.site_url} ({settings.site_id or 'SITE_ID порожньо'})" if settings.site_url else "порожньо"
     print(f"сайт: {site}, пошук: {'так' if settings.site_index else 'ні'}")
+    print(f"IndexNow: {'так' if settings.indexnow_key else 'ні'}")
     for variable, secret in secrets.items():
         print(f"секрет {variable}: {secret}")
     print(f"до Google як: {settings.impersonate_sa or 'облікові дані середовища'}")

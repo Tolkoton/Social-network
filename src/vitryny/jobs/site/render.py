@@ -30,6 +30,25 @@ JSON-LD (`frame.ld`): ProfilePage (`name` — `card.heading`, `dateModified` —
 `static()` — `/site.css` (`static/site.css`) і `/404` (`missing.title`, `missing.line`; Hosting віддає `404.html` на
 кожну адресу, якої немає).
 
+Сторінка виду (картка 67; Docs/architecture.md, «Сторінки видів») — `kind_pages(tx, kinds, day, lastmods, probe)`: на
+кожен вид з `kinds`, що має хоч одну картку `pub.card` (`probe` — і картки перевірочних вітрин), адреса
+`KIND_PATHS[kind]`; карток немає — сторінки немає (404). По порядку: `<nav aria-label="Breadcrumb">` — `Home` (`/`) ›
+назва виду без посилання; `<h1>` `kind.title.<kind>`; `<p>` `kind.lead` («As of» — день `day`, UTC; скільки карток,
+різних країн і мов текстів — `count.*`; жодна картка не має країни — `kind.lead_nowhere`); `<h2>` `kind.fresh`,
+`notice()` і до `KIND_FRESH` найновіших карток (новіші, тоді менший номер; текст не читається — пункт пропущено):
+посилання `list.item` і уривок `member(value, EXCERPT_CHARS)`; посилання `card.report` на `/report`. `<head>`:
+`Title(kind.title, той самий абзац)` — лише слова й числа, canonical `SiteLink(KIND_PATHS[kind])`, BreadcrumbList
+(`ld`). `cards` — показані картки. `robots` — `index`, коли карток виду не менше `KIND_MIN_CARDS`, інакше `noindex`.
+lastmod — викладений, коли hash той самий, інакше `day`.
+
+Службові файли (картка 67) — `service(entries)`, щоразу, як `static()`; `entries` — що буде на сайті після запуску:
+шлях → (robots, lastmod). `sitemap(entries)` → `/sitemap.xml`: `urlset` сторінок карток і видів з правилом `index`,
+`loc` — `SiteLink`, `lastmod` — `YYYY-MM-DD`, без `priority` і `changefreq`; понад `SITEMAP_MAX_URLS` — найновіші за
+lastmod (`Service.full`). `robots()` → `/robots.txt`: група названих ботів пошуку й AI і група `*` — `Allow: /`, без
+`Disallow` (інакше робот не побачить `noindex`), `Sitemap:`. `llms(kinds)` → `/llms.txt` (https://llmstxt.org/):
+назва, `llms.summary`, `llms.about`, розділ `llms.kinds` з посиланнями на сторінки видів з правилом `index` (таких
+немає — розділу немає); указівок для AI немає. Є `INDEXNOW_KEY` — ще `/КЛЮЧ.txt` із самим ключем.
+
 `RENDER` — версія вигляду: +1 у кожній картці, що міняє вигляд сторінок; будівник з `create_pub_app`, побачивши
 інший `site.run.render`, складає весь сайт (`run.py`).
 """
@@ -38,23 +57,33 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html import escape as html_escape
+from xml.sax.saxutils import escape as xml_escape
 
 import psycopg
 
 from vitryny import vocab
+from vitryny.base import config
 from vitryny.cards import index
-from vitryny.cards.address import KIND_PATHS, page_path
+from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX, page_path
 from vitryny.human import member
 from vitryny.jobs.site import card as card_title
-from vitryny.jobs.site import frame, hosting
+from vitryny.jobs.site import frame, hosting, indexnow
 from vitryny.out import html
 from vitryny.out.values import Code, Day, Id, Label, MemberText, Num, SiteLink
 from vitryny.retrieval import collections as retrieval
-from vitryny.settings.start import DUPLICATE_MIN, EXCERPT_CHARS, SIMILAR_MAX, TEXT_MIN_CHARS
+from vitryny.settings.start import (
+    DUPLICATE_MIN,
+    EXCERPT_CHARS,
+    KIND_FRESH,
+    KIND_MIN_CARDS,
+    SIMILAR_MAX,
+    SITEMAP_MAX_URLS,
+    TEXT_MIN_CHARS,
+)
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-RENDER = 2
+RENDER = 3
 INDEX = "index"
 NOINDEX = "noindex"
 MISSING_PATH = "/404"
@@ -65,6 +94,25 @@ HTML_SUFFIX = ".html"
 CSS_TYPE = "text/css"
 ACTIVE = "active"
 POSITION_HI = 3
+COUNT_HI = 2**31 - 1
+ROBOTS_PATH = "/robots.txt"
+SITEMAP_PATH = "/sitemap.xml"
+LLMS_PATH = "/llms.txt"
+SITEMAP_NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+# Боти пошуку й AI (прочитано 2026-12-27: developers.openai.com/api/docs/bots, support.claude.com/en/articles/8896518,
+# docs.perplexity.ai/guides/bots, developers.google.com/search/docs/crawling-indexing/google-common-crawlers).
+BOTS = (
+    "Googlebot",
+    "Bingbot",
+    "OAI-SearchBot",
+    "Claude-SearchBot",
+    "PerplexityBot",
+    "Applebot",
+    "GPTBot",
+    "ClaudeBot",
+    "Google-Extended",
+)
+KIND_ORDER = tuple(KIND_PATHS)
 
 
 class Broken(Exception):
@@ -72,8 +120,13 @@ class Broken(Exception):
 
 
 def file_of(path: str) -> str:
-    """Шлях файла на Hosting: HTML — з `.html`, стиль — як є."""
-    return path if path == frame.STYLE_PATH else path + HTML_SUFFIX
+    """Шлях файла на Hosting: HTML (без розширення в шляху) — з `.html`; `/site.css`, `.txt`, `.xml` — як є."""
+    return path if "." in path.rsplit("/", 1)[-1] else path + HTML_SUFFIX
+
+
+def is_page(path: str) -> bool:
+    """Чи шлях — сторінка картки чи виду (те, що йде в sitemap та IndexNow)."""
+    return path.startswith(PAGE_PREFIX) or path in KIND_PATHS.values()
 
 
 @dataclass(frozen=True)
@@ -364,3 +417,203 @@ def static() -> list[Page]:
         Page(frame.STYLE_PATH, frame.STYLE, (), NOINDEX, today),
         Page(MISSING_PATH, missing, (), NOINDEX, today),
     ]
+
+
+@dataclass(frozen=True)
+class _Fresh:
+    """Пункт «Newest points of interest»: номер і уривок (`data-member-text`)."""
+
+    card: Id
+    excerpt: str
+
+
+def _count(one: str, many: str, value: int) -> frame.Word:
+    """`count.<one>` (одна) чи `count.<many>` (кілька): число через `Num`."""
+    if value == 1:
+        return frame.Word(f"count.{one}")
+    return frame.Word(f"count.{many}", count=Num(value, 0, COUNT_HI))
+
+
+def _lead(day: date, points: int, countries: int, langs: int) -> frame.Word:
+    """Перший абзац сторінки виду: «As of …» з числами."""
+    if countries == 0:
+        return frame.Word(
+            "kind.lead_nowhere",
+            date=Day(day),
+            points=_count("point", "points", points),
+            langs=_count("lang", "langs", langs),
+        )
+    return frame.Word(
+        "kind.lead",
+        date=Day(day),
+        points=_count("point", "points", points),
+        countries=_count("country", "countries", countries),
+        langs=_count("lang", "langs", langs),
+    )
+
+
+def _fresh(tx: Connection, kind: str, probe: bool) -> tuple[_Fresh, ...]:
+    """До `KIND_FRESH` найновіших карток виду, що читаються: новіші, тоді менший номер."""
+    listed: list[_Fresh] = []
+    rows = tx.execute(
+        "SELECT id, words FROM card WHERE kind = %s AND (%s OR NOT probe) ORDER BY created_at DESC, id",
+        (kind, probe),
+    )
+    for number, words in rows:
+        if len(listed) == KIND_FRESH:
+            break
+        try:
+            card = Id("c", str(number))
+            text = member.member_text(tx, Id("h", str(words)))
+        except member.Unreadable:
+            continue
+        except ValueError:
+            raise Broken("pub.card: рядок не того виду") from None
+        listed.append(_Fresh(card, html.member(text, EXCERPT_CHARS)))
+    return tuple(listed)
+
+
+def _kind_page(tx: Connection, kind: str, day: date, probe: bool) -> Page | None:
+    """Сторінка виду `kind` з днем `day` (див. опис модуля); карток виду немає чи назви в `pub.code` — None."""
+    row = tx.execute(
+        "SELECT count(*), count(DISTINCT country), count(DISTINCT lang) FROM card WHERE kind = %s AND (%s OR NOT probe)",
+        (kind, probe),
+    ).fetchone()
+    if row is None:
+        raise Broken("pub.card: підсумку немає")
+    points, countries, langs = row
+    if not isinstance(points, int) or not isinstance(countries, int) or not isinstance(langs, int):
+        raise Broken("pub.card: підсумок не того виду")
+    if points == 0:
+        return None
+    try:
+        name = vocab.label(tx, Code(kind))
+    except KeyError:
+        return None
+    path = KIND_PATHS[kind]
+    heading = frame.Word(f"kind.title.{kind}")
+    lead = _lead(day, points, countries, langs)
+    fresh = _fresh(tx, kind, probe)
+    robots = INDEX if points >= KIND_MIN_CARDS else NOINDEX
+    lines = [
+        f'<nav aria-label="{frame.word("crumb.label")}">',
+        "<ol>",
+        f"<li>{_link(HOME_PATH, frame.word('crumb.home'))}</li>",
+        f"<li>{frame.shown(name)}</li>",
+        "</ol>",
+        "</nav>",
+        f"<h1>{frame.word(f'kind.title.{kind}')}</h1>",
+        f"<p>{frame.shown(lead)}</p>",
+    ]
+    if fresh:
+        lines += [f"<h2>{frame.word('kind.fresh')}</h2>", frame.notice(), '<ul class="similar">']
+        for item in fresh:
+            link = _link(page_path(item.card), frame.word("list.item", card=item.card))
+            lines.append(f"<li>{link}\n{item.excerpt}</li>")
+        lines.append("</ul>")
+    lines.append(f"<p>{_link(REPORT_PATH, frame.word('card.report'))}</p>")
+    crumbs = {
+        "@context": frame.SCHEMA,
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {
+                "@type": "ListItem",
+                "position": Num(1, 1, POSITION_HI),
+                "name": frame.Word("crumb.home"),
+                "item": SiteLink(HOME_PATH),
+            },
+            {"@type": "ListItem", "position": Num(2, 1, POSITION_HI), "name": name},
+        ],
+    }
+    head = f'<link rel="canonical" href="{html_escape(SiteLink(path).url)}">\n' + frame.ld(crumbs)
+    title = frame.Title(heading.text, lead.text)
+    body = frame.document(title, "\n".join(lines) + "\n", index=robots == INDEX, head=head)
+    return Page(path, body.encode("utf-8"), tuple(item.card.value for item in fresh), robots, day)
+
+
+def kind_pages(
+    tx: Connection, kinds: Iterable[str], day: date, lastmods: Mapping[str, tuple[date, str]], probe: bool = False
+) -> list[Page]:
+    """Сторінки видів `kinds`, що мають картки `pub.card`; `lastmods` — викладене: шлях → (lastmod, hash); `probe` —
+    і картки перевірочних вітрин (`dry`, `vn site show`, canary)."""
+    wanted = set(kinds)
+    found: list[Page] = []
+    for kind in KIND_ORDER:
+        if kind not in wanted:
+            continue
+        page = _kind_page(tx, kind, day, probe)
+        if page is None:
+            continue
+        known = lastmods.get(page.path)
+        if known is not None and known[1] == page.hash:
+            page = Page(page.path, page.body, page.cards, page.robots, known[0])
+        found.append(page)
+    return found
+
+
+def _text(path: str, text: str) -> Page:
+    """Службовий файл (не сторінка): правило `noindex`, дата — сьогодні (UTC), у байтах її немає."""
+    return Page(path, text.encode("utf-8"), (), NOINDEX, datetime.now(UTC).date())
+
+
+def sitemap(entries: Mapping[str, tuple[str, date]]) -> tuple[Page, int, bool]:
+    """`/sitemap.xml` зі сторінок карток і видів з правилом `index`; скільки адрес і чи обрізано до
+    `SITEMAP_MAX_URLS`."""
+    listed = [(path, lastmod) for path, (robots, lastmod) in entries.items() if robots == INDEX and is_page(path)]
+    listed.sort(key=lambda item: item[0])
+    listed.sort(key=lambda item: item[1], reverse=True)
+    full = len(listed) > SITEMAP_MAX_URLS
+    kept = sorted(listed[:SITEMAP_MAX_URLS])
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>', f'<urlset xmlns="{SITEMAP_NS}">']
+    for path, lastmod in kept:
+        lines.append(f"<url><loc>{xml_escape(SiteLink(path).url)}</loc><lastmod>{lastmod.isoformat()}</lastmod></url>")
+    lines.append("</urlset>")
+    return _text(SITEMAP_PATH, "\n".join(lines) + "\n"), len(kept), full
+
+
+def robots() -> Page:
+    """`/robots.txt`: названі боти й `*` — `Allow: /`, без `Disallow`; `Sitemap:`."""
+    lines = [*(f"User-agent: {bot}" for bot in BOTS), "Allow: /", "", "User-agent: *", "Allow: /", ""]
+    lines.append(f"Sitemap: {SiteLink(SITEMAP_PATH).url}")
+    return _text(ROBOTS_PATH, "\n".join(lines) + "\n")
+
+
+def llms(kinds: Iterable[str]) -> Page:
+    """`/llms.txt` (https://llmstxt.org/): назва, підсумок, абзац і посилання на сторінки видів `kinds`."""
+    shown = set(kinds)
+    lines = [
+        f"# {frame.Word('site.title').text}",
+        "",
+        f"> {frame.Word('llms.summary').text}",
+        "",
+        frame.Word("llms.about").text,
+    ]
+    links = [
+        f"- [{frame.Word(f'kind.title.{kind}').text}]({SiteLink(KIND_PATHS[kind]).url})"
+        for kind in KIND_ORDER
+        if kind in shown
+    ]
+    if links:
+        lines += ["", f"## {frame.Word('llms.kinds').text}", "", *links]
+    return _text(LLMS_PATH, "\n".join(lines) + "\n")
+
+
+@dataclass(frozen=True)
+class Service:
+    """Службові файли запуску; `urls` — адрес у sitemap, `full` — sitemap обрізано."""
+
+    pages: tuple[Page, ...]
+    urls: int
+    full: bool
+
+
+def service(entries: Mapping[str, tuple[str, date]]) -> Service:
+    """sitemap, robots.txt, llms.txt і (коли є `INDEXNOW_KEY`) файл ключа; `entries` — що буде на сайті після запуску:
+    шлях → (robots, lastmod)."""
+    kinds = [kind for kind, path in KIND_PATHS.items() if entries.get(path, (NOINDEX,))[0] == INDEX]
+    mapped, urls, full = sitemap(entries)
+    found = [mapped, robots(), llms(kinds)]
+    key = config.load().indexnow_key
+    if key:
+        found.append(_text(indexnow.key_path(key), key))
+    return Service(tuple(found), urls, full)

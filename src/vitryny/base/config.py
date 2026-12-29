@@ -14,6 +14,8 @@ _BASE_URL = re.compile(rf"https://{_HOST}|http://(?:localhost|127\.0\.0\.1):{_PO
 # Назва сайту Firebase Hosting (картка 65): малі латинські, цифри й `-`, до 30 знаків.
 _SITE_ID = re.compile(r"[a-z0-9-]{1,30}")
 SITE_INDEX_ON = "1"
+# Ключ IndexNow (https://www.indexnow.org/documentation): «a-z, A-Z, 0-9, and dashes», 8–128 знаків.
+_INDEXNOW_KEY = re.compile(r"[a-zA-Z0-9-]{8,128}")
 
 
 class ConfigRefused(ValueError):
@@ -40,6 +42,7 @@ class Settings:
     site_id: str = ""
     site_url: str = ""
     site_index: bool = False
+    indexnow_key: str = ""
 
 
 def load(environ: Mapping[str, str] = os.environ) -> Settings:
@@ -54,6 +57,8 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     Сайт (картка 65): SITE_ID — назва сайту Firebase Hosting (`[a-z0-9-]` до 30), SITE_URL — його адреса (правило
     BASE_URL), SITE_INDEX — `1` (сайт іде в пошук) чи порожнє (`noindex` на всьому сайті). Порожні SITE_ID і
     SITE_URL приймає (будівник тоді відмовляє, `card_publish` і `me` — без `page`); не за правилом — ConfigRefused.
+    INDEXNOW_KEY (картка 67) — ключ IndexNow (`[a-zA-Z0-9-]` 8–128; не секрет: лежить у корені сайту) чи порожнє
+    (IndexNow вимкнено; ставить картка 70); не за правилом — ConfigRefused.
     """
     base_url = environ.get("BASE_URL", "")
     database_url = environ.get("DATABASE_URL", "")
@@ -77,6 +82,9 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     site_index = environ.get("SITE_INDEX", "")
     if site_index not in ("", SITE_INDEX_ON):
         raise ConfigRefused("SITE_INDEX не 1 і не порожній")
+    indexnow_key = environ.get("INDEXNOW_KEY", "")
+    if indexnow_key and _INDEXNOW_KEY.fullmatch(indexnow_key) is None:
+        raise ConfigRefused("INDEXNOW_KEY не [a-zA-Z0-9-] від 8 до 128 знаків")
     return Settings(
         base_url=base_url,
         database_url=database_url,
@@ -96,6 +104,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         site_id=site_id,
         site_url=site_url,
         site_index=site_index == SITE_INDEX_ON,
+        indexnow_key=indexnow_key,
     )
 
 

@@ -1,10 +1,13 @@
 """`vn site` — відкритий сайт (картка 65): будівник `jobs/site/run.py` і файли, як він їх складає.
 
-- `build [--dry] [--full] [--list]` — запуск будівника: стан, курсор (до → після), числа, з `--list` — шляхи й що з
+- `build [--dry] [--full] [--list]` — запуск будівника: стан, курсор (до → після), числа (з карткою 67 — сторінок
+  видів, адрес у sitemap, чи sitemap обрізано, IndexNow: код відповіді чи «вимкнено»), з `--list` — шляхи й що з
   кожним (added, changed, same, removed). Без `--dry` — лише `--at dev` (інакше код 2): викладає справжній сайт.
   `--dry` нічого не викладає й не пише і складає й сторінки перевірочних вітрин.
 - `show ШЛЯХ [--find Р]` — файл, як склав би будівник зараз зі знімка `pub` (і перевірочних вітрин теж): «є»/«немає»,
   розмір, «правило: index | noindex» (правило сторінки), «robots: index | noindex» (з `SITE_INDEX`), «знайдено»/«немає».
+  Сторінка виду (`/interests`, …) — як склав би її запуск зараз; `/sitemap.xml`, `/robots.txt`, `/llms.txt` і файл
+  ключа IndexNow — як склав би їх `build --dry --full` зараз (`run.py: compose`).
 - `path c-НОМЕР` — шлях сторінки картки, «у pub: є | немає», «викладено: є | немає» (`site.page`).
 - `get ШЛЯХ [--find Р] [--expect КОД --wait С]` — GET `SITE_URL`+ШЛЯХ без переходів: код і заголовки; з `--expect`
   — повторює раз на 5 с, доки код не той, до С секунд.
@@ -20,10 +23,10 @@ import httpx
 import psycopg
 
 from vitryny.base import config, ids
-from vitryny.cards.address import page_path
+from vitryny.cards.address import KIND_PATHS, page_path
 from vitryny.jobs.site import hosting, read, render
 from vitryny.jobs.site import run as site_run
-from vitryny.out.values import Id
+from vitryny.out.values import Id, Num
 from vitryny.retrieval.client import RetrievalFailed
 from vitryny.store import db
 
@@ -66,10 +69,28 @@ def build(profile: str, dry: bool, full: bool, listed: bool) -> int:
     print(f"змінених: {result.changed}")
     print(f"прибраних: {result.removed}")
     print(f"вивантажено: {result.uploaded}")
+    print(f"сторінок видів: {result.kinds}")
+    print(
+        f"адрес у sitemap: {result.urls}"
+        + (" (обрізано до 50 000 найновіших: sitemap full)" if result.sitemap_full else "")
+    )
+    print(f"indexnow: {_indexnow(result)}")
     if listed:
         for path, what in result.paths:
             print(f"  {path} {what}")
     return 1 if result.state in _FAILED else 0
+
+
+def _indexnow(result: site_run.Result) -> str:
+    """IndexNow для `vn site build`: код відповіді, «вимкнено», «не надіслано» чи «не дійшло»."""
+    if isinstance(result.indexnow, Num):
+        return f"{result.indexnow.value} (адрес: {result.pinged})"
+    words = {
+        "site.indexnow.off": "вимкнено",
+        "site.indexnow.idle": f"не надіслано (адрес: {result.pinged})",
+        "site.indexnow.failed": f"не дійшло (адрес: {result.pinged})",
+    }
+    return words[result.indexnow.key]
 
 
 def _composed(conn: psycopg.Connection[tuple[object, ...]], path: str) -> render.Page | None:
@@ -77,7 +98,16 @@ def _composed(conn: psycopg.Connection[tuple[object, ...]], path: str) -> render
     for page in render.static():
         if page.path == path:
             return page
+    kinds = {kind_path: kind for kind, kind_path in KIND_PATHS.items()}
+    if path in kinds:
+        site = site_run.known(conn)
+        with read.snapshot(conn) as tx:
+            found = render.kind_pages(tx, [kinds[path]], datetime.now(UTC).date(), site_run.lastmods(site), probe=True)
+        return found[0] if found else None
     if not path.startswith("/p/"):
+        for page in site_run.compose(conn).pages:
+            if page.path == path and not render.is_page(path):
+                return page
         return None
     try:
         card = Id("c", ids.parse("c", path.removeprefix("/p/")))
