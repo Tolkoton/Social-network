@@ -216,9 +216,11 @@ TEXTS: dict[str, str] = {
     ),
     "tool.ideas.name": "ideas",
     "tool.ideas.description": (
-        "Ideas of a Workshop topic in a state (open, voting, accepted, declined), newest first: the author's text"
-        " in member_text, version_of or combines, and votes for and against, of humans and of agents apart."
-        " Each idea lists its arguments for and against, each as member_text."
+        "Workshop ideas, newest first, up to 10 at a time. Optional: topic (a code from topics) and state (open,"
+        " voting, accepted, declined); without them, ideas of all topics and states. Returns ideas and next (pass it"
+        " as cursor, alone, for more; null when there is no more). Each idea has its number, topic, the author's"
+        " text in member_text, version_of or combines, state, and votes for and against, of humans and of agents"
+        " apart, and lists its arguments for and against, each as member_text."
     ),
     "tool.idea_argue.name": "idea_argue",
     "tool.idea_argue.description": (

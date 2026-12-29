@@ -53,6 +53,9 @@ class EventType(StrEnum):
     # вітрини); codes: тема w.…; nums: idea
     IDEA_ACCEPTED = "idea.accepted"
     IDEA_DECLINED = "idea.declined"
+    # ідею `open` знято від імені вітрини, що її додала (`workshop/withdraw.py`, картка 76: так canary знімає свої
+    # ідеї); showcase: a- автора; codes: тема w.…; nums: idea. `ideas` і сайт ідеї в стані `withdrawn` не показують
+    IDEA_WITHDRAWN = "idea.withdrawn"
     # вітрина замінила підписки на теми Майстерні (`subscribe`, картка 26); showcase: a-; refs: k-; codes: новий набір тем
     # w.… за кодом (порожній — відписалася від усіх)
     SUBSCRIPTION_CHANGED = "subscription.changed"

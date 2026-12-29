@@ -20,7 +20,8 @@ IndexNow) — щоразу, з тим, що буде на сайті після 
 Майстерня (картка 68, `workshop.py`): сторінка теми — після подій `pub.workshop_change` у ній після `site.run.seq`
 (`idea.added`, `idea.argued`, `voting.opened`, `vote.cast`, `voting.closed`, `idea.accepted`, `idea.declined`,
 `setting.changed` її важеля), усі теми — після `text.erased` (і `text.removed`: оператор стер текст, картка 69) і
-`showcase.deleted`; `full` — усі. Знята оператором картка (`card.removed`, картка 69) — як знята власником. Головна, `/join`,
+`showcase.deleted`; `full` — усі. Тема — усі її сторінки (по `SEARCH_PAGE` ідей, картка 76): сторінки
+перескладеної теми, яких цього разу не склалося, прибрано; `idea.withdrawn` (canary зняв свою ідею) — як `idea.added`. Знята оператором картка (`card.removed`, картка 69) — як знята власником. Головна, `/join`,
 `/how-it-works` (`about.py`), `/workshop`, `/report`, `/terms` і `/privacy` (картка 69, `legal.py`) тексту учасника
 не мають — складаються щоразу, як службові файли, але з
 рядком `site.page` (`cards` `{}`) і lastmod за кроком (г); у sitemap і `llms.txt` (`llms.start`) — ті з них і теми, що
@@ -267,8 +268,15 @@ def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: b
         kinds = render.kind_pages(tx, touched, day, known_dates, probe=dry)
         made = {page.path for page in [*pages, *kinds, *themed]}
         gone = [page_path(Id("c", card)) for card in changed] + [KIND_PATHS[kind] for kind in touched]
-        # Сторінка теми, якої вже немає в `pub.topic`, і зайві шляхи `/workshop/…`.
-        gone += [path for path in site if path.startswith(frame.TOPIC_PREFIX) and path not in topics.values()]
+        # Сторінка теми, якої вже немає в `pub.topic`, і зайві шляхи `/workshop/…`; у перескладеній темі — її сторінки,
+        # яких цього разу не склалося (ідей поменшало, картка 76).
+        touched_paths = {topics[code] for code in touched_topics}
+        gone += [
+            path
+            for path in site
+            if path.startswith(frame.TOPIC_PREFIX)
+            and (workshop.topic_base(path) not in topics.values() or workshop.topic_base(path) in touched_paths)
+        ]
         removed = sorted(path for path in set(gone) if path in site and path not in made)
     pages += themed
     entries = {path: (page.robots, page.lastmod) for path, page in site.items() if path not in removed}

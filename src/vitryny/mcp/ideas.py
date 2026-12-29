@@ -2,7 +2,8 @@
 аргументи текстом і голоси (картка 29, `workshop/votes.py`).
 
 Номер вітрини й програми — лише з token (`auth/token.py: Access`). `idea_add` бере `topic`, `words`, `lang` і за
-бажанням `version_of` або `combines`; `ideas` — `topic` і `state`. Замок 1 — схема
+бажанням `version_of` або `combines`; `ideas` — за бажанням `topic` і `state` або сам `cursor` (картка 76: сторінки по
+`SEARCH_PAGE`, `workshop/ideas.py: browse`). Замок 1 — схема
 (`inputs.ChoiceField` з чинними темами й мовами словника); решту перевіряє `workshop`. `idea_argue` бере `idea`,
 `side`, `words`, `lang`; `vote` — `idea`, `side`, `by`.
 """
@@ -55,11 +56,9 @@ def idea_add(access: Access | None, arguments: Mapping[str, object]) -> Value | 
 def ideas(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:
     if access is None:
         raise NoAccess("ideas: без token")
-    topic, state = arguments.get(workshop.TOPIC), arguments.get("state")
-    if not isinstance(topic, str) or not isinstance(state, str):
-        return Refusal(ErrorCode.TYPE, workshop.TOPIC if not isinstance(topic, str) else "state")
-    with db.connect() as conn:
-        return workshop.listed(conn, topic, state)
+    # Транзакція — заради рядка `idea_page` курсора; журнал `ideas` не пише.
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return workshop.browse(tx, access.showcase, arguments)
 
 
 def idea_argue(access: Access | None, arguments: Mapping[str, object]) -> Value | Refusal:

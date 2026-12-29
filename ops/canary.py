@@ -47,7 +47,8 @@ PUT на справжню адресу з міткою в тілі; тоді п�
 `idea_argue.words` там законна лише в `data-member-text` з `data-author` вітрини canary; на кожну ідею — рядок
 «Майстерня на сайті: /workshop/ТЕМА, ідея #N — є | немає» («немає» чи жодної ідеї — код 1). Обов'язкове ціле `idea`
 (`idea_argue`, `vote`) основа бере з ідеї canary цього прогону — так аргумент з міткою стає аргументом.
-Наприкінці canary знімає свої картки (`card_withdraw`, `_withdraw`).
+Наприкінці canary знімає свої картки (`card_withdraw`, `_withdraw`) і свої ідеї цього прогону (картка 76, `_unadd`:
+`workshop/withdraw.py`, стан `withdrawn`, подія `idea.withdrawn`; друкує «ідей canary знято: N з N»; не всі — код 1).
 Вітрини canary — перевірочні (`ops/probe.py`, `_probe`): позначаються одразу після входу й після `/connect`.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
@@ -99,8 +100,11 @@ from vitryny.jobs.site import legal as site_legal
 from vitryny.jobs.site import read as site_read
 from vitryny.jobs.site import render as site_render
 from vitryny.jobs.site import workshop as site_workshop
+from vitryny.out.errors import Refusal
+from vitryny.out.values import Id
 from vitryny.retrieval.client import RetrievalFailed
 from vitryny.store import db
+from vitryny.workshop import withdraw as workshop_withdraw
 
 MCP_VERSION = "2026-07-28"
 _ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
@@ -110,7 +114,7 @@ _FLOW_FIELD = re.compile(r'name="flow" value="([A-Za-z0-9_.-]+)"')
 _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 _START_SECONDS = 20
 _STOP_SECONDS = 10
-# секунд на відповідь: `ideas` читає тексти всіх ідей теми з Cloud Storage по черзі, а прогони canary їх множать
+# секунд на відповідь: `ideas` читає з Cloud Storage тексти лише своєї сторінки (до 10 ідей, картка 76)
 _TIMEOUT = 60
 _VERIFIER_LENGTH = 43
 _NAME_MAX = 100  # auth/register.py: NAME_MAX — довша назва дає відмову
@@ -327,8 +331,9 @@ def _walk(state: _Run) -> str:
         return broken
     _mcp(state, agent)
     broken = _view(state, agent) or _upload(state, agent) or _search(state, agent) or _site(state)
-    # Свої картки canary знімає й тоді, коли шлях обірвався.
-    return _withdraw(state, agent) or broken
+    # Свої картки й ідеї canary знімає й тоді, коли шлях обірвався.
+    withdrawn = _withdraw(state, agent)
+    return _unadd(state) or withdrawn or broken
 
 
 def _probe(state: _Run) -> str:
@@ -1158,10 +1163,11 @@ def _site(state: _Run) -> str:
         RetrievalFailed,
     ) as error:
         return f"сайт не складено ({type(error).__name__})"
-    bodies = {page.path: page.body for page in themed}
     for number in ideas:
         where = site_workshop.topic_path(topics[number]) if number in topics else "—"
-        shown = f'<article id="idea-{number}">'.encode() in bodies.get(where, b"")
+        # Тема — сторінками по 10 ідей (картка 76): ідея canary — на будь-якій сторінці своєї теми.
+        article = f'<article id="idea-{number}">'.encode()
+        shown = any(site_workshop.topic_base(page.path) == where and article in page.body for page in themed)
         state.lost = state.lost or not shown
         state.notes.append(f"Майстерня на сайті: {where}, ідея #{number} — {'є' if shown else 'немає'}")
     if not ideas:
@@ -1196,6 +1202,34 @@ def _withdraw(state: _Run, agent: _Agent) -> str:
         left += 0 if withdrawn else 1
     state.notes.append(f"карток canary знято: {len(cards) - left} з {len(cards)}")
     return f"не знято карток canary: {left}" if left else ""
+
+
+def _unadd(state: _Run) -> str:
+    """Свої ідеї canary цього прогону — зняти (картка 76, `workshop/withdraw.py`: стан `withdrawn`, подія
+    `idea.withdrawn`): у `ideas`, на сайті й у `topics` їх більше немає, тож прогони не множать ідей теми. Ідеї
+    минулих прогонів не чіпає. Tool для зняття ідеї немає — canary знімає їх у базі від імені своєї вітрини."""
+    ideas = _ideas(state)
+    given = set(state.tokens) | ({state.muse} if state.muse is not None else set())
+    left = len(ideas)
+    try:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT showcase FROM token WHERE hash = ANY(%s) AND showcase IS NOT NULL",
+                ([ids.digest(token) for token in given],),
+            ).fetchall()
+            own = {str(row[0]) for row in rows}
+            for number in ideas:
+                found = conn.execute("SELECT showcase FROM idea WHERE number = %s", (number,)).fetchone()
+                if found is None or str(found[0]) not in own:
+                    continue
+                with db.transaction(conn) as tx:
+                    done = workshop_withdraw.withdraw(tx, Id("a", str(found[0])), number)
+                left -= 0 if isinstance(done, Refusal) else 1
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error, RetrievalFailed) as error:
+        state.notes.append(f"ідей canary знято: {len(ideas) - left} з {len(ideas)}")
+        return f"ідеї canary не знято ({type(error).__name__})"
+    state.notes.append(f"ідей canary знято: {len(ideas) - left} з {len(ideas)}")
+    return f"не знято ідей canary: {left}" if left else ""
 
 
 def _published(seen: _Seen) -> str | None:

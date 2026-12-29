@@ -13,7 +13,9 @@ nums — `idea`, `version_of`, `combines_1`, `combines_2`. Тексту в жу�
 ідеї й без номерів, яких у базі немає. Збій Google відкочує другу транзакцію (`fault`, ідеї немає), рядок `human_text`
 лишається, як і після відмови Model Armor.
 
-`listed` — `ideas`: ідеї теми в стані, новіші першими; текст — лише `member_text` (`human/member.py`), поруч — коди
+`listed` — сторінка `ideas` (картка 76): до `SEARCH_PAGE` ідей (число власника для видачі), новіші першими, за
+бажанням лише теми й стану; `browse` — сам tool з курсором `next`, як у `search` (рядок `idea_page`). Ідей у стані
+`withdrawn` (`workshop/withdraw.py`) немає ні там, ні в `counts`. Текст — лише `member_text` (`human/member.py`), поруч — коди
 й числа сервера, голоси за й проти, людей і agents окремо (`tally`, картка 29), і аргументи (картка 68):
 `arguments` — `{"side", "member_text"}`, старіші першими; аргумент, чий текст уже не читається, пропущено.
 Ті самі функції складають Майстерню на відкритому сайті (`jobs/site/workshop.py`, знімок `pub`). `counts` — скільки
@@ -26,22 +28,24 @@ from datetime import UTC, datetime
 
 import psycopg
 
+from vitryny.base import ids
 from vitryny.human import member
 from vitryny.human.storage import StorageFailed
 from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, Refusal
-from vitryny.out.values import Code, Id, Num
+from vitryny.out.values import Code, Id, Num, Secret
 from vitryny.retrieval import collections as retrieval
 from vitryny.retrieval.embed import embed
-from vitryny.settings.start import SEARCH_FLOOR
+from vitryny.settings.start import SEARCH_FLOOR, SEARCH_PAGE
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
 OPEN = "open"
 VOTING = "voting"
-STATES = (OPEN, VOTING, "accepted", "declined")
+STATES = (OPEN, VOTING, "accepted", "declined")  # стани, які показують `ideas` і сайт
+WITHDRAWN = "withdrawn"  # знята ідея (картка 76, `workshop/withdraw.py`): її не показують і не рахують
 NUMBER_HI = 2**31 - 1  # idea.number — serial
 COUNT_HI = 2**31 - 1
 PURPOSE = "idea"  # призначення тексту: `human/put.py: PURPOSES`
@@ -50,6 +54,8 @@ KIND = "idea"  # вид об'єкта ідеї в колекції
 SIMILARITY_HI = 100
 
 TOPIC = "topic"
+STATE = "state"
+CURSOR = "cursor"
 WORDS = "words"
 LANG = "lang"
 VERSION_OF = "version_of"
@@ -205,19 +211,36 @@ def tally(tx: Connection, numbers: list[int]) -> dict[int, Value]:
     }
 
 
-def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
-    """Відповідь `ideas`: ідеї теми `topic` у стані `state`, новіші першими. Невідома тема — `code`, `topic`;
+@dataclass(frozen=True)
+class Listed:
+    """Сторінка `ideas`: до `SEARCH_PAGE` ідей, новіші першими; `last` — номер останньої з них, коли далі є ще,
+    інакше None."""
+
+    ideas: tuple[Value, ...]
+    last: int | None
+
+
+def listed(tx: Connection, topic: str | None, state: str | None, before: int | None = None) -> Listed | Refusal:
+    """Сторінка `ideas`: до `SEARCH_PAGE` ідей теми `topic` у стані `state` (None — усі теми; усі `STATES`), з
+    номерами, меншими за `before` (None — від найновішої), новіші першими. Невідома тема — `code`, `topic`;
     невідомий стан — `code`, `state`; збій Cloud Storage — `fault`. Текст, якого вже не прочитати (стертий), —
-    ідея без `member_text`."""
-    if _topic(tx, topic) is None:
+    ідея без `member_text`. Тексти читаються лише для ідей сторінки."""
+    if topic is not None and _topic(tx, topic) is None:
         return Refusal(ErrorCode.CODE, TOPIC)
-    if state not in STATES:
-        return Refusal(ErrorCode.CODE, "state")
-    rows = tx.execute(
-        "SELECT number, topic, words, version_of, combines, state FROM idea"
-        " WHERE topic = %s AND state = %s ORDER BY number DESC",
-        (topic, state),
-    ).fetchall()
+    if state is not None and state not in STATES:
+        return Refusal(ErrorCode.CODE, STATE)
+    sql = "SELECT number, topic, words, version_of, combines, state FROM idea WHERE state = ANY(%s)"
+    params: list[object] = [list(STATES) if state is None else [state]]
+    if topic is not None:
+        sql += " AND topic = %s"
+        params.append(topic)
+    if before is not None:
+        sql += " AND number < %s"
+        params.append(before)
+    sql += " ORDER BY number DESC LIMIT %s"
+    params.append(SEARCH_PAGE + 1)
+    found = tx.execute(sql, params).fetchall()
+    rows = found[:SEARCH_PAGE]
     votes = tally(tx, [int(row[0]) for row in rows if isinstance(row[0], int)])
     ideas: list[Value] = []
     for number, code, words, version_of, combines, idea_state in rows:
@@ -241,7 +264,53 @@ def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
         except StorageFailed:
             return Refusal(ErrorCode.FAULT)
         ideas.append(idea)
-    return {"ideas": tuple(ideas)}
+    last = rows[-1][0] if len(found) > SEARCH_PAGE else None
+    return Listed(tuple(ideas), last if isinstance(last, int) else None)
+
+
+def browse(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> Value | Refusal:
+    """Відповідь `ideas` (картка 76): `{"ideas", "next"}`. Без `cursor` — перша сторінка з відбором `topic` і
+    `state` (обидва за бажанням); `cursor` — `next` попередньої сторінки, лише сам (з `topic` чи `state` — `type`
+    того поля); чужий чи невідомий — `absence`, `cursor`. Далі є ще — рядок `idea_page` (sha256 курсора, вітрина,
+    відбір і номер останньої ідеї), а `next` — `Secret`; інакше `next` null."""
+    if CURSOR in arguments:
+        for extra in (TOPIC, STATE):
+            if extra in arguments:
+                return Refusal(ErrorCode.TYPE, extra)
+        given = arguments.get(CURSOR)
+        if not isinstance(given, str):
+            return Refusal(ErrorCode.TYPE, CURSOR)
+        try:
+            secret = Secret(given)
+        except ValueError:
+            return Refusal(ErrorCode.ABSENCE, CURSOR)
+        row = tx.execute(
+            "SELECT topic, state, before FROM idea_page WHERE hash = %s AND showcase = %s",
+            (ids.digest(secret.value), showcase.value),
+        ).fetchone()
+        if row is None:
+            return Refusal(ErrorCode.ABSENCE, CURSOR)
+        topic, state, before = row
+        if not isinstance(before, int):
+            raise Broken("ideas: рядок idea_page не того виду")
+        page = listed(tx, None if topic is None else str(topic), None if state is None else str(state), before)
+    else:
+        topic, state = arguments.get(TOPIC), arguments.get(STATE)
+        if topic is not None and not isinstance(topic, str):
+            return Refusal(ErrorCode.TYPE, TOPIC)
+        if state is not None and not isinstance(state, str):
+            return Refusal(ErrorCode.TYPE, STATE)
+        page = listed(tx, topic, state)
+    if isinstance(page, Refusal):
+        return page
+    following: Secret | None = None
+    if page.last is not None:
+        following = Secret(ids.secret())
+        tx.execute(
+            "INSERT INTO idea_page (hash, showcase, topic, state, before, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
+            (ids.digest(following.value), showcase.value, topic, state, page.last, datetime.now(UTC)),
+        )
+    return {"ideas": page.ideas, "next": following}
 
 
 def arguments(tx: Connection, number: int) -> tuple[Value, ...]:
@@ -263,8 +332,11 @@ def arguments(tx: Connection, number: int) -> tuple[Value, ...]:
 
 
 def counts(tx: Connection) -> dict[str, tuple[int, int]]:
-    """Тема → (скільки ідей, скільки з них у голосуванні)."""
-    rows = tx.execute("SELECT topic, count(*), count(*) FILTER (WHERE state = %s) FROM idea GROUP BY topic", (VOTING,))
+    """Тема → (скільки ідей, скільки з них у голосуванні); знятих (`withdrawn`) не рахує."""
+    rows = tx.execute(
+        "SELECT topic, count(*), count(*) FILTER (WHERE state = %s) FROM idea WHERE state <> %s GROUP BY topic",
+        (VOTING, WITHDRAWN),
+    )
     found: dict[str, tuple[int, int]] = {}
     for topic, ideas, voting in rows.fetchall():
         if isinstance(topic, str) and isinstance(ideas, int) and isinstance(voting, int):

@@ -249,6 +249,10 @@
 | Майстерня | `workshop.decisions` | Останні рішення | Latest decisions | погоджено з карткою 68 |
 | Майстерня | `workshop.ideas` | Ідеї | Ideas | погоджено з карткою 68 |
 | Майстерня | `workshop.empty` | Ідей ще немає. | No ideas yet. | погоджено з карткою 68 |
+| Майстерня — сторінки теми | `workshop.pages` | Сторінки ідей | Pages of ideas | з карткою 76 (власник 2026-12-28: «10 таких штук на сторінку») |
+| Майстерня — сторінки теми | `workshop.previous` | Попередня сторінка | Previous page | з карткою 76 |
+| Майстерня — сторінки теми | `workshop.next` | Наступна сторінка | Next page | з карткою 76 |
+| Майстерня — сторінки теми | `workshop.page` | {тема} — сторінка {n} | {topic} — page {n} | з карткою 76 (`<title>` другої сторінки й далі) |
 | Майстерня | `workshop.ask` | Щоб запропонувати ідею, посперечатися чи проголосувати, попроси свого agent: «Show me the Workshop on Connect by Interests.» | To suggest an idea, argue or vote, ask your agent: “Show me the Workshop on Connect by Interests.” | погоджено з карткою 68 |
 | Майстерня — ідея | `idea.heading` | Ідея #{n} | Idea #{n} | погоджено з карткою 68 |
 | Майстерня — ідея | `idea.version_of` | Версія ідеї #{n} | Version of idea #{n} | погоджено з карткою 68 |

@@ -33,10 +33,12 @@ _ERASED = "erased"
 # codes setting.changed (картка 23; історичні — важелів немає з картки 73): важіль v.…, хто by.…, для вибору — x.…
 _LEVER, _BY, _CHOICE = "v.", "by.", "x."
 _TOPIC = "w."  # codes subscription.changed (картка 26): теми
-_IDEA_OPEN = "open"  # стан нової ідеї (картка 28); далі його міняють idea.accepted і idea.declined (картка 35)
+_IDEA_OPEN = "open"  # стан нової ідеї (картка 28); далі його міняють idea.accepted і idea.declined (картка 35) і
+# idea.withdrawn (картка 76)
 _SIDES = frozenset({"for", "against"})  # codes idea.argued і vote.cast (картка 29): сторона
 _VOTE_BY = frozenset({"human", "agent"})  # codes vote.cast: хто вирішив
 _DECIDED = frozenset({"accepted", "declined"})  # стани ідеї після рішення оператора (картка 35)
+_IDEA_WITHDRAWN = "withdrawn"  # знята ідея (картка 76, idea.withdrawn)
 _CARD_ACTIVE, _CARD_WITHDRAWN = "active", "withdrawn"  # стани картки (картка 39)
 _CARD_EXPIRED = "expired"  # строк минув, зняла нічна робота (картка 47)
 _CARD_REMOVED = "removed"  # зняв оператор (картка 69)
@@ -463,8 +465,8 @@ def _decided(state: State, event: Event, to: str) -> None:
     if event.codes != (found.topic,):
         _bad(state, event, "тема не та")
         return
-    if found.state in _DECIDED:
-        _bad(state, event, "рішення вдруге")
+    if found.state in _DECIDED or found.state == _IDEA_WITHDRAWN:
+        _bad(state, event, "рішення вдруге чи про зняту ідею")
         return
     found.state = to
 
@@ -475,6 +477,23 @@ def _idea_accepted(state: State, event: Event) -> None:
 
 def _idea_declined(state: State, event: Event) -> None:
     _decided(state, event, "declined")
+
+
+def _idea_withdrawn(state: State, event: Event) -> None:
+    """Зняття ідеї (картка 76, `workshop/withdraw.py`): ідея з nums, тема з codes і вітрина — ті самі, що в ідеї; лише
+    з `open`. Стан — `withdrawn`."""
+    number = _int(event.nums.get("idea"))
+    found = state.ideas.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "ідеї ще немає")
+        return
+    if event.codes != (found.topic,) or event.showcase != found.showcase:
+        _bad(state, event, "тема чи вітрина не та")
+        return
+    if found.state != _IDEA_OPEN:
+        _bad(state, event, "знято не з open")
+        return
+    found.state = _IDEA_WITHDRAWN
 
 
 def _card_published(state: State, event: Event) -> None:
@@ -678,7 +697,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TEXT_SCREENED: _text_screened,
     EventType.TEXT_ERASED: _text_erased,
     EventType.SETTING_CHANGED: _setting_changed,
-    EventType.SEARCH_MADE: _nothing,  # пошук стану не несе; курсори `search_page` — як token, не відтворюються
+    EventType.SEARCH_MADE: _nothing,  # пошук стану не несе; курсори `search_page` (і `idea_page`,
+    # картка 76) — як token, не відтворюються
     EventType.REQUEST_SENT: _request_sent,
     EventType.REQUEST_ANSWERED: _request_answered,
     EventType.IDEA_ADDED: _idea_added,
@@ -687,6 +707,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.VOTE_CAST: _vote_cast,
     EventType.IDEA_ACCEPTED: _idea_accepted,
     EventType.IDEA_DECLINED: _idea_declined,
+    EventType.IDEA_WITHDRAWN: _idea_withdrawn,
     EventType.CARD_PUBLISHED: _card_published,
     EventType.CARD_WITHDRAWN: _card_withdrawn,
     EventType.CARD_STANDING: _card_standing,

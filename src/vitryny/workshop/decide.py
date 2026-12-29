@@ -1,8 +1,8 @@
 """Рішення оператора про ідею Майстерні (картка 35; Docs/architecture.md, «Голоси»: голосування — порада операторові).
 
 `accept` і `decline` — `vn ideas accept|decline N`, кожне в одній транзакції `vn`. Ідея — рядок під `FOR UPDATE`,
-тож два рішення однієї ідеї йдуть по черзі. Немає ідеї — `absence`, `idea`; ідея вже `accepted` чи `declined` —
-`state`, `idea`; ці відмови нічого не пишуть. Тоді стан об'єкта ідеї в колекції Майстерні (`retrieval.set_state`,
+тож два рішення однієї ідеї йдуть по черзі. Немає ідеї — `absence`, `idea`; ідея вже `accepted` чи `declined` (чи
+знята, `withdrawn`, картка 76) — `state`, `idea`; ці відмови нічого не пишуть. Тоді стан об'єкта ідеї в колекції Майстерні (`retrieval.set_state`,
 картка 34) — до запису в базу й до замка журналу; об'єкта немає (ідея до картки 34) — рішення однаково йде; збій
 Google — `RetrievalFailed`, транзакцію відкочує той, хто її відкрив. Далі стан ідеї й подія `idea.accepted` чи
 `idea.declined`: codes — тема; nums — `idea`.
@@ -23,7 +23,7 @@ from vitryny.log.types import EventType
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Code, Num
 from vitryny.retrieval import collections as retrieval
-from vitryny.workshop.ideas import COLLECTION, NUMBER_HI
+from vitryny.workshop.ideas import COLLECTION, NUMBER_HI, WITHDRAWN
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
@@ -48,7 +48,7 @@ def _decide(tx: Connection, number: int, state: str, event: EventType) -> Decide
     row = tx.execute("SELECT state, topic FROM idea WHERE number = %s FOR UPDATE", (number,)).fetchone()
     if row is None:
         return Refusal(ErrorCode.ABSENCE, IDEA)
-    if str(row[0]) in DECIDED:
+    if str(row[0]) in (*DECIDED, WITHDRAWN):
         return Refusal(ErrorCode.STATE, IDEA)
     topic = Code(str(row[1]))
     found = retrieval.set_state(COLLECTION, str(number), state)

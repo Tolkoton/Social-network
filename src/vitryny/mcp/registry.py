@@ -192,8 +192,11 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.ideas.name"),
             Fixed("tool.ideas.description"),
             inputs.Schema(
-                {"topic": inputs.ChoiceField(topic_codes), "state": inputs.ChoiceField(lambda: IDEA_STATES)},
-                ("topic", "state"),
+                {
+                    "topic": inputs.ChoiceField(topic_codes),
+                    "state": inputs.ChoiceField(lambda: IDEA_STATES),
+                    "cursor": inputs.TextField(CURSOR_LENGTH),
+                }
             ),
             ideas,
         ),

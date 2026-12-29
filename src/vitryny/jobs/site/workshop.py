@@ -15,14 +15,18 @@
   `<article id="idea-N">`: `idea.heading`, текст автора (`out/html.py: member`, `data-member-text`; не читається —
   `idea.erased`), зв'язок (`idea.version_of`, `idea.combines`), стан (`idea.open`, `idea.voting_until` чи
   `idea.voting_closed`, `idea.accepted` / `idea.declined` з днем події `pub.decision`), голоси (`idea.votes`),
-  аргументи за й проти — кожен `member`. Важелів немає (картка 73). Перебудовує будівник лише теми з подіями
-  `pub.workshop_change` після курсора (`run.py`).
+  аргументи за й проти — кожен `member`. Важелів немає (картка 73). Ідеї теми — по `SEARCH_PAGE` на сторінку
+  (картка 76, як `ideas`): перша — шлях теми, далі — `/workshop/<тема>/2`, … (`topic_path(code, n)`), внизу —
+  `workshop.previous` і `workshop.next` у `<nav>` `workshop.pages`; `<title>` другої й далі — `workshop.page`.
+  Ідей `withdrawn` немає. Перебудовує будівник лише теми з подіями `pub.workshop_change` після курсора (`run.py`) — усі
+  сторінки теми.
 
 Кожна сторінка — `frame.document(Title(<h1>, перший абзац), …, index=True)`, крихти (`Home › The Workshop › Тема`) і
 BreadcrumbList, canonical; текст учасника — лише в `data-member-text`. lastmod — викладений, коли hash той самий,
 інакше `day`.
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 
@@ -36,7 +40,7 @@ from vitryny.out import html
 from vitryny.out.encode import Value
 from vitryny.out.errors import Refusal
 from vitryny.out.values import Code, Day, Label, MemberText, Num
-from vitryny.settings.start import WORKSHOP_DECISIONS
+from vitryny.settings.start import SEARCH_PAGE, WORKSHOP_DECISIONS
 from vitryny.workshop import ideas as workshop_ideas
 from vitryny.workshop import topics as workshop_topics
 
@@ -46,17 +50,24 @@ TOPIC_PATHS = {"w.showcases": frame.TOPIC_PREFIX + "points-of-interest"}
 STATE_ORDER = ("voting", "open", "accepted", "declined")
 COUNT_HI = 2**31 - 1
 ACCEPTED, DECLINED = "accepted", "declined"
+_NUMBERED = re.compile("(" + re.escape(frame.TOPIC_PREFIX) + r"[^/]+)/[0-9]+")
 
 
 class Broken(Exception):
     """Відповідь `topics` чи `ideas` не того виду: її складав не `workshop`. Текст без значень."""
 
 
-def topic_path(code: str) -> str:
-    """Шлях сторінки теми: `w.search` — `/workshop/search`; `w.showcases` — `/workshop/points-of-interest`."""
-    if code in TOPIC_PATHS:
-        return TOPIC_PATHS[code]
-    return frame.TOPIC_PREFIX + code.removeprefix("w.").replace("_", "-")
+def topic_path(code: str, number: int = 1) -> str:
+    """Шлях сторінки теми: `w.search` — `/workshop/search`; `w.showcases` — `/workshop/points-of-interest`; сторінка
+    `number` від другої (картка 76) — `/workshop/search/2`."""
+    base = TOPIC_PATHS[code] if code in TOPIC_PATHS else frame.TOPIC_PREFIX + code.removeprefix("w.").replace("_", "-")
+    return base if number == 1 else f"{base}/{number}"
+
+
+def topic_base(path: str) -> str:
+    """Шлях першої сторінки теми для будь-якої її сторінки: `/workshop/search/2` — `/workshop/search`."""
+    found = _NUMBERED.fullmatch(path)
+    return path if found is None else found.group(1)
 
 
 def _topics(tx: Connection) -> list[dict[str, Value]]:
@@ -162,18 +173,21 @@ def hub(tx: Connection, day: date, lastmods: Mapping[str, tuple[date, str]]) -> 
 
 
 def _listed(tx: Connection, code: str, state: str) -> list[dict[str, Value]]:
-    """Ідеї теми в стані — відповідь `ideas`; збій Cloud Storage — `StorageFailed`."""
-    answer = workshop_ideas.listed(tx, code, state)
-    if isinstance(answer, Refusal):
-        raise StorageFailed("ideas: тексти не прочитано")
-    if not isinstance(answer, dict) or not isinstance(answer.get("ideas"), tuple):
-        raise Broken("ideas: відповідь не того виду")
+    """Усі ідеї теми в стані — сторінки `ideas` (`workshop/ideas.py: listed`) одна за одною; збій Cloud Storage —
+    `StorageFailed`."""
     found: list[dict[str, Value]] = []
-    for idea in answer["ideas"]:
-        if not isinstance(idea, dict):
-            raise Broken("ideas: ідея не запис")
-        found.append(idea)
-    return found
+    before: int | None = None
+    while True:
+        answer = workshop_ideas.listed(tx, code, state, before)
+        if isinstance(answer, Refusal):
+            raise StorageFailed("ideas: тексти не прочитано")
+        for idea in answer.ideas:
+            if not isinstance(idea, dict):
+                raise Broken("ideas: ідея не запис")
+            found.append(idea)
+        if answer.last is None:
+            return found
+        before = answer.last
 
 
 def _votes(idea: Mapping[str, Value]) -> str:
@@ -241,9 +255,21 @@ def _article(
     return lines
 
 
-def _topic_page(tx: Connection, topic: Mapping[str, Value], now: datetime, lastmod: date) -> Page:
+def _pager(code: str, number: int, total: int) -> list[str]:
+    """Посилання на сусідні сторінки теми (картка 76); сторінка одна — нічого."""
+    if total == 1:
+        return []
+    lines = [f'<nav aria-label="{frame.word("workshop.pages")}">', "<ul>"]
+    if number > 1:
+        lines.append(f"<li>{frame.link(topic_path(code, number - 1), frame.word('workshop.previous'))}</li>")
+    if number < total:
+        lines.append(f"<li>{frame.link(topic_path(code, number + 1), frame.word('workshop.next'))}</li>")
+    return [*lines, "</ul>", "</nav>"]
+
+
+def _topic_pages(tx: Connection, topic: Mapping[str, Value], now: datetime, lastmod: date) -> list[Page]:
+    """Сторінки теми: ідеї за станами (`STATE_ORDER`), по `SEARCH_PAGE` на сторінку (картка 76)."""
     code, label = _code(topic), _label(topic)
-    path = topic_path(code)
     by_state = {state: _listed(tx, code, state) for state in STATE_ORDER}
     numbers = [_num(idea.get("idea")).value for listed in by_state.values() for idea in listed]
     until: dict[int, datetime] = {}
@@ -260,6 +286,8 @@ def _topic_page(tx: Connection, topic: Mapping[str, Value], now: datetime, lastm
             decided[number] = at.astimezone(UTC).date()
     far = datetime.max.replace(tzinfo=UTC)
     by_state["voting"].sort(key=lambda idea: until.get(_num(idea.get("idea")).value, far))
+    ordered = [idea for state in STATE_ORDER for idea in by_state[state]]
+    chunks = [ordered[at : at + SEARCH_PAGE] for at in range(0, len(ordered), SEARCH_PAGE)] or [[]]
     trail, head = frame.crumbs(
         [
             (frame.Word("crumb.home"), frame.HOME_PATH),
@@ -268,23 +296,31 @@ def _topic_page(tx: Connection, topic: Mapping[str, Value], now: datetime, lastm
         ]
     )
     line = _line(topic)
-    lines = [trail, f"<h1>{frame.shown(label)}</h1>", f"<p>{frame.shown(line)}</p>"]
-    lines.append(f"<h2>{frame.word('workshop.ideas')}</h2>")
-    if numbers:
-        lines.append(frame.notice())
-        for state in STATE_ORDER:
-            for idea in by_state[state]:
+    pages: list[Page] = []
+    for number, chunk in enumerate(chunks, start=1):
+        path = topic_path(code, number)
+        lines = [trail, f"<h1>{frame.shown(label)}</h1>", f"<p>{frame.shown(line)}</p>"]
+        lines.append(f"<h2>{frame.word('workshop.ideas')}</h2>")
+        if chunk:
+            lines.append(frame.notice())
+            for idea in chunk:
                 lines += _article(idea, until, decided, now)
-    else:
-        lines.append(f"<p>{frame.word('workshop.empty')}</p>")
-    lines += [f"<p>{frame.word('workshop.ask')}</p>", f"<p>{frame.link(frame.JOIN_PATH, frame.word('nav.join'))}</p>"]
-    return _page(path, frame.Title(label.value, line.text), lines, head, lastmod)
+        else:
+            lines.append(f"<p>{frame.word('workshop.empty')}</p>")
+        lines += _pager(code, number, len(chunks))
+        lines += [
+            f"<p>{frame.word('workshop.ask')}</p>",
+            f"<p>{frame.link(frame.JOIN_PATH, frame.word('nav.join'))}</p>",
+        ]
+        title = label.value if number == 1 else frame.Word("workshop.page", topic=label, n=Num(number, 1, COUNT_HI)).text
+        pages.append(_page(path, frame.Title(title, line.text), lines, head, lastmod))
+    return pages
 
 
 def topic_pages(
     tx: Connection, topics: Iterable[str], day: date, lastmods: Mapping[str, tuple[date, str]]
 ) -> list[Page]:
-    """Сторінки тем `topics` (коди), що є в `pub.topic`, за кодом. Збій Cloud Storage — `StorageFailed`."""
+    """Усі сторінки тем `topics` (коди), що є в `pub.topic`, за кодом. Збій Cloud Storage — `StorageFailed`."""
     wanted = set(topics)
     row = tx.execute("SELECT now()").fetchone()
     now = row[0] if row is not None and isinstance(row[0], datetime) else datetime.now(UTC)
@@ -294,9 +330,9 @@ def topic_pages(
         if code not in wanted:
             continue
         # У байтах сторінки теми дати запуску немає: складено раз, lastmod — викладений, коли hash той самий.
-        page = _topic_page(tx, topic, now, day)
-        known = lastmods.get(page.path)
-        if known is not None and known[1] == page.hash:
-            page = Page(page.path, page.body, page.cards, page.robots, known[0])
-        found.append(page)
+        for page in _topic_pages(tx, topic, now, day):
+            known = lastmods.get(page.path)
+            if known is not None and known[1] == page.hash:
+                page = Page(page.path, page.body, page.cards, page.robots, known[0])
+            found.append(page)
     return found

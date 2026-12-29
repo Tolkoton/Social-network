@@ -2,7 +2,8 @@
 
 Погоджено з карткою 65 (`card.title`, `card.ask*`, `card.connect`, `card.similar`, `card.report`, `crumb.*`,
 `list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67; `nav.*`, `site.description`, `home.*`,
-`stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68; `site.contact`, `site.legal_updated`,
+`stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68 (`workshop.pages`, `workshop.previous`,
+`workshop.next`, `workshop.page` — з карткою 76); `site.contact`, `site.legal_updated`,
 `nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
@@ -165,6 +166,10 @@ WORDS: dict[str, str] = {
     "workshop.decisions": "Latest decisions",
     "workshop.ideas": "Ideas",
     "workshop.empty": "No ideas yet.",
+    "workshop.pages": "Pages of ideas",
+    "workshop.previous": "Previous page",
+    "workshop.next": "Next page",
+    "workshop.page": "{topic} — page {n}",
     "workshop.ask": (
         "To suggest an idea, argue or vote, ask your agent: “Show me the Workshop on Connect by Interests.”"
     ),
