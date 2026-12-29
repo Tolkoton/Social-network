@@ -68,13 +68,23 @@ def applied(conn: Connection) -> list[int]:
     return sorted(_recorded(conn))
 
 
+def ahead(conn: Connection) -> list[int]:
+    """Застосовані номери, більші за найбільший номер файла: міграції картки в роботі, ще без коміту.
+
+    Міграція лише додає (Docs/conventions.md), тож старіший код із ними працює; відмови на них немає.
+    """
+    top = max((migration.version for migration in known()), default=0)
+    return [version for version in applied(conn) if version > top]
+
+
 def changed(conn: Connection) -> list[int]:
-    """Застосовані номери, чий файл після застосування змінено (sha256 інший) чи зник."""
+    """Застосовані номери не більші за найбільший файл, чий файл після застосування змінено (sha256 інший) чи зник."""
     files = {migration.version: migration for migration in known()}
+    top = max(files, default=0)
     return [
         version
         for version, sha256 in sorted(_recorded(conn).items())
-        if version not in files or files[version].sha256() != sha256
+        if version <= top and (version not in files or files[version].sha256() != sha256)
     ]
 
 
@@ -82,7 +92,8 @@ def apply(conn: Connection, then: Callable[[Connection, int], None] | None = Non
     """Застосовує нові міграції за номером, кожну у своїй транзакції, і повертає їхні номери.
 
     У транзакції: SQL файла, рядок schema_migration(version, name, sha256, applied_at), далі then(tx, version).
-    Застосований файл змінено чи він зник — MigrationRefused з номерами, нічого не застосовано.
+    Застосований файл змінено чи він зник — MigrationRefused з номерами, нічого не застосовано. Застосовані
+    понад найбільший файл (`ahead`) не відмова.
     """
     migrations = known()
     broken = changed(conn)

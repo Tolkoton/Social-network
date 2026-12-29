@@ -239,12 +239,12 @@ def main() -> None:
     database = commands.add_parser("db", help="база: status чи migrate")
     database_commands = database.add_subparsers(dest="db_command", required=True)
     database_commands.add_parser(
-        "status", parents=[at], help="версія PostgreSQL, база, ХОСТ:ПОРТ/БАЗА, застосовані, нові й змінені міграції"
+        "status", parents=[at], help="версія PostgreSQL, база, ХОСТ:ПОРТ/БАЗА, застосовані, нові, змінені й попереду міграції"
     )
     database_commands.add_parser(
         "migrate",
         parents=[at],
-        help="застосувати нові міграції: номери або «нового немає»; від 0002 — подія ops.migrated;"
+        help="застосувати нові міграції: номери або «нового немає» (і «попереду: …», коли є); від 0002 — подія ops.migrated;"
         " далі засіяти теми з settings/start.py (скільки тем) і завантажити словник"
         " з src/vitryny/vocab/data, як vn vocab load",
     )
@@ -757,6 +757,11 @@ def _versions(versions: list[int]) -> str:
     return ", ".join(f"{version:04d}" for version in versions) or "немає"
 
 
+def _ahead(versions: list[int]) -> str:
+    """Рядок про застосовані міграції без файлів (`migrate.ahead`): картка в роботі, ще без коміту."""
+    return f"попереду (застосовано, файлів ще немає): {_versions(versions)}" if versions else "попереду: немає"
+
+
 MIGRATION_HI = 9999
 
 
@@ -778,6 +783,9 @@ def _db_migrate(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     """
     new = migrate.apply(conn, then=_migrated)
     print(f"застосовано: {_versions(new)}" if new else "нового немає")
+    early = migrate.ahead(conn)
+    if early:
+        print(_ahead(early))
     with db.transaction(conn) as tx:
         seed_topics(tx)
     print(f"тем: {len(TOPICS)}")
@@ -1024,7 +1032,7 @@ def _with_db(name: str, run: Callable[[psycopg.Connection[tuple[object, ...]]], 
 
 
 def _db_status(conn: psycopg.Connection[tuple[object, ...]]) -> int:
-    """Друкує версію PostgreSQL, базу, адресу, застосовані, нові й змінені міграції; код 1, якщо є змінені."""
+    """Друкує версію PostgreSQL, базу, адресу, застосовані, нові, змінені й попереду міграції; код 1, якщо є змінені."""
     row = conn.execute("SELECT current_setting('server_version'), current_database()").fetchone()
     version, name = row if row is not None else ("невідомо", "невідомо")
     done = migrate.applied(conn)
@@ -1035,6 +1043,7 @@ def _db_status(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"застосовані: {_versions(done)}")
     print(f"нові: {_versions([m.version for m in migrate.known() if m.version not in done])}")
     print(f"змінені після застосування: {_versions(broken)}")
+    print(_ahead(migrate.ahead(conn)))
     return 1 if broken else 0
 
 
