@@ -2,7 +2,8 @@
 
 `seed` — засів тем зі `settings/start.py: TOPICS` у таблицю `topic` (кличе `vn db migrate`): відсутні додає, наявним
 оновлює назву. `record` — відповідь `topics`: теми з назвами, кількість ідей теми і з них у голосуванні
-(`workshop/ideas.py: counts`; голосування відкриє картка 29), питання до спільноти, де воно є, і свої підписки.
+(`workshop/ideas.py: counts`; голосування відкриє картка 29), питання до спільноти, де воно є, і свої підписки;
+`listed` — те саме без підписок (Майстерня на сайті, картка 68).
 Важелів немає (картка 73): числа питання — сталі `settings/start.py`.
 
 `subscribe` замінює підписки вітрини набором тем (`all` — усі теми, що є зараз: нова тема сама не додається) і пише
@@ -78,6 +79,11 @@ def _question(topic: str) -> Filled | None:
 
 def record(tx: Connection, showcase: Id) -> Value:
     """Відповідь `topics` для вітрини `showcase`."""
+    return {"topics": listed(tx), "subscribed": subscribed(tx, showcase)}
+
+
+def listed(tx: Connection) -> tuple[Value, ...]:
+    """Теми з числами, як у `topics`, без підписок: їх же показує Майстерня на сайті (картка 68)."""
     counted = ideas.counts(tx)
     found: list[Value] = []
     for code, label in topics(tx):
@@ -92,7 +98,7 @@ def record(tx: Connection, showcase: Id) -> Value:
         if question is not None:
             topic["question"] = question
         found.append(topic)
-    return {"topics": tuple(found), "subscribed": subscribed(tx, showcase)}
+    return tuple(found)
 
 
 def subscribe(tx: Connection, showcase: Id, client: Id, asked: Sequence[str]) -> Value | Refusal:

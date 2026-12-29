@@ -31,6 +31,9 @@ DUPLICATE_MIN = 97
 # `KIND_MIN_CARDS`, інакше `noindex` (сторінка є на сайті в обох випадках).
 KIND_FRESH = 50
 KIND_MIN_CARDS = 10
+# Майстерня на сайті (картка 68): на `/workshop` — до `WORKSHOP_DECISIONS` останніх рішень оператора (стартова стала
+# вигляду картки 68, не межа).
+WORKSHOP_DECISIONS = 10
 # Межа sitemap (https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap): «50,000 URLs» в
 # одному файлі; понад — лише найновіші за lastmod, у записі будівника `sitemap` — `full`.
 SITEMAP_MAX_URLS = 50_000

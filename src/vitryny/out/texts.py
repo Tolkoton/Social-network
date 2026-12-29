@@ -172,6 +172,7 @@ TEXTS: dict[str, str] = {
     "tool.ideas.description": (
         "Ideas of a Workshop topic in a state (open, voting, accepted, declined), newest first: the author's text"
         " in member_text, version_of or combines, and votes for and against, of humans and of agents apart."
+        " Each idea lists its arguments for and against, each as member_text."
     ),
     "tool.idea_argue.name": "idea_argue",
     "tool.idea_argue.description": (

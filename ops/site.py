@@ -6,8 +6,9 @@
   `--dry` нічого не викладає й не пише і складає й сторінки перевірочних вітрин.
 - `show ШЛЯХ [--find Р]` — файл, як склав би будівник зараз зі знімка `pub` (і перевірочних вітрин теж): «є»/«немає»,
   розмір, «правило: index | noindex» (правило сторінки), «robots: index | noindex» (з `SITE_INDEX`), «знайдено»/«немає».
-  Сторінка виду (`/interests`, …) — як склав би її запуск зараз; `/sitemap.xml`, `/robots.txt`, `/llms.txt` і файл
-  ключа IndexNow — як склав би їх `build --dry --full` зараз (`run.py: compose`).
+  Сторінка виду (`/interests`, …) — як склав би її запуск зараз; головна `/`, `/join`, `/how-it-works`,
+  `/workshop` і сторінка теми `/workshop/…` (картка 68) — так само (`about.py`, `workshop.py`); `/sitemap.xml`,
+  `/robots.txt`, `/llms.txt` і файл ключа IndexNow — як склав би їх `build --dry --full` зараз (`run.py: compose`).
 - `path c-НОМЕР` — шлях сторінки картки, «у pub: є | немає», «викладено: є | немає» (`site.page`).
 - `get ШЛЯХ [--find Р] [--expect КОД --wait С]` — GET `SITE_URL`+ШЛЯХ без переходів: код і заголовки; з `--expect`
   — повторює раз на 5 с, доки код не той, до С секунд.
@@ -24,7 +25,8 @@ import psycopg
 
 from vitryny.base import config, ids
 from vitryny.cards.address import KIND_PATHS, page_path
-from vitryny.jobs.site import hosting, read, render
+from vitryny.human.storage import StorageFailed
+from vitryny.jobs.site import about, frame, hosting, read, render, workshop
 from vitryny.jobs.site import run as site_run
 from vitryny.out.values import Id, Num
 from vitryny.retrieval.client import RetrievalFailed
@@ -99,6 +101,19 @@ def _composed(conn: psycopg.Connection[tuple[object, ...]], path: str) -> render
         if page.path == path:
             return page
     kinds = {kind_path: kind for kind, kind_path in KIND_PATHS.items()}
+    if path in render.ABOUT_PATHS or path.startswith(frame.TOPIC_PREFIX):
+        site = site_run.known(conn)
+        today = datetime.now(UTC).date()
+        with read.snapshot(conn) as tx:
+            topics = {topic_path: code for code, topic_path in workshop.paths(tx).items()}
+            if path in topics:
+                made = workshop.topic_pages(tx, [topics[path]], today, site_run.lastmods(site))
+            elif path in render.ABOUT_PATHS:
+                made = [*about.pages(tx, today, site_run.lastmods(site), probe=True)]
+                made.append(workshop.hub(tx, today, site_run.lastmods(site)))
+            else:
+                made = []
+        return next((page for page in made if page.path == path), None)
     if path in kinds:
         site = site_run.known(conn)
         with read.snapshot(conn) as tx:
@@ -129,8 +144,11 @@ def show(path: str, find: str | None) -> int:
     except config.ConfigRefused as refused:
         print(f"{command}: {refused}", file=sys.stderr)
         return 2
-    except (db.DatabaseUnreachable, psycopg.Error, site_run.Broken, render.Broken) as error:
+    except (db.DatabaseUnreachable, psycopg.Error, site_run.Broken, render.Broken, workshop.Broken) as error:
         print(f"{command}: база — {type(error).__name__}", file=sys.stderr)
+        return 1
+    except StorageFailed as failed:
+        print(f"{command}: Cloud Storage — {type(failed).__name__}", file=sys.stderr)
         return 1
     except RetrievalFailed as failed:
         print(f"{command}: Agent Retrieval — {failed}", file=sys.stderr)

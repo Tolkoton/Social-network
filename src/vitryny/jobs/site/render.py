@@ -49,6 +49,10 @@ lastmod (`Service.full`). `robots()` → `/robots.txt`: група назван�
 назва, `llms.summary`, `llms.about`, розділ `llms.kinds` з посиланнями на сторінки видів з правилом `index` (таких
 немає — розділу немає); указівок для AI немає. Є `INDEXNOW_KEY` — ще `/КЛЮЧ.txt` із самим ключем.
 
+Головна, `/join`, `/how-it-works`, Майстерня і сторінки її тем (картка 68) — `about.py` і `workshop.py`; `is_page`
+знає і їх (sitemap, IndexNow), а `llms.txt` — розділ `llms.start` з їхніми `<h1>`. Підвал кожної сторінки —
+`frame.document`.
+
 `RENDER` — версія вигляду: +1 у кожній картці, що міняє вигляд сторінок; будівник з `create_pub_app`, побачивши
 інший `site.run.render`, складає весь сайт (`run.py`).
 """
@@ -83,12 +87,15 @@ from vitryny.settings.start import (
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-RENDER = 3
+RENDER = 4
 INDEX = "index"
 NOINDEX = "noindex"
 MISSING_PATH = "/404"
-HOME_PATH = "/"
-JOIN_PATH = "/join"
+HOME_PATH = frame.HOME_PATH
+JOIN_PATH = frame.JOIN_PATH
+HOME_FILE = "/index.html"
+# Сторінки без тексту учасника (картка 68, `about.py` і `workshop.py: hub`): складаються щоразу.
+ABOUT_PATHS = (frame.HOME_PATH, frame.JOIN_PATH, frame.HOW_PATH, frame.WORKSHOP_PATH)
 REPORT_PATH = "/report"
 HTML_SUFFIX = ".html"
 CSS_TYPE = "text/css"
@@ -120,13 +127,17 @@ class Broken(Exception):
 
 
 def file_of(path: str) -> str:
-    """Шлях файла на Hosting: HTML (без розширення в шляху) — з `.html`; `/site.css`, `.txt`, `.xml` — як є."""
+    """Шлях файла на Hosting: HTML (без розширення в шляху) — з `.html`, головна — `/index.html`; `/site.css`,
+    `.txt`, `.xml` — як є."""
+    if path == HOME_PATH:
+        return HOME_FILE
     return path if "." in path.rsplit("/", 1)[-1] else path + HTML_SUFFIX
 
 
 def is_page(path: str) -> bool:
-    """Чи шлях — сторінка картки чи виду (те, що йде в sitemap та IndexNow)."""
-    return path.startswith(PAGE_PREFIX) or path in KIND_PATHS.values()
+    """Чи шлях — сторінка (те, що йде в sitemap та IndexNow): картки, виду, головна, `/join`, `/how-it-works`,
+    Майстерня і її теми (картка 68)."""
+    return path.startswith((PAGE_PREFIX, frame.TOPIC_PREFIX)) or path in KIND_PATHS.values() or path in ABOUT_PATHS
 
 
 @dataclass(frozen=True)
@@ -578,8 +589,9 @@ def robots() -> Page:
     return _text(ROBOTS_PATH, "\n".join(lines) + "\n")
 
 
-def llms(kinds: Iterable[str]) -> Page:
-    """`/llms.txt` (https://llmstxt.org/): назва, підсумок, абзац і посилання на сторінки видів `kinds`."""
+def llms(kinds: Iterable[str], starts: Sequence[tuple[str, str]] = ()) -> Page:
+    """`/llms.txt` (https://llmstxt.org/): назва, підсумок, абзац, розділ `llms.start` — посилання `starts` (шлях і
+    `<h1>`, картка 68) — і посилання на сторінки видів `kinds`."""
     shown = set(kinds)
     lines = [
         f"# {frame.Word('site.title').text}",
@@ -588,6 +600,9 @@ def llms(kinds: Iterable[str]) -> Page:
         "",
         frame.Word("llms.about").text,
     ]
+    if starts:
+        lines += ["", f"## {frame.Word('llms.start').text}", ""]
+        lines += [f"- [{title}]({SiteLink(path).url})" for path, title in starts]
     links = [
         f"- [{frame.Word(f'kind.title.{kind}').text}]({SiteLink(KIND_PATHS[kind]).url})"
         for kind in KIND_ORDER
@@ -607,12 +622,14 @@ class Service:
     full: bool
 
 
-def service(entries: Mapping[str, tuple[str, date]]) -> Service:
+def service(entries: Mapping[str, tuple[str, date]], starts: Sequence[tuple[str, str]] = ()) -> Service:
     """sitemap, robots.txt, llms.txt і (коли є `INDEXNOW_KEY`) файл ключа; `entries` — що буде на сайті після запуску:
-    шлях → (robots, lastmod)."""
+    шлях → (robots, lastmod); `starts` — шлях і `<h1>` сторінок розділу `llms.start` (лише ті, що є в `entries` з
+    правилом `index`)."""
     kinds = [kind for kind, path in KIND_PATHS.items() if entries.get(path, (NOINDEX,))[0] == INDEX]
+    started = [(path, title) for path, title in starts if entries.get(path, (NOINDEX,))[0] == INDEX]
     mapped, urls, full = sitemap(entries)
-    found = [mapped, robots(), llms(kinds)]
+    found = [mapped, robots(), llms(kinds, started)]
     key = config.load().indexnow_key
     if key:
         found.append(_text(indexnow.key_path(key), key))

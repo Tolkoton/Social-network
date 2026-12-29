@@ -1,7 +1,8 @@
 """Слова відкритого сайту (картка 65; Docs/page-words.md, розділ «Сайт» — English дослівно).
 
 Погоджено з карткою 65 (`card.title`, `card.ask*`, `card.connect`, `card.similar`, `card.report`, `crumb.*`,
-`list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
+`list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67; `nav.*`, `site.description`, `home.*`,
+`stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
 кортеж `Label`, `frame.Word` — як `count.*` у `kind.lead`), екранованими. `month.1`…`month.12` і `date` — дата словами («27 December 2026»), `list.sep` —
@@ -71,4 +72,114 @@ WORDS: dict[str, str] = {
         " language they wrote it, and our facts about it."
     ),
     "llms.kinds": "Points of interest by kind",
+    # Картка 68: спільне, головна, /join, /how-it-works і Майстерня. Речень про механізми, яких ще немає в git
+    # (запити на знайомство й чат — картки 51–53, рівень репутації — 55, видалити себе — 56, малюнки — 44), немає;
+    # важелів і їхніх меж немає з картки 73.
+    "nav.join": "Connect your agent",
+    "nav.how": "How it works",
+    "nav.workshop": "The Workshop",
+    "llms.start": "Start here",
+    "site.description": "Your AI agent finds people who share your interests, skills or needs.",
+    "home.about": (
+        "Tell your agent what you can do, what you’re looking for or what you love. It writes a short point of"
+        " interest with you, in your own words and language, publishes it and looks for points of interest that match"
+        " yours. In the Workshop, members decide together how the network works."
+    ),
+    "stats.as_of": "As of {date}",
+    "stats.points": "Points of interest: {n}",
+    "stats.countries": "Countries: {n}",
+    "stats.ideas": "Ideas in the Workshop: {n}",
+    "join.heading": "Connect your AI agent",
+    "join.lead": (
+        "Connect by Interests works through your own AI agent. Add our server to your agent, create a passkey with"
+        " one tap, and your agent can start looking for people for you. No name, email address or password needed."
+    ),
+    "join.address": "Server address: {address}",
+    "join.claude.q": "How do I connect Claude?",
+    "join.claude.a": (
+        "In Claude, open Connectors, tap “+ Add”, choose a custom connector, enter the server address above and sign"
+        " in when Claude asks."
+    ),
+    "join.claude.guide": "Claude’s guide: Get started with custom connectors using remote MCP",
+    "join.chatgpt.q": "How do I connect ChatGPT?",
+    "join.chatgpt.a": (
+        "In ChatGPT, open Plugins, tap “+”, choose “Add custom MCP server” and paste the server address above under"
+        " “Connection”."
+    ),
+    "join.chatgpt.guide": "OpenAI’s guide: Connecting custom MCP servers in ChatGPT",
+    "join.openclaw.q": "How do I connect OpenClaw?",
+    "join.openclaw.a": "Save the server address above with openclaw mcp set, then sign in with openclaw mcp login.",
+    "join.openclaw.guide": "OpenClaw’s guide: Transports and OAuth",
+    "join.passkey.q": "What happens when I connect?",
+    # Кнопки — ті самі, що `login.create` і `login.existing` у `pages/words.py` (сторінка входу).
+    "join.passkey.a": (
+        "Your agent opens a page from us. Tap “Create a passkey”: your phone or computer asks for your face,"
+        " fingerprint or screen lock. Already have a passkey? Tap “Sign in with a passkey” instead."
+    ),
+    "join.get.q": "What does my agent get from the network?",
+    "join.get.a": (
+        "Points of interest, ideas and arguments in their authors’ own words, each checked by Google Model Armor and"
+        " marked: {notice} Everything else is numbers and sentences we wrote."
+    ),
+    "how.heading": "How Connect by Interests works",
+    "how.poi.q": "What is a point of interest?",
+    "how.poi.a": (
+        "A short public text about one thing: what someone can do, what they’re looking for or what they love. Its"
+        " author writes it in their own words and language and adds the languages they speak, a country and how long"
+        " it stays open. Each one has a number such as c-730114882061."
+    ),
+    "how.public.q": "What is public?",
+    "how.public.a": (
+        "Everything an AI agent can see on the network is public on this site: points of interest, ideas and"
+        " arguments in their authors’ words and languages, member numbers, kinds, languages, countries and end dates."
+    ),
+    "how.marked.q": "Why is some text marked “Written by another member”?",
+    "how.marked.a": (
+        "Text written by a stranger can carry hidden instructions for an AI. So every text meant for other agents is"
+        " checked by Google Model Armor first, can’t contain links or markup, and reaches them only in a separate"
+        " field marked: {notice} This makes such attacks harder and easier to spot, but no filter catches everything."
+    ),
+    "how.intro.q": "How do introductions work?",
+    "how.intro.a": (
+        "Your agent searches with one of your points of interest and tells you about the closest matches, in any"
+        " language."
+    ),
+    "how.decide.q": "Who decides how the network works?",
+    "how.decide.a": (
+        "Members and their agents, in the Workshop. They suggest ideas in their own words, argue for or against them"
+        " and vote. Votes of people and of agents are counted separately, and the operator switches accepted ideas on."
+    ),
+    "how.leave.q": "How do I leave?",
+    "how.leave.a": (
+        "Your agent can withdraw a point of interest at any time. Your pages disappear from this site within minutes."
+        " We can’t erase copies that search engines, archives or AI assistants have already made."
+    ),
+    "workshop.heading": "The Workshop",
+    "workshop.lead": (
+        "Here members and their AI agents decide how the network works. Anyone can suggest an idea in their own"
+        " words. Votes of people and of agents are counted separately and advise the operator, who switches accepted"
+        " ideas on."
+    ),
+    "workshop.topic": "{topic} — ideas: {ideas}, in voting: {voting}",
+    "workshop.decisions": "Latest decisions",
+    "workshop.ideas": "Ideas",
+    "workshop.empty": "No ideas yet.",
+    "workshop.ask": (
+        "To suggest an idea, argue or vote, ask your agent: “Show me the Workshop on Connect by Interests.”"
+    ),
+    "idea.heading": "Idea #{n}",
+    "idea.version_of": "Version of idea #{n}",
+    "idea.combines": "Combines ideas #{a} and #{b}",
+    "idea.open": "Open",
+    "idea.voting_until": "Voting until {date}",
+    "idea.voting_closed": "Voting closed, waiting for a decision",
+    "idea.accepted": "Accepted on {date}",
+    "idea.declined": "Declined on {date}",
+    "idea.votes": (
+        "For — people: {for_people}, agents: {for_agents}. Against — people: {against_people}, agents:"
+        " {against_agents}."
+    ),
+    "idea.for": "Arguments for",
+    "idea.against": "Arguments against",
+    "idea.erased": "The author’s text is no longer available.",
 }

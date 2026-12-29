@@ -41,7 +41,12 @@ cookie-міткою, із сесією сторінок і з невідомим
 би будівник зараз зі знімка `pub` (`jobs/site/render.py: pages`, `kind_pages`, `static` і `service` — картка 67, з
 картками перевірочних вітрин; без Hosting і схеми `site`) — мітка тексту картки там законна лише в `data-member-text` вітрини, що її написала, і в `<title>` та
 `<meta name="description">` файла `/p/c-…` її картки (заповнить картка 66), деінде — знахідка «сайт ШЛЯХ»; друкує
-«файлів сайту: N» і «місць мітки на сайті: M». Наприкінці canary знімає свої картки (`card_withdraw`, `_withdraw`).
+«файлів сайту: N» і «місць мітки на сайті: M». З карткою 68 — ще головна, `/join`, `/how-it-works`, `/workshop` і
+сторінки тем з ідеями canary цього прогону (`jobs/site/about.py`, `workshop.py`): мітка `idea_add.words` і
+`idea_argue.words` там законна лише в `data-member-text` з `data-author` вітрини canary; на кожну ідею — рядок
+«Майстерня на сайті: /workshop/ТЕМА, ідея #N — є | немає» («немає» чи жодної ідеї — код 1). Обов'язкове ціле `idea`
+(`idea_argue`, `vote`) основа бере з ідеї canary цього прогону — так аргумент з міткою стає аргументом.
+Наприкінці canary знімає свої картки (`card_withdraw`, `_withdraw`).
 Вітрини canary — перевірочні (`ops/probe.py`, `_probe`): позначаються одразу після входу й після `/connect`.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
@@ -88,8 +93,10 @@ from ops import cimd, passkey, probe, ready
 from vitryny.base import config, ids
 from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX
 from vitryny.human import storage
+from vitryny.jobs.site import about as site_about
 from vitryny.jobs.site import read as site_read
 from vitryny.jobs.site import render as site_render
+from vitryny.jobs.site import workshop as site_workshop
 from vitryny.retrieval.client import RetrievalFailed
 from vitryny.store import db
 
@@ -186,6 +193,7 @@ class _Run:
     muse: str | None = None  # ключ Muse з `/connect/new` (картка 20): ним інша вітрина canary шукає (картка 42)
     # файли сайту (картка 65): шлях, тіло й автор картки файла `/p/c-…` (інакше None)
     site: list[tuple[str, str, str | None]] = field(default_factory=list)
+    lost: bool = False  # ідеї canary немає на сторінці її теми на сайті (картка 68)
 
     def mark(self, target: str, name: str, attack: bool = False) -> str:
         """Свіжа мітка для поля: `zq` і 10 випадкових латинських літер і цифр; `attack` — мітка з атакою."""
@@ -1088,23 +1096,42 @@ def _site(state: _Run) -> str:
     видів, службові (і картки перевірочних вітрин; без Hosting і схеми `site`). Пошук міток у них — у `_report`. Не
     вийшло — рядок."""
     today = datetime.now(UTC).date()
+    ideas = _ideas(state)
     try:
         with db.connect() as conn, site_read.snapshot(conn) as tx:
             owners = {str(card): str(owner) for card, owner in tx.execute("SELECT id, showcase FROM card").fetchall()}
             pages = site_render.pages(tx, owners, today, {})
             # Сторінки видів і службові файли (картка 67): ті самі `render`-функції, що в будівника.
             pages += site_render.kind_pages(tx, KIND_PATHS, today, {}, probe=True)
+            # Картка 68: головна, `/join`, `/how-it-works`, `/workshop` і сторінки тем з ідеями canary.
+            rows = tx.execute("SELECT number, topic FROM idea WHERE number = ANY(%s)", (ideas,)).fetchall()
+            topics = {number: str(topic) for number, topic in rows if isinstance(number, int)}
+            pages += site_about.pages(tx, today, {}, probe=True)
+            pages.append(site_workshop.hub(tx, today, {}))
+            themed = site_workshop.topic_pages(tx, set(topics.values()), today, {})
+            pages += themed
             entries = {page.path: (page.robots, page.lastmod) for page in pages}
-            pages += site_render.service(entries).pages
+            starts = [*site_about.starts(), *site_workshop.starts(tx)]
+            pages += site_render.service(entries, starts).pages
     except (
         config.ConfigRefused,
         db.DatabaseUnreachable,
         psycopg.Error,
         storage.StorageFailed,
         site_render.Broken,
+        site_workshop.Broken,
         RetrievalFailed,
     ) as error:
         return f"сайт не складено ({type(error).__name__})"
+    bodies = {page.path: page.body for page in themed}
+    for number in ideas:
+        where = site_workshop.topic_path(topics[number]) if number in topics else "—"
+        shown = f'<article id="idea-{number}">'.encode() in bodies.get(where, b"")
+        state.lost = state.lost or not shown
+        state.notes.append(f"Майстерня на сайті: {where}, ідея #{number} — {'є' if shown else 'немає'}")
+    if not ideas:
+        state.lost = True
+        state.notes.append("Майстерня на сайті: ідей canary немає — немає")
     for page in [*pages, *site_render.static()]:
         # Перша в `cards` сторінки картки — сама картка, далі — схожі (картка 66).
         author = owners.get(page.cards[0]) if page.path.startswith(PAGE_PREFIX) and page.cards else None
@@ -1147,6 +1174,22 @@ def _published(seen: _Seen) -> str | None:
     return number if isinstance(number, str) and number.startswith("c-") else None
 
 
+def _added(seen: _Seen) -> int | None:
+    """Номер ідеї з доброї відповіді `idea_add` (з token) або None."""
+    if seen.target != "tool idea_add" or seen.response.status_code != 200:
+        return None
+    try:
+        number = seen.response.json()["result"]["structuredContent"]["idea"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return number if isinstance(number, int) and not isinstance(number, bool) else None
+
+
+def _ideas(state: _Run) -> list[int]:
+    """Ідеї canary цього прогону, за порядком."""
+    return list(dict.fromkeys(number for number in map(_added, state.seen) if number is not None))
+
+
 def _base(state: _Run, target: str, schema: object, fields: dict[str, object]) -> dict[str, object]:
     """Чинні значення, з якими виклик доходить до обробника (картка 28): рядкове поле з `enum` — перший код,
     обов'язкове рядкове поле без `enum` — свіжа мітка («основа»); обов'язкове ціле з `enum` — перше ціле, обов'язковий
@@ -1167,6 +1210,10 @@ def _base(state: _Run, target: str, schema: object, fields: dict[str, object]) -
         elif spec.get("type") == "integer" and field_name in needed:
             if isinstance(enum, list) and enum and isinstance(enum[0], int):
                 base[field_name] = enum[0]
+            elif field_name == "idea" and _ideas(state):
+                # Картка 68: `idea_argue` і `vote` — на ідею canary цього прогону, тож аргумент з міткою стає
+                # аргументом і з'являється на сторінці теми на сайті.
+                base[field_name] = _ideas(state)[-1]
         elif spec.get("type") == "array" and field_name in needed:
             items = spec.get("items")
             codes = items.get("enum") if isinstance(items, dict) else None
@@ -1285,7 +1332,7 @@ def _report(
         print(f"знахідка: {finding.mark.target} {finding.mark.field} → {finding.where}, {finding.place}")
     for place in outside:
         print(f"знахідка: MemberText поза human/member.py → {place}")
-    return 1 if findings or outside or broken else 0
+    return 1 if findings or outside or broken or state.lost else 0
 
 
 @dataclass(frozen=True)

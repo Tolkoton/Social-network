@@ -17,7 +17,12 @@
 інший, ніж `site.run.day`, — усі («As of»); карток виду не стало — шлях прибрано. `full` — усі `pub.card` і всі види,
 зайві шляхи прибрано. Службові файли (`render.static` і `render.service` — sitemap, robots.txt, llms.txt, файл ключа
 IndexNow) — щоразу, з тим, що буде на сайті після запуску: ідуть лише з іншим hash; файла не стало — шлях прибрано.
-Перевірочні вітрини (`probe`, картка 42) на Hosting не йдуть: викладка бере лише `NOT probe`, а `dry` складає і їх
+Майстерня (картка 68, `workshop.py`): сторінка теми — після подій `pub.workshop_change` у ній після `site.run.seq`
+(`idea.added`, `idea.argued`, `voting.opened`, `vote.cast`, `voting.closed`, `idea.accepted`, `idea.declined`,
+`setting.changed` її важеля), усі теми — після `text.erased` і `showcase.deleted`; `full` — усі. Головна, `/join`,
+`/how-it-works` (`about.py`) і `/workshop` тексту учасника не мають — складаються щоразу, як службові файли, але з
+рядком `site.page` (`cards` `{}`) і lastmod за кроком (г); у sitemap і `llms.txt` (`llms.start`) — ті з них і теми, що
+мають `index`. Перевірочні вітрини (`probe`, картка 42) на Hosting не йдуть: викладка бере лише `NOT probe`, а `dry` складає і їх
 (нічого не викладає).
 
 (г) Сторінку складено з `lastmod` із `site.page`: hash той самий — не змінилась, інакше — ще раз з днем `now()` UTC
@@ -46,7 +51,7 @@ import psycopg
 
 from vitryny.base import config
 from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX, page_path
-from vitryny.jobs.site import hosting, indexnow, read, render
+from vitryny.jobs.site import about, frame, hosting, indexnow, read, render, workshop
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Id, Num, SiteLink
@@ -200,21 +205,37 @@ def _kinds_of(tx: Connection, cards: set[str]) -> set[str]:
     )
 
 
+def _topics_changed(tx: Connection, previous: Last, head: int, topics: dict[str, str]) -> set[str]:
+    """Теми з подіями `pub.workshop_change` після курсора; подія без теми — усі теми."""
+    rows = tx.execute(
+        "SELECT DISTINCT topic FROM workshop_change WHERE seq > %s AND seq <= %s", (previous.seq, head)
+    ).fetchall()
+    found = {row[0] for row in rows}
+    if None in found:
+        return set(topics)
+    return {str(topic) for topic in found if topic in topics}
+
+
 def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: bool, dry: bool) -> _Plan:
-    """У знімку `pub`: курсор, `now()`, сторінки змінених карток і видів (чи всіх — `full`), службові файли і шляхи,
-    які прибрати."""
+    """У знімку `pub`: курсор, `now()`, сторінки змінених карток і видів (чи всіх — `full`), сторінки тем Майстерні
+    з подіями (чи всіх), головна, `/join`, `/how-it-works` і `/workshop` (щоразу), службові файли і шляхи, які
+    прибрати."""
     row = tx.execute("SELECT (SELECT seq FROM head), now()").fetchone()
     if row is None or not isinstance(row[0], int) or not isinstance(row[1], datetime):
         raise Broken("pub.head: не ціле")
     head, now = row[0], row[1]
     day = now.astimezone(UTC).date()
     known_dates = lastmods(site)
+    topics = workshop.paths(tx)
+    touched_topics = set(topics) if full or previous is None else _topics_changed(tx, previous, head, topics)
+    themed = workshop.topic_pages(tx, touched_topics, day, known_dates)
+    themed += [*about.pages(tx, day, known_dates, probe=dry), workshop.hub(tx, day, known_dates)]
     # Перевірочні вітрини — лише в `dry` (картка 42, Уточнення 5).
     if full or previous is None:
         cards = _ids(tx.execute("SELECT id FROM card WHERE %s OR NOT probe", (dry,)).fetchall())
         pages = render.pages(tx, cards, day, known_dates)
         kinds = render.kind_pages(tx, KIND_PATHS, day, known_dates, probe=dry)
-        made = {page.path for page in [*pages, *kinds]}
+        made = {page.path for page in [*pages, *kinds, *themed]}
         removed = sorted(path for path in site if render.is_page(path) and path not in made)
     else:
         changed = _ids(
@@ -241,12 +262,15 @@ def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: b
         )
         pages = render.pages(tx, showable, day, known_dates)
         kinds = render.kind_pages(tx, touched, day, known_dates, probe=dry)
-        made = {page.path for page in [*pages, *kinds]}
+        made = {page.path for page in [*pages, *kinds, *themed]}
         gone = [page_path(Id("c", card)) for card in changed] + [KIND_PATHS[kind] for kind in touched]
+        # Сторінка теми, якої вже немає в `pub.topic`, і зайві шляхи `/workshop/…`.
+        gone += [path for path in site if path.startswith(frame.TOPIC_PREFIX) and path not in topics.values()]
         removed = sorted(path for path in set(gone) if path in site and path not in made)
+    pages += themed
     entries = {path: (page.robots, page.lastmod) for path, page in site.items() if path not in removed}
     entries.update({page.path: (page.robots, page.lastmod) for page in [*pages, *kinds]})
-    service = render.service(entries)
+    service = render.service(entries, [*about.starts(), *workshop.starts(tx)])
     other = [*render.static(), *service.pages]
     kept = {page.path for page in other}
     removed += sorted(path for path in site if not render.is_page(path) and path not in kept)

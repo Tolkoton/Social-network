@@ -102,3 +102,55 @@ nav li + li::before {
 .similar li {
   margin: 0 0 1rem;
 }
+
+/* Головна (картка 68): кнопка «Connect your agent» — посилання; білий на #1d4ed8 — 6,7:1 (WCAG 1.4.3). */
+.button {
+  display: inline-block;
+  padding: 0.5rem 1rem;
+  color: #fff;
+  background: #1d4ed8;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+code {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+/* Майстерня (картка 68): ідея — окремий блок з лінією зверху. */
+article {
+  margin: 0 0 1.5rem;
+  padding: 1rem 0 0;
+  border-top: 1px solid #b1b4b6;
+}
+
+h3 {
+  font-size: 1.1875rem;
+  margin: 0 0 0.5rem;
+}
+
+h4 {
+  font-size: 1rem;
+  margin: 1rem 0 0.5rem;
+}
+
+/* Підвал кожної сторінки (картка 68): посилання рядком. */
+footer {
+  max-width: 40rem;
+  margin: 2rem auto 0;
+  padding: 1rem 0 0;
+  border-top: 1px solid #b1b4b6;
+  font-size: 1rem;
+}
+
+footer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+footer li {
+  display: inline-block;
+  margin: 0 1.5rem 0.5rem 0;
+}

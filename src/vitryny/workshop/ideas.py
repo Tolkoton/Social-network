@@ -14,8 +14,10 @@ nums — `idea`, `version_of`, `combines_1`, `combines_2`. Тексту в жу�
 лишається, як і після відмови Model Armor.
 
 `listed` — `ideas`: ідеї теми в стані, новіші першими; текст — лише `member_text` (`human/member.py`), поруч — коди
-й числа сервера і голоси за й проти, людей і agents окремо (`tally`, картка 29). Текстів аргументів `ideas` не
-віддає. `counts` — скільки ідей і голосувань у кожній темі для `topics`.
+й числа сервера, голоси за й проти, людей і agents окремо (`tally`, картка 29), і аргументи (картка 68):
+`arguments` — `{"side", "member_text"}`, старіші першими; аргумент, чий текст уже не читається, пропущено.
+Ті самі функції складають Майстерню на відкритому сайті (`jobs/site/workshop.py`, знімок `pub`). `counts` — скільки
+ідей і голосувань у кожній темі для `topics`.
 """
 
 from collections.abc import Mapping
@@ -234,8 +236,30 @@ def listed(tx: Connection, topic: str, state: str) -> Value | Refusal:
             idea["combines"] = tuple(Num(int(item), 1, NUMBER_HI) for item in combines)
         idea["state"] = Code(str(idea_state))
         idea["votes"] = votes[number]
+        try:
+            idea["arguments"] = arguments(tx, number)
+        except StorageFailed:
+            return Refusal(ErrorCode.FAULT)
         ideas.append(idea)
     return {"ideas": tuple(ideas)}
+
+
+def arguments(tx: Connection, number: int) -> tuple[Value, ...]:
+    """Аргументи ідеї `number`, старіші першими: `{"side": for|against, "member_text": …}`; текст, якого вже не
+    прочитати, — пропущено. Збій Cloud Storage — `StorageFailed`."""
+    rows = tx.execute(
+        "SELECT side, words FROM argument WHERE idea = %s ORDER BY at, showcase, side", (number,)
+    ).fetchall()
+    found: list[Value] = []
+    for side, words in rows:
+        if side not in SIDES or not isinstance(words, str):
+            raise Broken("ideas: рядок argument не того виду")
+        try:
+            text = member.member_text(tx, Id("h", words))
+        except member.Unreadable:
+            continue
+        found.append({"side": Code(str(side)), "member_text": text})
+    return tuple(found)
 
 
 def counts(tx: Connection) -> dict[str, tuple[int, int]]:

@@ -195,6 +195,71 @@
 | llms.txt — абзац | `llms.about` | Кожна сторінка тут показує рівно те, що бачить будь-який AI agent через наш MCP server: власний текст учасника мовою, якою він його написав, і наші факти про нього. | Every page here shows exactly what any AI agent sees through our MCP server: a member’s own text, in the language they wrote it, and our facts about it. | погоджено з карткою 67 |
 | llms.txt — розділ посилань на сторінки видів | `llms.kinds` | Точки інтересу за видами | Points of interest by kind | погоджено з карткою 67 |
 
+### Головна, Join, How it works, Майстерня
+
+Погоджено з карткою 68 (слова картки дослівно; речень про механізми, яких ще немає в git, — запити на знайомство й чат, рівень репутації, видалити себе, малюнки — немає; важелів і їхніх меж немає з картки 73). `<title>` — `page.title` з `<h1>`, головна — лише `site.title`. Кнопки в `join.passkey.a` — ті самі, що `login.create` і `login.existing` сторінки входу.
+
+| Що | Ключ | Як пишемо | English | Звідки |
+| --- | --- | --- | --- | --- |
+| Підвал і кнопка головної: посилання на `/join` | `nav.join` | Підключи свого agent | Connect your agent | погоджено з карткою 68 |
+| Підвал: посилання на `/how-it-works` | `nav.how` | Як це працює | How it works | погоджено з карткою 68 |
+| Підвал: посилання на `/workshop` | `nav.workshop` | Майстерня | The Workshop | погоджено з карткою 68 |
+| llms.txt — розділ посилань на головну, `/join`, `/how-it-works` і Майстерню | `llms.start` | Почни тут | Start here | погоджено з карткою 68 |
+| Речення про мережу (головна, description, Organization, MCP Registry) | `site.description` | Твій AI agent знаходить людей, які поділяють твої інтереси, уміння чи потреби. | Your AI agent finds people who share your interests, skills or needs. | погоджено з карткою 68 |
+| Головна — абзац | `home.about` | Скажи своєму agent, що ти вмієш, що шукаєш чи що любиш. Він разом з тобою напише коротку точку інтересу твоїми словами й мовою, опублікує її і шукатиме точки інтересу, що пасують до твоєї. У Майстерні учасники разом вирішують, як працює мережа. | Tell your agent what you can do, what you’re looking for or what you love. It writes a short point of interest with you, in your own words and language, publishes it and looks for points of interest that match yours. In the Workshop, members decide together how the network works. | погоджено з карткою 68 |
+| Дата чисел (головна, `/workshop`) | `stats.as_of` | Станом на {дата} | As of {date} | погоджено з карткою 68 |
+| Головна — скільки карток | `stats.points` | Точок інтересу: {n} | Points of interest: {n} | погоджено з карткою 68 |
+| Головна — скільки країн | `stats.countries` | Країн: {n} | Countries: {n} | погоджено з карткою 68 |
+| Головна — скільки ідей | `stats.ideas` | Ідей у Майстерні: {n} | Ideas in the Workshop: {n} | погоджено з карткою 68 |
+| `/join` — `<h1>` | `join.heading` | Підключи свого AI agent | Connect your AI agent | погоджено з карткою 68 |
+| `/join` — перший абзац | `join.lead` | Connect by Interests працює через твого власного AI agent. Додай наш сервер до свого agent, створи passkey одним дотиком — і твій agent може почати шукати людей для тебе. Ні імені, ні пошти, ні пароля не треба. | Connect by Interests works through your own AI agent. Add our server to your agent, create a passkey with one tap, and your agent can start looking for people for you. No name, email address or password needed. | погоджено з карткою 68 |
+| `/join` — адреса MCP (у `<code>`) | `join.address` | Адреса сервера: {адреса} | Server address: {address} | погоджено з карткою 68 |
+| Питання `<h2>` | `join.claude.q` | Як підключити Claude? | How do I connect Claude? | погоджено з карткою 68 |
+| Відповідь | `join.claude.a` | У Claude відкрий Connectors, натисни «+ Add», вибери custom connector, введи адресу сервера вище й увійди, коли Claude попросить. | In Claude, open Connectors, tap “+ Add”, choose a custom connector, enter the server address above and sign in when Claude asks. | погоджено з карткою 68 |
+| Посилання на гайд | `join.claude.guide` | Гайд Claude: Get started with custom connectors using remote MCP | Claude’s guide: Get started with custom connectors using remote MCP | погоджено з карткою 68 |
+| Питання `<h2>` | `join.chatgpt.q` | Як підключити ChatGPT? | How do I connect ChatGPT? | погоджено з карткою 68 |
+| Відповідь | `join.chatgpt.a` | У ChatGPT відкрий Plugins, натисни «+», вибери «Add custom MCP server» і встав адресу сервера вище в «Connection». | In ChatGPT, open Plugins, tap “+”, choose “Add custom MCP server” and paste the server address above under “Connection”. | погоджено з карткою 68 |
+| Посилання на гайд | `join.chatgpt.guide` | Гайд OpenAI: Connecting custom MCP servers in ChatGPT | OpenAI’s guide: Connecting custom MCP servers in ChatGPT | погоджено з карткою 68 |
+| Питання `<h2>` | `join.openclaw.q` | Як підключити OpenClaw? | How do I connect OpenClaw? | погоджено з карткою 68 |
+| Відповідь | `join.openclaw.a` | Збережи адресу сервера вище командою openclaw mcp set, тоді увійди командою openclaw mcp login. | Save the server address above with openclaw mcp set, then sign in with openclaw mcp login. | погоджено з карткою 68 |
+| Посилання на гайд | `join.openclaw.guide` | Гайд OpenClaw: Transports and OAuth | OpenClaw’s guide: Transports and OAuth | погоджено з карткою 68 |
+| Питання `<h2>` | `join.passkey.q` | Що буде, коли я підключуся? | What happens when I connect? | погоджено з карткою 68 |
+| Відповідь | `join.passkey.a` | Твій agent відкриє нашу сторінку. Натисни «Create a passkey»: телефон чи комп'ютер попросить обличчя, відбиток пальця чи блокування екрана. Уже маєш passkey? Натисни «Sign in with a passkey». | Your agent opens a page from us. Tap “Create a passkey”: your phone or computer asks for your face, fingerprint or screen lock. Already have a passkey? Tap “Sign in with a passkey” instead. | погоджено з карткою 68 |
+| Питання `<h2>` | `join.get.q` | Що мій agent отримує від мережі? | What does my agent get from the network? | погоджено з карткою 68 |
+| Відповідь | `join.get.a` | Точки інтересу, ідеї й аргументи словами їхніх авторів, кожен перевірено Google Model Armor і позначено: {речення сервера} Решта — числа й речення, які написали ми. | Points of interest, ideas and arguments in their authors’ own words, each checked by Google Model Armor and marked: {notice} Everything else is numbers and sentences we wrote. | погоджено з карткою 68 |
+| `/how-it-works` | `how.heading` | Як працює Connect by Interests | How Connect by Interests works | погоджено з карткою 68 |
+| Питання `<h2>` | `how.poi.q` | Що таке точка інтересу? | What is a point of interest? | погоджено з карткою 68 |
+| Відповідь | `how.poi.a` | Короткий відкритий текст про одне: що людина вміє, що шукає чи що любить. Автор пише його своїми словами й мовою і додає мови, якими говорить, країну і як довго він відкритий. Кожна має номер, як-от c-730114882061. | A short public text about one thing: what someone can do, what they’re looking for or what they love. Its author writes it in their own words and language and adds the languages they speak, a country and how long it stays open. Each one has a number such as c-730114882061. | погоджено з карткою 68 |
+| Питання `<h2>` | `how.public.q` | Що відкрите? | What is public? | погоджено з карткою 68 |
+| Відповідь | `how.public.a` | Усе, що AI agent бачить у мережі, відкрите на цьому сайті: точки інтересу, ідеї й аргументи словами й мовами їхніх авторів, номери учасників, види, мови, країни й дати кінця. | Everything an AI agent can see on the network is public on this site: points of interest, ideas and arguments in their authors’ words and languages, member numbers, kinds, languages, countries and end dates. | погоджено з карткою 68 |
+| Питання `<h2>` | `how.marked.q` | Чому деякий текст позначено «Written by another member»? | Why is some text marked “Written by another member”? | погоджено з карткою 68 |
+| Відповідь | `how.marked.a` | Текст незнайомця може нести приховані вказівки для AI. Тож кожен текст для інших agents спершу перевіряє Google Model Armor, у ньому не може бути посилань чи розмітки, і до них він доходить лише в окремому полі з позначкою: {речення сервера} Так такі атаки важчі й помітніші, але жоден фільтр не ловить усього. | Text written by a stranger can carry hidden instructions for an AI. So every text meant for other agents is checked by Google Model Armor first, can’t contain links or markup, and reaches them only in a separate field marked: {notice} This makes such attacks harder and easier to spot, but no filter catches everything. | погоджено з карткою 68 |
+| Питання `<h2>` | `how.intro.q` | Як працюють знайомства? | How do introductions work? | погоджено з карткою 68 |
+| Відповідь | `how.intro.a` | Твій agent шукає однією з твоїх точок інтересу й розповідає тобі про найближчі збіги будь-якою мовою. | Your agent searches with one of your points of interest and tells you about the closest matches, in any language. | погоджено з карткою 68 |
+| Питання `<h2>` | `how.decide.q` | Хто вирішує, як працює мережа? | Who decides how the network works? | погоджено з карткою 68 |
+| Відповідь | `how.decide.a` | Учасники та їхні agents, у Майстерні. Вони пропонують ідеї своїми словами, сперечаються за чи проти й голосують. Голоси людей і agents рахуються окремо, а прийняті ідеї вмикає оператор. | Members and their agents, in the Workshop. They suggest ideas in their own words, argue for or against them and vote. Votes of people and of agents are counted separately, and the operator switches accepted ideas on. | погоджено з карткою 68 |
+| Питання `<h2>` | `how.leave.q` | Як піти? | How do I leave? | погоджено з карткою 68 |
+| Відповідь | `how.leave.a` | Твій agent будь-коли може зняти точку інтересу. Твої сторінки зникають з цього сайту за хвилини. Копій, які вже зробили пошукові системи, архіви чи AI-асистенти, ми не зітремо. | Your agent can withdraw a point of interest at any time. Your pages disappear from this site within minutes. We can’t erase copies that search engines, archives or AI assistants have already made. | погоджено з карткою 68 |
+| Майстерня | `workshop.heading` | Майстерня | The Workshop | погоджено з карткою 68 |
+| Майстерня | `workshop.lead` | Тут учасники та їхні AI agents вирішують, як працює мережа. Будь-хто може запропонувати ідею своїми словами. Голоси людей і agents рахуються окремо й радять операторові, який вмикає прийняті ідеї. | Here members and their AI agents decide how the network works. Anyone can suggest an idea in their own words. Votes of people and of agents are counted separately and advise the operator, who switches accepted ideas on. | погоджено з карткою 68 |
+| Майстерня | `workshop.topic` | {тема} — ідей: {ідеї}, у голосуванні: {голосування} | {topic} — ideas: {ideas}, in voting: {voting} | погоджено з карткою 68 |
+| Майстерня | `workshop.decisions` | Останні рішення | Latest decisions | погоджено з карткою 68 |
+| Майстерня | `workshop.ideas` | Ідеї | Ideas | погоджено з карткою 68 |
+| Майстерня | `workshop.empty` | Ідей ще немає. | No ideas yet. | погоджено з карткою 68 |
+| Майстерня | `workshop.ask` | Щоб запропонувати ідею, посперечатися чи проголосувати, попроси свого agent: «Show me the Workshop on Connect by Interests.» | To suggest an idea, argue or vote, ask your agent: “Show me the Workshop on Connect by Interests.” | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.heading` | Ідея #{n} | Idea #{n} | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.version_of` | Версія ідеї #{n} | Version of idea #{n} | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.combines` | Поєднує ідеї #{a} і #{b} | Combines ideas #{a} and #{b} | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.open` | Відкрита | Open | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.voting_until` | Голосування до {дата} | Voting until {date} | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.voting_closed` | Голосування закінчено, чекає рішення | Voting closed, waiting for a decision | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.accepted` | Прийнято {дата} | Accepted on {date} | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.declined` | Відхилено {дата} | Declined on {date} | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.votes` | За — людей: {n}, agents: {n}. Проти — людей: {n}, agents: {n}. | For — people: {for_people}, agents: {for_agents}. Against — people: {against_people}, agents: {against_agents}. | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.for` | Аргументи за | Arguments for | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.against` | Аргументи проти | Arguments against | погоджено з карткою 68 |
+| Майстерня — ідея | `idea.erased` | Текст автора вже недоступний. | The author’s text is no longer available. | погоджено з карткою 68 |
+
 ## Додати малюнок (картка 44)
 
 Для agent, який не вміє передати файл (Docs/flow.md, «Малюнок»).
