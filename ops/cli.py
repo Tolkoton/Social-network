@@ -117,7 +117,7 @@ def main() -> None:
     call.add_argument(
         "--page", metavar="ІМ'Я", help="cookie сесії з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json (vn page signin)"
     )
-    page = commands.add_parser("page", help="сторінки під ключем для людей: signin, off, chat")
+    page = commands.add_parser("page", help="сторінки під ключем для людей: signin, off, chat, delete")
     page_commands = page.add_subparsers(dest="page_command", required=True)
     page_signin = page_commands.add_parser(
         "signin",
@@ -147,6 +147,13 @@ def main() -> None:
     page_chat.add_argument(
         "--probe", type=int, metavar="N", help="текст — приклад N з ops/probes/armor_uk.toml (замість ТЕКСТ)"
     )
+    page_delete = page_commands.add_parser(
+        "delete",
+        parents=[at],
+        help="GET /showcase/delete під сесією ІМ'Я (vn page signin), свіжий підпис програмним passkey ІМ'Я і POST"
+        " /showcase/delete: коди, підсумок, скільки чого стерто; перевіряє, що в бакетах і колекціях її об'єктів 0",
+    )
+    page_delete.add_argument("--page", required=True, metavar="ІМ'Я", help="сесія й passkey ІМ'Я (vn page signin)")
     mcp = commands.add_parser(
         "mcp",
         parents=[at],
@@ -522,6 +529,8 @@ def main() -> None:
         sys.exit(_call(args.at, args.method, args.path, args.param, args.find, args.before, args.page))
     if args.command == "page" and args.page_command == "off":
         sys.exit(_page_off(args.at, args.page, args.client))
+    if args.command == "page" and args.page_command == "delete":
+        sys.exit(_page_delete(args.at, args.page))
     if args.command == "page" and args.page_command == "chat":
         sys.exit(_page_chat(args.at, args.page, args.request, args.text, args.probe))
     if args.command == "page":
@@ -1305,6 +1314,25 @@ def _page_chat(profile: str, name: str, number: str, text: str | None, probe_n: 
         return _reach(profile, command, send)
 
     return page_ops.chat(reach, cookie, number, text)
+
+
+def _page_delete(profile: str, name: str) -> int:
+    """`vn page delete --page ІМ'Я` (картка 56, `ops/page.py: delete`): сесія і passkey тієї самої назви."""
+    command = "vn page delete"
+    try:
+        cookie = _page_cookie(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    key = ROOT / ".cache" / "vn" / profile / "passkeys" / f"{name}.json"
+    if not key.is_file():
+        print(f"{command}: немає .cache/vn/{profile}/passkeys/{name}.json (спершу vn login new)", file=sys.stderr)
+        return 2
+
+    def reach(send: Callable[[str], int]) -> int:
+        return _reach(profile, command, send)
+
+    return page_ops.delete(reach, cookie, key)
 
 
 def _page_signin(profile: str, key_name: str, next_path: str) -> int:

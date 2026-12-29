@@ -20,7 +20,10 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); тим самим passkey — сторінки під ключем (картка 18):
 `/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
 сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
-`/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає); далі вхід через
+`/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає) і
+`/showcase/delete/options` та `/showcase/delete` (картка 56, `_delete`: мітки в полях підписаної форми `form` і
+позначці `confirm`, у `ceremony`, `credential` і його полях, у cookie й невідомому полі, зі свіжим підписом і без
+сесії — кожен виклик відмова, доброго видалення немає); далі вхід через
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
 `redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
 `client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
@@ -151,6 +154,7 @@ _CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
 _DATA = re.compile(r'data-([a-z-]+)="([^"]*)"')
 _DATA_KEY = re.compile(r'data-key="([A-Za-z0-9_-]{43})"')
 _OFF_FIELD = re.compile(r'<input type="hidden" name="(client|form)" value="([^"]*)">')
+_DELETE_FIELD = re.compile(r'<input type="hidden" name="(form|confirm)" value="([^"]*)">')
 
 
 @dataclass(frozen=True)
@@ -745,7 +749,7 @@ def _signin(state: _Run, path: Path) -> str:
     apps = state.send(target, "GET", "/agents", headers=session)
     if apps.status_code != 200:
         return "/agents із сесією — не 200"
-    return _add(state, apps, session) or _off(state, apps, session)
+    return _add(state, apps, session) or _off(state, apps, session) or _delete(state, session, path)
 
 
 def _add(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
@@ -798,6 +802,72 @@ def _off(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
     state.send(target, "POST", "/agents/off", data=extra, headers=session)
     state.send(target, "POST", "/agents/off", data={"client": state.mark(target, "client (без сесії)"), "form": form})
     state.send(target, "POST", "/agents/off", data={"client": client, "form": state.mark(target, "form (без сесії)")})
+    return ""
+
+
+def _delete(state: _Run, session: dict[str, str], path: Path) -> str:
+    """Видалення себе (картка 56): `GET /showcase/delete` з міткою в cookie і невідомому полі, тоді із сесією;
+    `POST /showcase/delete/options` з міткою в `form` і невідомому полі, з сесією й без; `POST /showcase/delete` зі
+    свіжим підписом тим самим passkey, але з однією міткою за раз — у полях підписаної форми (`form`, позначка
+    `confirm`), у `ceremony`, `credential` і його полях, у невідомому полі — і без сесії. Доброго видалення немає
+    (вітрина canary далі йде в `/mcp`): кожен виклик — відмова. На чому обірвався — рядок, інакше порожньо."""
+    target = "/showcase/delete"
+    name = session["Cookie"].partition("=")[0]
+    state.send(target, "GET", target, headers={"Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    state.send(target, "GET", target, params={state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле")}, headers=session)
+    page = state.send(target, "GET", target, headers=session)
+    fields = dict(_DELETE_FIELD.findall(page.text))
+    if page.status_code != 200 or set(fields) != {"form", "confirm"}:
+        return "сторінки /showcase/delete немає"
+    form, confirm = fields["form"], fields["confirm"]
+    options = target + "/options"
+    state.send(options, "POST", options, data={"form": state.mark(options, "form")}, headers=session)
+    unknown = state.mark(options, "невідоме поле (назва)")
+    state.send(options, "POST", options, data={"form": form, unknown: state.mark(options, "невідоме поле")}, headers=session)
+    state.send(options, "POST", options, data={"form": form})
+    state.send(options, "POST", options, data={"form": state.mark(options, "form (без сесії)")})
+    given_response = state.send(options, "POST", options, data={"form": form}, headers=session)
+    try:
+        given = given_response.json() if given_response.status_code == 200 else None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str):
+        return "/showcase/delete/options не дав параметрів"
+    ceremony = given["ceremony"]
+    try:
+        good = passkey.sign(path, given.get("options"), state.base_url).credential
+    except passkey.PasskeyRefused:
+        return "passkey для /showcase/delete не підписав"
+    response = good.get("response")
+    if not isinstance(response, dict):
+        return "passkey для /showcase/delete без response"
+    client_data = json.loads(_unb64(str(response["clientDataJSON"])))
+    base = {"form": form, "confirm": confirm, "ceremony": ceremony, "credential": json.dumps(good)}
+
+    def post(changes: dict[str, str], headers: dict[str, str] | None = session) -> None:
+        state.send(target, "POST", target, data={**base, **changes}, headers=headers)
+
+    def credential(changed: dict[str, object]) -> dict[str, str]:
+        return {"credential": json.dumps(changed)}
+
+    for field_name in ("form", "confirm", "ceremony", "credential"):
+        post({field_name: state.mark(target, field_name)})
+    post({state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле")})
+    for field_name in ("id", "rawId", "type", "authenticatorAttachment"):
+        post(credential({**good, field_name: state.mark(target, f"credential.{field_name}")}))
+    for field_name in ("challenge", "type"):
+        changed = {**client_data, field_name: state.mark(target, f"credential.clientDataJSON.{field_name}")}
+        post(credential({**good, "response": {**response, "clientDataJSON": _b64json(changed)}}))
+    origin = {**client_data, "origin": "https://" + state.mark(target, "credential.clientDataJSON.origin") + ".invalid"}
+    post(credential({**good, "response": {**response, "clientDataJSON": _b64json(origin)}}))
+    for field_name in ("authenticatorData", "signature"):
+        post(credential({**good, "response": {**response, field_name: state.mark(target, f"credential.{field_name}")}}))
+    post({"form": state.mark(target, "form (без сесії)")}, None)
+    post({"confirm": state.mark(target, "confirm (без сесії)")}, None)
+    post({"credential": state.mark(target, "credential (без сесії)")}, None)
+    post({}, None)
+    if any(seen.target == target and seen.response.status_code == 200 for seen in state.seen if seen.response.request.method == "POST"):
+        return "/showcase/delete видалив вітрину canary"
     return ""
 
 

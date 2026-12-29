@@ -278,3 +278,22 @@ input[type="text"] {
 .under {
   margin-top: 0.25rem;
 }
+
+/* Видалення себе (pages/delete.py, картка 56): червона «Delete forever» (.danger) і обведена «Back» (.secondary,
+   посилання у вигляді кнопки .button) — того самого розміру, поруч; на вузькому екрані — одна під одною на всю
+   ширину. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.actions > .button,
+.actions > button {
+  line-height: 1.75;
+  padding: 0.5rem 1rem;
+}
+
+.actions > a.button {
+  text-decoration: none;
+}

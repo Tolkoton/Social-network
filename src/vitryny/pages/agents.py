@@ -27,7 +27,10 @@ disconnected.». Скрипт (`static/apps.js`) відкриває підтве
 (400; «Time’s up. Sign in again.»), нічого не змінено. `client` не номер k- чи в цієї вітрини немає невідкликаного
 token цієї програми — сторінка відмови 400 `absence` («This page no longer exists»). Інакше — `auth/session.py:
 disconnect` (token access, refresh і key програми для цієї вітрини відкликано, подія `client.disconnected`) і 303 на
-`/agents`. Посилання «Remove me from Connect by Interests» тут ще немає: видалення будує своя картка.
+`/agents`.
+
+Унизу — посилання окремим рядком «Remove me from Connect by Interests» (`apps.delete`) на сторінку підтвердження
+`/showcase/delete` (картка 56, `pages/delete.py`).
 """
 
 from datetime import datetime
@@ -152,6 +155,7 @@ def _page(owner: Id, code: str | None, status: int) -> HTMLResponse:
             '<input type="hidden" name="credential" value="">',
             "</form>",
         ]
+    lines.append(f'<p class="alone"><a href="/showcase/delete">{frame.word("apps.delete")}</a></p>')
     if found or adding is not None:
         lines.append('<script src="/static/apps.js"></script>')
     main = "<main>" if code is None else f'<main data-code="{_attr(code)}">'

@@ -39,7 +39,7 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import agents, chat, frame, login, muse, view
+from vitryny.pages import agents, chat, delete, frame, login, muse, view
 from vitryny.pages import session as page_session
 from vitryny.retrieval.client import RetrievalFailed
 from vitryny.settings.start import ARMOR_MAX_IMAGE_BYTES
@@ -197,6 +197,23 @@ async def apps_off(request: Request) -> Response:
     return await run_in_threadpool(agents.off, request, body)
 
 
+async def delete_page(request: Request) -> Response:
+    """Видалити себе (картка 56): без сесії — 302 на `/signin?next=/showcase/delete`, із сесією — підтвердження."""
+    return await run_in_threadpool(delete.page, request)
+
+
+async def delete_options(request: Request) -> Response:
+    """Параметри свіжого passkey для видалення: JSON або 400 `token`."""
+    body = await request.body()
+    return await run_in_threadpool(delete.options, request, body)
+
+
+async def delete_showcase(request: Request) -> Response:
+    """Видалення свіжим passkey: екран «видалено», сторінка з кодом, вхід `token` чи відмова (`state`, `fault`)."""
+    body = await request.body()
+    return await run_in_threadpool(delete.delete, request, body)
+
+
 async def card_page(request: Request) -> Response:
     """Сторінка оригіналу картки (картка 40): 404 `absence`, без сесії — 302 на `/signin?next=/v/…`, із сесією — 200."""
     return await run_in_threadpool(view.page, request, str(request.path_params["secret"]))
@@ -250,6 +267,10 @@ async def read_capped(request: Request, limit: int) -> bytes:
 
 async def signin_script(request: Request) -> Response:
     return page_session.script()
+
+
+async def delete_script(request: Request) -> Response:
+    return delete.script()
 
 
 async def chat_script(request: Request) -> Response:
@@ -385,6 +406,9 @@ ROUTES: list[BaseRoute] = [
     Route("/agents", apps_page, methods=["GET"]),
     Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),
+    Route("/showcase/delete", delete_page, methods=["GET"]),
+    Route("/showcase/delete/options", delete_options, methods=["POST"]),
+    Route("/showcase/delete", delete_showcase, methods=["POST"]),
     Route("/v/{secret}", card_page, methods=["GET"]),
     Route(NIGHT_PATH, night_job, methods=["POST"]),
     Route("/v/{secret}", card_picture_add, methods=["POST"]),
@@ -398,6 +422,7 @@ ROUTES: list[BaseRoute] = [
     Route("/static/muse.js", muse_script, methods=["GET"]),
     Route("/static/picture.js", picture_script, methods=["GET"]),
     Route("/static/chat.js", chat_script, methods=["GET"]),
+    Route("/static/delete.js", delete_script, methods=["GET"]),
     Route("/static/page.css", page_style, methods=["GET"]),
     Route("/robots.txt", robots, methods=["GET"]),
 ]

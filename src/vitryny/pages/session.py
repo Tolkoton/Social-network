@@ -18,6 +18,8 @@ weren’t signed in…»). Обидві — з кнопкою, щоб спроб
 
 `stale(path)` — та сама сторінка 400 з `data-code="token"` для дії без живої сесії (картка 19, `POST /agents/off`).
 
+`forget(response)` — та сама відповідь зі знятою cookie (сторінка після видалення вітрини, картка 56).
+
 `session(request)` — номер вітрини живої сесії з cookie (і пересуває `last_seen`) або None. `needed(path)` — 302 на
 `/signin?next=ШЛЯХ` для сторінки без сесії.
 """
@@ -82,9 +84,7 @@ def page(request: Request) -> Response:
     target = next_path(request.query_params.get("next"))
     stale = request.cookies.get(cookie_name()) is not None and session(request) is None
     response = _page(target, ErrorCode.TOKEN.value if stale else None, 200)
-    if stale:
-        response.delete_cookie(cookie_name(), path="/", secure=_secure(), httponly=True, samesite="lax")
-    return response
+    return forget(response) if stale else response
 
 
 def signed(entered: passkey.Session | passkey.Unsigned) -> Response:
@@ -98,6 +98,12 @@ def signed(entered: passkey.Session | passkey.Unsigned) -> Response:
         return response
     code = ErrorCode.ABSENCE if entered.missing else ErrorCode.REJECTION
     return _page(next_path(entered.next or None), code.value, 400)
+
+
+def forget(response: Response) -> Response:
+    """Зняти cookie сесії з відповіді (вітрину видалено, картка 56, чи сесія вже не жива)."""
+    response.delete_cookie(cookie_name(), path="/", secure=_secure(), httponly=True, samesite="lax")
+    return response
 
 
 def script() -> Response:

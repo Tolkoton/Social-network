@@ -47,6 +47,13 @@ English-колонки Docs/page-words.md, «Чат» (у чернетці — �
 коли вхід минув — `signin.expired`, `signin.cancel` і кнопка `login.existing` (вище). Сторінки відмов чату — з
 English-колонки Docs/page-words.md, «Сторінки відмов (сторінки під ключем)» (пропозиція): `refusal.state.title`,
 `refusal.state.line`, `refusal.fault.title`, `refusal.fault.line`.
+`delete.*` — сторінка `/showcase/delete` (картка 56). З канви Es8R5G56igYjR4UjphBcG6, ряд C, Delete (власник
+2026-12-27, те саме «так», що вище): `delete.title`, `delete.pois`, `delete.cards`, `delete.apps`, `delete.sentence`,
+`delete.button`, `delete.back` (не «Delete yourself»: англійською це образа). `delete.copies` — дослівно з картки 56
+(власник 2026-12-27 про відкритий сайт, Docs/page-words.md, «Речення про копії»). Поза канвою, з English-колонки
+Docs/page-words.md (у чернетці — пропозиція): екран після видалення `delete.done` і `delete.done_line`, рядки
+свіжого ключа `signin.cancel`, `signin.absence`, `signin.expired`, кнопка `login.existing` і сторінки відмов
+`refusal.state.*`, `refusal.fault.*`. `{n}` — число.
 """
 
 WORDS: dict[str, str] = {
@@ -162,6 +169,22 @@ WORDS: dict[str, str] = {
     "chat.empty": "No messages yet.",
     "chat.length": "Message must be up to {n} characters. Please shorten it.",
     "chat.rejection": "This message didn’t pass the check. Please rewrite it.",
+    "delete.title": "Remove yourself from Connect by Interests?",
+    "delete.pois": "Points of interest: {n}",
+    "delete.cards": "Cards: {n}",
+    "delete.apps": "Connected apps: {n}",
+    "delete.sentence": (
+        "All of this will be deleted and your apps will be disconnected. You can’t undo this: if you come back,"
+        " you’ll start from scratch."
+    ),
+    "delete.copies": (
+        "Your pages will leave our site within minutes, but search engines and AI assistants may keep copies for a"
+        " while, and we can’t erase copies made by others."
+    ),
+    "delete.button": "Delete forever",
+    "delete.back": "Back",
+    "delete.done": "You’ve been removed from Connect by Interests.",
+    "delete.done_line": "You can now delete the passkey on your device in your password settings.",
     "refusal.state.title": "You can’t do this right now",
     "refusal.state.line": "Try later or ask in the chat.",
     "refusal.fault.title": "Something broke on our side",

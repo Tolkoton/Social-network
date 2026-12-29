@@ -52,6 +52,8 @@ _REQUEST_CONFIRMED, _REQUEST_CLOSED = "confirmed", "closed"
 _CHAT_OPEN = frozenset({"accepted", _REQUEST_CONFIRMED, _REQUEST_CLOSED})
 _MET = frozenset({"yes", "no"})  # codes request.confirmed (картка 54)
 _REASON = "reason"  # призначення тексту підсумку (`meet/confirm.py: PURPOSE`)
+_DELETED = "deleted"  # стан вітрини й карток після showcase.deleted (картка 56)
+_REQUEST_EXPIRED = "expired"  # запит pending, коли одну зі сторін видалено (картка 56)
 
 
 @dataclass(frozen=True)
@@ -640,6 +642,50 @@ def _text_removed(state: State, event: Event) -> None:
         _bad(state, event, "текст не стерто чи без причини")
 
 
+def _showcase_deleted(state: State, event: Event) -> None:
+    """Людина видалила себе (картка 56): showcase і refs — a-. Вітрина є й `active`, жодного її тексту `accepted` (усі
+    стерто `text.erased` поруч). Стан вітрини — `deleted`; її картки, крім знятих оператором, — `deleted` без
+    постійного запиту; запити `pending` з нею — `expired`; її підписки й повідомлення чату — стерто; її пари з
+    програмами — відключені (усі її token відкликано). nums cards, requests, subscriptions і messages мають збігтися
+    з тим, що змінено тут."""
+    number = event.showcase
+    found = state.showcases.get(number) if number is not None else None
+    if number is None or found is None or _ref(event, "a") != number:
+        _bad(state, event, "вітрини немає чи refs не вона")
+        return
+    if found.state != _CREATED_STATE:
+        _bad(state, event, "вітрина не active")
+        return
+    if any(text.showcase == number and text.state == "accepted" for text in state.texts.values()):
+        _bad(state, event, "текст вітрини не стерто")
+        return
+    found.state = _DELETED
+    cards = 0
+    for card in state.cards.values():
+        if card.showcase == number and card.state not in (_CARD_REMOVED, _DELETED):
+            card.state = _DELETED
+            card.standing = False
+            cards += 1
+    requests = 0
+    for request in state.requests.values():
+        if request.state == _REQUEST_PENDING and number in (request.from_showcase, request.to_showcase):
+            request.state = _REQUEST_EXPIRED
+            requests += 1
+    subscriptions = [key for key in state.subscriptions if key[0] == number]
+    for key in subscriptions:
+        del state.subscriptions[key]
+    messages = [words for words, message in state.messages.items() if message.showcase == number]
+    for words in messages:
+        del state.messages[words]
+    for pair in state.pairs:
+        if pair[0] == number:
+            state.pairs[pair] = False
+    counted = {"cards": cards, "requests": requests, "subscriptions": len(subscriptions), "messages": len(messages)}
+    for name, value in counted.items():
+        if event.nums.get(name) != value:
+            _bad(state, event, f"nums.{name} не збігся")
+
+
 def _request_sent(state: State, event: Event) -> None:
     """Новий запит на знайомство (картка 51): refs — r-, c- відправника, c- отримувача, a- отримувача, h- тексту;
     codes — мова. Картка відправника — його й `active`, картка отримувача — вітрини a- і `active`; між цими картками
@@ -829,6 +875,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
     EventType.CLIENT_DISCONNECTED: _disconnected,
+    EventType.SHOWCASE_DELETED: _showcase_deleted,
     EventType.SHOWCASE_CREATED: _showcase_created,
     EventType.PASSKEY_ADDED: _nothing,
     EventType.TOKEN_ISSUED: _connected,

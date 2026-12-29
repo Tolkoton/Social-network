@@ -11,6 +11,11 @@ class EventType(StrEnum):
     TOKEN_ISSUED = "token.issued"  # код обміняно на access і refresh token; showcase: a-; refs: a-, k-
     TOKEN_REFRESHED = "token.refreshed"  # refresh token обміняно на нову пару, старий відкликано; showcase: a-; refs: a-, k-
     CLIENT_DISCONNECTED = "client.disconnected"  # людина вимкнула програму на «Your apps»; showcase: a-; refs: a-, k-
+    # людина видалила себе з мережі свіжим passkey (сторінка `/showcase/delete`, картка 56): тексти стерто подіями
+    # text.erased поруч, token відкликано, рядки passkey, chat_message і subscription стерто, картки — deleted
+    # (крім removed), запити pending з нею — expired, вітрина — deleted; showcase: a-; refs: a-; nums — скільки чого:
+    # texts (стерто текстів і малюнків), cards, tokens, passkeys, messages, subscriptions, requests. Тексту немає
+    SHOWCASE_DELETED = "showcase.deleted"
     # vn local backdate token зсунув last_seen token програми vn (refs: a-, k-) чи vn local backdate showcase —
     # created_at вітрини (refs: a-; codes: backdate.showcase) чи vn local backdate card — created_at і expires_at
     # картки (refs: c-; codes: backdate.card, картка 47); nums: days

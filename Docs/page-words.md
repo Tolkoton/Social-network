@@ -109,11 +109,12 @@
 
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
-| Заголовок | Видалити тебе з Мережі вітрин? | Remove you from Connect by Interests? | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/patterns/confirm-an-action/ |
-| Список, кожен пункт окремим рядком | Вітрин: `{n}` / Карток: `{m}` / Підключених програм: `{k}` | Points of interest: `{n}` / Cards: `{m}` / Connected apps: `{k}` | пропозиція; гайд: https://www.nngroup.com/articles/confirmation-dialog/ |
-| Речення | Усе це зникне, а програми буде вимкнено. Повернути не можна: якщо прийдеш знову, почнеш з нуля. | All of this will be gone and your apps will be turned off. This can’t be undone: if you come back, you’ll start from scratch. | пропозиція (звірити з тим, що справді стирає видалення: журнал подій лишається) |
-| Кнопка (червона, єдина; знову просить ключ доступу) | Видалити назавжди | Delete forever | пропозиція; гайд: https://design-system.service.gov.uk/components/button/ |
-| Обведена кнопка того самого розміру, що й червона | Назад | Back | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: https://design-system.service.gov.uk/patterns/interruption-pages/ |
+| Заголовок | Видалити тебе з Мережі вітрин? | Remove yourself from Connect by Interests? | погоджено 2026-12-27 (канва) |
+| Список, кожен пункт окремим рядком | Вітрин: `{n}` / Карток: `{m}` / Підключених програм: `{k}` | Points of interest: `{n}` / Cards: `{m}` / Connected apps: `{k}` | погоджено 2026-12-27 (канва) |
+| Речення | Усе це зникне, а програми буде вимкнено. Повернути не можна: якщо прийдеш знову, почнеш з нуля. | All of this will be deleted and your apps will be disconnected. You can’t undo this: if you come back, you’ll start from scratch. | погоджено 2026-12-27 (канва) |
+| Речення про копії | Твої сторінки зникнуть із нашого сайту за кілька хвилин, але пошукові системи й AI-асистенти можуть якийсь час тримати копії, а копій, які зробили інші, ми не зітремо. | Your pages will leave our site within minutes, but search engines and AI assistants may keep copies for a while, and we can’t erase copies made by others. | погоджено з карткою 56 (власник 2026-12-27, слова вище) |
+| Кнопка (червона, єдина; знову просить ключ доступу) | Видалити назавжди | Delete forever | погоджено 2026-12-27 (канва) |
+| Обведена кнопка того самого розміру, що й червона | Назад | Back | погоджено 2026-12-27 (канва) |
 | Після видалення | Тебе видалено з Мережі вітрин. Ключ доступу на пристрої тепер можна видалити в налаштуваннях паролів. | You’ve been removed from Connect by Interests. You can now delete the passkey on your device in your password settings. | пропозиція; гайд: https://developer.chrome.com/docs/identity/webauthn-signal-api |
 
 ## Код для Muse

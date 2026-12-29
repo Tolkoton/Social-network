@@ -120,6 +120,20 @@ def set_state(kind: str, number: str, state: str, *, drop_text: bool = False) ->
     return True
 
 
+def delete(kind: str, number: str) -> bool:
+    """Стерти об'єкт `number` з колекції виду `kind` (видалення вітрини, картка 56): дані, `text` і вектор. Об'єкта вже
+    немає — `False` (повторюване); інший збій — `RetrievalFailed`."""
+    name = f"{collection(kind)}/dataObjects/{ID_PREFIX}{number}"
+    found = clients()
+    try:
+        found.objects.delete_data_object(name=name, timeout=TIMEOUT)
+    except api_exceptions.NotFound:
+        return False
+    except (api_exceptions.GoogleAPIError, auth_exceptions.GoogleAuthError) as error:
+        raise _failed("delete", error) from None
+    return True
+
+
 def _filter(filters: Mapping[str, str | Sequence[str]]) -> struct_pb2.Struct:
     """Фільтри — вид, мова, країна, строк, стан. Рядок — `$eq`, перелік — `$in`; кілька полів — `$and`;
     порожньо — усі об'єкти."""

@@ -39,6 +39,12 @@ passkey з таким `credential_id` — `{"known": так|ні}`; ні лиш�
 `excludeCredentials` — її ключі; без `user_handle` — None. `add(вітрина, форма)` (`POST /passkey/add` із сесії) —
 печатка тієї самої вітрини, `verify_registration_response`, рядок passkey і `passkey.added` в одній транзакції.
 
+Видалення вітрини (картка 56; `pages/delete.py`): `delete_ceremony(вітрина)` — параметри
+`navigator.credentials.get` для `POST /showcase/delete/options`: challenge і номер вітрини — у печатці свого набору
+ключів (10 хвилин; печатку входу чи другого ключа сюди не підкласти), у базі нічого. `delete_signed(вітрина,
+ceremony, credential)` — та сама перевірка підпису, що в `signin` (`_verified`), а ключ мусить належати саме цій
+вітрині: ключ іншої — None. Нічого не пише: лічильник не пересувається, бо рядки passkey стирає саме видалення.
+
 Код для Muse (картка 20; `pages/muse.py`): ті самі чотири кроки на `/connect/new/options`, `/connect/new`,
 `/connect/existing/options`, `/connect/existing/known` і `/connect/existing` — `connect_options`, `connect_new`,
 `connect_existing_options`, `connect_known`, `connect_existing`. Поле `flow` — печатка з позначкою `connect`
@@ -84,7 +90,7 @@ from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, Flag, Host, Id, Link, Num, Secret
+from vitryny.out.values import Echo, Flag, Host, Id, Link, Num, Sealed, Secret
 from vitryny.store import db
 
 FORM_MAX = 65536  # байтів: форма з відповіддю телефона (RSA-ключ і attestation — кілька КБ)
@@ -99,6 +105,7 @@ _CREDENTIAL_ID = re.compile(r"[A-Za-z0-9_-]{1,1366}")  # base64url до 1023 б�
 _EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набір: печатку створення сюди не підкласти
 _SIGNIN = frozenset({"challenge", "next", "issued_at"})  # вхід на сторінки під ключем (картка 18)
 _ADD = frozenset({"challenge", "owner", "issued_at"})  # ще один ключ тієї самої вітрини (картка 18)
+_DELETE = frozenset({"challenge", "erase", "issued_at"})  # свіжий ключ для видалення вітрини (картка 56)
 _CONNECT = frozenset({"connect", "issued_at"})  # поле `flow` сторінки `/connect` (картка 20): лише позначка
 _FLOW_KEY, _CONNECT_KEY = "flow", "connect"  # чим печатка церемонії прив'язана до сторінки: OAuth чи `/connect`
 _FIXED = {
@@ -548,6 +555,57 @@ def add(owner: Id, body: bytes) -> bool:
     except psycopg.errors.UniqueViolation:
         return False
     return added == 1
+
+
+def delete_ceremony(owner: Id) -> Ceremony:
+    """Параметри свіжого входу для видалення вітрини `owner`: user verification required; challenge і вітрина — у
+    печатці, у базі нічого. `allowCredentials` — ключі вітрини: їх сторінка кладе сама (`auth/session.py: keys`)."""
+    challenge = ids.secret()
+    made = generate_authentication_options(
+        rp_id=Host().name,
+        challenge=_unb64(challenge),
+        allow_credentials=[],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    sealed = seal_payload({"challenge": challenge, "erase": owner.value})
+    return Ceremony(challenge, Host().name, int(made.timeout or 0), sealed.value)
+
+
+@dataclass(frozen=True)
+class Fresh:
+    """Свіжий підпис ключа вітрини, яку видаляють, перевірено."""
+
+    showcase: Id
+
+
+def delete_signed(owner: Id, ceremony: str, credential: str) -> Fresh | Missing | None:
+    """Відповідь телефона на свіжий вхід для видалення: печатка `delete_ceremony` цієї самої вітрини й підпис
+    (`_verified`) ключа цієї самої вітрини. Рядка passkey немає — `Missing`; печатка, підпис, вітрина не active чи
+    ключ іншої вітрини — None. Нічого не пише."""
+    payload = unseal_payload(ceremony, _DELETE)
+    if payload is None or payload["erase"] != owner.value:
+        return None
+    verified = _verified(credential, payload["challenge"])
+    if isinstance(verified, Missing):
+        return verified
+    if not isinstance(verified, _Verified) or verified.showcase != owner:
+        return None
+    return Fresh(owner)
+
+
+def delete_options(ceremony: Ceremony) -> Value:
+    """Запис для `POST /showcase/delete/options`: challenge, timeout, rp id, user verification і печатка.
+    `allowCredentials` тут порожній: id ключів — не значення `out`, їх дає сторінка (`data-allow`)."""
+    return {
+        "options": {
+            "challenge": Secret(ceremony.challenge),
+            "timeout": Num(ceremony.timeout, 1, _TIMEOUT_HI),
+            "rpId": Host(),
+            "allowCredentials": (),
+            "userVerification": _fixed(UserVerificationRequirement.REQUIRED),
+        },
+        "ceremony": Sealed(ceremony.sealed),
+    }
 
 
 @dataclass(frozen=True)
