@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, smoke, vocab
+from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, vocab
 from vitryny.base import config, ids
 from vitryny.human import storage
 from vitryny.human.member import Unreadable, member_text
@@ -381,6 +381,34 @@ def main() -> None:
         metavar="N",
         help=f"поріг схожості за змістом (типово {SEARCH_FLOOR})",
     )
+    site_command = commands.add_parser("site", help="відкритий сайт (картка 65): build, show, path, get")
+    site_commands = site_command.add_subparsers(dest="site_command", required=True)
+    site_build = site_commands.add_parser(
+        "build",
+        parents=[at],
+        help="будівник сайту: стан, курсор, числа, з --list шляхи; без --dry — лише --at dev (інакше код 2)",
+    )
+    site_build.add_argument("--dry", action="store_true", help="лише скласти й показати: без Hosting і запису")
+    site_build.add_argument("--full", action="store_true", help="увесь сайт, а не лише змінене")
+    site_build.add_argument("--list", dest="listed", action="store_true", help="шляхи і що з кожним")
+    site_show = site_commands.add_parser(
+        "show",
+        parents=[at],
+        help="файл, як склав би будівник зараз: є чи немає, розмір, правило, robots; тексту не друкує",
+    )
+    site_show.add_argument("path", metavar="ШЛЯХ", help="/p/c-НОМЕР, /404 чи /site.css")
+    site_show.add_argument("--find", metavar="Р", help="чи є рядок у файлі: «знайдено» чи «немає»")
+    site_path = site_commands.add_parser(
+        "path", parents=[at], help="шлях сторінки картки, чи вона в pub і чи викладена"
+    )
+    site_path.add_argument("card", metavar="c-НОМЕР", help="номер картки")
+    site_get = site_commands.add_parser(
+        "get", parents=[at], help="GET SITE_URL+ШЛЯХ без переходів: код і заголовки; тексту не друкує"
+    )
+    site_get.add_argument("path", metavar="ШЛЯХ", help="шлях від SITE_URL, з /")
+    site_get.add_argument("--find", metavar="Р", help="чи є рядок у тілі: «знайдено» чи «немає»")
+    site_get.add_argument("--expect", type=int, metavar="КОД", help="очікуваний код")
+    site_get.add_argument("--wait", type=int, default=0, metavar="С", help="скільки секунд чекати --expect")
     ideas = commands.add_parser("ideas", help="рішення оператора про ідею Майстерні: accept чи decline")
     ideas_commands = ideas.add_subparsers(dest="ideas_command", required=True)
     for decision, what in (("accept", "прийняти"), ("decline", "відхилити")):
@@ -469,6 +497,14 @@ def main() -> None:
         sys.exit(_retrieval_query(args.kind, args.like, args.text, args.words, args.floor))
     if args.command == "retrieval":
         sys.exit(_retrieval_status())
+    if args.command == "site" and args.site_command == "build":
+        sys.exit(site.build(args.at, args.dry, args.full, args.listed))
+    if args.command == "site" and args.site_command == "show":
+        sys.exit(site.show(args.path, args.find))
+    if args.command == "site" and args.site_command == "path":
+        sys.exit(site.path(args.card))
+    if args.command == "site":
+        sys.exit(site.get(args.path, args.find, args.expect, args.wait))
     if args.command == "ideas":
         sys.exit(_ideas_decide(args.ideas_command, args.number))
     if args.command == "local":
@@ -641,6 +677,8 @@ def _about(profile: str, secrets: dict[str, str], check_ready: bool) -> int:
     print(f"колекції: {', '.join(ready.collections(settings)) if settings.collection_prefix else 'порожньо'}")
     print(f"модель: {settings.embedding_model or 'порожньо'}")
     print(f"розмір вектора: {settings.embedding_dim or 'порожньо'}")
+    site = f"{settings.site_url} ({settings.site_id or 'SITE_ID порожньо'})" if settings.site_url else "порожньо"
+    print(f"сайт: {site}, пошук: {'так' if settings.site_index else 'ні'}")
     for variable, secret in secrets.items():
         print(f"секрет {variable}: {secret}")
     print(f"до Google як: {settings.impersonate_sa or 'облікові дані середовища'}")

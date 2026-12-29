@@ -11,7 +11,8 @@
 `Day` — день ISO 8601 (`РРРР-ММ-ДД`): `come_back` у `news` (картка 30). `Moment` уже є в `out/values.py`
 (Docs/conventions.md, «Вихід»); у `Value` він стане з першою tool, яка його віддасть. `Code` і `Label` віддає
 `vocab` (коди) і `workshop/topics.py` (теми). `Id` віддає реєстрація програми (`client_id`). `Title` — заголовок
-результату `search` з назв `vocab` і кодів мов (картка 42).
+результату `search` з назв `vocab` і кодів мов (картка 42). `SiteLink` — адреса сторінки відкритого сайту від
+`SITE_URL` (`page` у `card_publish` і `me`, картка 65).
 """
 
 import json
@@ -38,6 +39,7 @@ from vitryny.out.values import (
     Num,
     Sealed,
     Secret,
+    SiteLink,
     Title,
 )
 
@@ -48,6 +50,7 @@ type Value = (
     | Code
     | Label
     | Link
+    | SiteLink
     | Fixed
     | Filled
     | Num
@@ -161,7 +164,7 @@ def _plain(value: object) -> _Plain:
         return value.name
     if isinstance(value, Fixed | Filled):
         return value.text
-    if isinstance(value, Link):
+    if isinstance(value, Link | SiteLink):
         return value.url
     if isinstance(value, Code | Label | Num | Flag | Echo | Id | Secret | Sealed):
         return value.value

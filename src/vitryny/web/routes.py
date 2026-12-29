@@ -1,4 +1,13 @@
-"""Маршрути сервера. Відповідь для agent — `out.encode` (`json_response`, `redirect_response`); сторінка для людини — `pages`."""
+"""Маршрути сервера. Відповідь для agent — `out.encode` (`json_response`, `redirect_response`); сторінка для людини — `pages`.
+
+`PUB_ROUTES` — будівник сайту `vitryny-pub` (картка 65, `web/app.py: create_pub_app`): лише `POST /jobs/site` від
+Cloud Scheduler. `jobs/site/run.py: run(scheduled=True)` у потоці: `busy`, `unchanged`, `released` — 200 із записом
+`Result`; `needs_full` — 409 із записом (весь сайт складає оператор: `vn site build --full --at dev`); `exposed`,
+збій Hosting і порожні `SITE_*` — 500 `fault`. У вивід сервера — рядок зі станом і числами, без шляхів.
+"""
+
+import logging
+import sys
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -9,8 +18,11 @@ from vitryny.auth import metadata, passkey, token
 from vitryny.auth.authorize import check
 from vitryny.auth.refusal import Refusal
 from vitryny.auth.register import register as register_client
+from vitryny.base import config
+from vitryny.jobs.site import hosting
+from vitryny.jobs.site import run as site_run
 from vitryny.mcp.server import endpoint as mcp_endpoint
-from vitryny.out.encode import Value, json_response, redirect_response
+from vitryny.out.encode import Value, encode, json_response, redirect_response
 from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
@@ -197,6 +209,32 @@ async def page_style(request: Request) -> Response:
 
 async def robots(request: Request) -> Response:
     return frame.robots()
+
+
+_log = logging.getLogger("vitryny.web")
+_SITE_STATUS = {site_run.BUSY: 200, site_run.UNCHANGED: 200, site_run.RELEASED: 200, site_run.NEEDS_FULL: 409}
+
+
+async def site_job(request: Request) -> Response:
+    """Запуск будівника сайту (Cloud Scheduler щохвилини): стан і числа або 500 `fault`."""
+    try:
+        result = await run_in_threadpool(site_run.run, False, False, True)
+    except hosting.HostingFailed as failed:
+        _log.error("site: Hosting %s", failed.code if failed.code is not None else type(failed).__name__)
+        return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
+    except (site_run.SiteRefused, config.ConfigRefused) as refused:
+        _log.error("site: %s", type(refused).__name__)
+        return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
+    # Рядок JSON у stdout, як у `/mcp`: стан і числа, без шляхів.
+    sys.stdout.buffer.write(encode(result.record()) + b"\n")
+    sys.stdout.flush()
+    status = _SITE_STATUS.get(result.state)
+    if status is None:
+        return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
+    return json_response(result.record(), status)
+
+
+PUB_ROUTES: list[BaseRoute] = [Route("/jobs/site", site_job, methods=["POST"])]
 
 
 ROUTES: list[BaseRoute] = [

@@ -14,6 +14,9 @@ ARMOR_TEMPLATE = "vitryny-dev"
 COLLECTION_PREFIX = "vitryny-dev"
 EMBEDDING_MODEL = "gemini-embedding-001"  # Gemini Embedding 2 у europe-west3 ще немає (Docs/answers.md, запит 002)
 EMBEDDING_DIM = "3072"
+# Відкритий сайт (картка 65): сайт Firebase Hosting і його адреса; SITE_INDEX порожній — увесь сайт noindex (картка 70).
+SITE_ID = "connectbyinterests"
+SITE_URL = "https://connectbyinterests.web.app"
 
 # Змінна середовища → назва секрету в Secret Manager. Значень тут немає.
 [secrets]

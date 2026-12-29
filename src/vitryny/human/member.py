@@ -16,6 +16,7 @@ import psycopg
 from vitryny.base import plain
 from vitryny.human.put import ACCEPTED, KIND, put_text
 from vitryny.human.read import Unreadable, read
+from vitryny.out import html
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Code, Id, MemberText
 
@@ -41,20 +42,13 @@ def take(tx: Connection, showcase: Id, text: str, lang: str | None, purpose: str
     return result.id
 
 
-ELLIPSIS = "…"
+ELLIPSIS = html.ELLIPSIS
 
 
 def summary(text: str, chars: int) -> str:
-    """Перші слова тексту до `chars` знаків разом із «…» (картка 42, видача як у Google): текст, що вміщається, — як
-    є; довший — обрізаний по останньому пробілу в межі (слово без пробілу — по знаку) і з «…»."""
-    if len(text) <= chars:
-        return text
-    head = text[: chars - len(ELLIPSIS)]
-    cut = head.rstrip()
-    space = max(cut.rfind(" "), cut.rfind("\n"), cut.rfind("\t"))
-    if space > 0 and not text[len(head)].isspace():
-        cut = cut[:space]
-    return cut.rstrip() + ELLIPSIS
+    """Перші слова тексту до `chars` знаків разом із «…» (картка 42, видача як у Google): `out/html.py: cut` — та сама
+    обрізка, що в уривках сайту (картка 65)."""
+    return html.cut(text, chars)
 
 
 def member_text(tx: Connection, h: Id, chars: int | None = None) -> MemberText:

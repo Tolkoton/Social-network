@@ -16,8 +16,9 @@ Agent Retrieval чи моделі векторів — `fault`: картки н�
 Картка — рядок `card` у стані `active`, `expires_at` = зараз + `term` днів, і подія `card.published`: showcase; refs —
 c-, k-, h-; codes — вид, мова тексту, мови, країна (коли є) — у такому порядку; nums — `term` і `langs` (скільки мов),
 за ними replay розрізняє мову тексту, мови й країну. Тексту ні в журналі, ні у відповіді немає. Відповідь — номер,
-стан, `similar` (скільки карток знайшов би пошук із цією карткою зараз) і речення для людини `card.public`: картка
-відкрита всім.
+стан, `similar` (скільки карток знайшов би пошук із цією карткою зараз), `page` — адреса сторінки картки на
+відкритому сайті (`cards/address.py`, картка 65; порожнє `SITE_URL` — поля немає) і речення для людини `card.public`:
+картка відкрита всім.
 """
 
 from collections.abc import Mapping
@@ -28,7 +29,7 @@ import psycopg
 
 from vitryny import vocab
 from vitryny.base import ids
-from vitryny.cards import index
+from vitryny.cards import address, index
 from vitryny.human import erase, member
 from vitryny.log.append import append
 from vitryny.log.types import EventType
@@ -153,10 +154,12 @@ def add(tx: Connection, showcase: Id, client: Id, screened: Screened, vector: li
         ),
         nums={"term": Num(screened.term, 1, max(CARD_TERMS)), "langs": Num(len(langs), 1, LANGS_HI)},
     )
+    page = address.page(card)
     return {
         "card": card,
         "state": Code(ACTIVE),
         "similar": Num(near, 0, SIMILAR_HI),
+        **({} if page is None else {"page": page}),
         "notice": Fixed("card.public"),
     }
 

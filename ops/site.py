@@ -1,0 +1,173 @@
+"""`vn site` — відкритий сайт (картка 65): будівник `jobs/site/run.py` і файли, як він їх складає.
+
+- `build [--dry] [--full] [--list]` — запуск будівника: стан, курсор (до → після), числа, з `--list` — шляхи й що з
+  кожним (added, changed, same, removed). Без `--dry` — лише `--at dev` (інакше код 2): викладає справжній сайт.
+  `--dry` нічого не викладає й не пише і складає й сторінки перевірочних вітрин.
+- `show ШЛЯХ [--find Р]` — файл, як склав би будівник зараз зі знімка `pub` (і перевірочних вітрин теж): «є»/«немає»,
+  розмір, «правило: index | noindex» (правило сторінки), «robots: index | noindex» (з `SITE_INDEX`), «знайдено»/«немає».
+- `path c-НОМЕР` — шлях сторінки картки, «у pub: є | немає», «викладено: є | немає» (`site.page`).
+- `get ШЛЯХ [--find Р] [--expect КОД --wait С]` — GET `SITE_URL`+ШЛЯХ без переходів: код і заголовки; з `--expect`
+  — повторює раз на 5 с, доки код не той, до С секунд.
+
+Тексту сторінок не друкує: з тіла — лише «знайдено» чи «немає» за `--find`.
+"""
+
+import sys
+import time
+from datetime import UTC, datetime
+
+import httpx
+import psycopg
+
+from vitryny.base import config, ids
+from vitryny.cards.address import page_path
+from vitryny.jobs.site import hosting, read, render
+from vitryny.jobs.site import run as site_run
+from vitryny.out.values import Id
+from vitryny.store import db
+
+_TIMEOUT = 30
+_POLL_SECONDS = 5
+_FAILED = (site_run.BUSY, site_run.EXPOSED, site_run.NEEDS_FULL)
+
+
+def _found(body: bytes, find: str | None) -> None:
+    if find is not None:
+        print("знайдено" if find.encode("utf-8") in body else "немає")
+
+
+def build(profile: str, dry: bool, full: bool, listed: bool) -> int:
+    """vn site build: стан, курсор, числа й (з `--list`) шляхи; не той профіль без `--dry` — код 2."""
+    command = "vn site build"
+    if not dry and profile != "dev":
+        print(f"{command}: без --dry — лише --at dev (викладає справжній сайт)", file=sys.stderr)
+        return 2
+    try:
+        result = site_run.run(full=full, dry=dry)
+    except (site_run.SiteRefused, config.ConfigRefused) as refused:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 2
+    except hosting.HostingFailed as failed:
+        print(f"{command}: Firebase Hosting — {failed}; site не змінено", file=sys.stderr)
+        return 1
+    except (db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: база — {type(error).__name__}", file=sys.stderr)
+        return 1
+    print(f"стан: {result.state}")
+    before = "немає" if result.before is None else str(result.before)
+    print(f"курсор: {before} → {result.seq}")
+    print(f"файлів на сайті: {result.files}")
+    print(f"сторінок карток: {result.cards}")
+    print(f"нових: {result.added}")
+    print(f"змінених: {result.changed}")
+    print(f"прибраних: {result.removed}")
+    print(f"вивантажено: {result.uploaded}")
+    if listed:
+        for path, what in result.paths:
+            print(f"  {path} {what}")
+    return 1 if result.state in _FAILED else 0
+
+
+def _composed(conn: psycopg.Connection[tuple[object, ...]], path: str) -> render.Page | None:
+    """Файл `path`, як склав би його будівник зараз (зі сторінками перевірочних вітрин)."""
+    for page in render.static():
+        if page.path == path:
+            return page
+    if not path.startswith("/p/"):
+        return None
+    try:
+        card = Id("c", ids.parse("c", path.removeprefix("/p/")))
+    except ValueError:
+        return None
+    site = site_run.known(conn)
+    with read.snapshot(conn) as tx:
+        found = render.pages(tx, [card.value], datetime.now(UTC).date(), site_run.lastmods(site))
+    return found[0] if found else None
+
+
+def show(path: str, find: str | None) -> int:
+    """vn site show: «є»/«немає», розмір, правило сторінки, robots з SITE_INDEX і `--find`."""
+    command = "vn site show"
+    try:
+        settings = config.load()
+        with db.connect() as conn:
+            page = _composed(conn, path)
+    except config.ConfigRefused as refused:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 2
+    except (db.DatabaseUnreachable, psycopg.Error, site_run.Broken, render.Broken) as error:
+        print(f"{command}: база — {type(error).__name__}", file=sys.stderr)
+        return 1
+    print(f"шлях: {path}")
+    if page is None:
+        print("файл: немає")
+        return 0
+    print("файл: є")
+    print(f"на Hosting: {page.file}")
+    print(f"розмір: {len(page.body)} байт")
+    print(f"правило: {page.robots}")
+    robots = render.INDEX if page.robots == render.INDEX and settings.site_index else render.NOINDEX
+    print(f"robots: {robots}")
+    _found(page.body, find)
+    return 0
+
+
+def path(card: str) -> int:
+    """vn site path: шлях сторінки картки, чи вона в pub і чи викладена."""
+    command = "vn site path"
+    try:
+        number = Id("c", ids.parse("c", card))
+    except ValueError:
+        print(f"{command}: не номер c-", file=sys.stderr)
+        return 2
+    where = page_path(number)
+    try:
+        with db.connect() as conn:
+            placed = conn.execute("SELECT 1 FROM site.page WHERE path = %s", (where,)).fetchone() is not None
+            with read.snapshot(conn) as tx:
+                shown = tx.execute("SELECT 1 FROM card WHERE id = %s", (number.value,)).fetchone() is not None
+    except config.ConfigRefused as refused:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 2
+    except (db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: база — {type(error).__name__}", file=sys.stderr)
+        return 1
+    print(f"шлях: {where}")
+    print(f"у pub: {'є' if shown else 'немає'}")
+    print(f"викладено: {'є' if placed else 'немає'}")
+    return 0
+
+
+def get(where: str, find: str | None, expect: int | None, wait: int) -> int:
+    """vn site get: GET SITE_URL+ШЛЯХ — код і заголовки; `--expect` — чекає цього коду до `wait` секунд."""
+    command = "vn site get"
+    try:
+        site_url = config.load().site_url
+    except config.ConfigRefused as refused:
+        print(f"{command}: {refused}", file=sys.stderr)
+        return 2
+    if not site_url:
+        print(f"{command}: SITE_URL порожній", file=sys.stderr)
+        return 2
+    if not where.startswith("/"):
+        print(f"{command}: шлях не з /", file=sys.stderr)
+        return 2
+    deadline = time.monotonic() + wait
+    with httpx.Client(follow_redirects=False, timeout=_TIMEOUT) as client:
+        while True:
+            try:
+                response = client.get(site_url + where)
+            except httpx.HTTPError as error:
+                print(f"{command}: {type(error).__name__}", file=sys.stderr)
+                return 1
+            if expect is None or response.status_code == expect or time.monotonic() >= deadline:
+                break
+            time.sleep(_POLL_SECONDS)
+    print(f"код: {response.status_code}")
+    for name, value in response.headers.items():
+        print(f"{name}: {value}")
+    _found(response.content, find)
+    good = expect is None or response.status_code == expect
+    if find is not None:
+        good = good and find.encode("utf-8") in response.content
+    return 0 if good else 1

@@ -1,4 +1,4 @@
-"""Фабрика сервера — одна для local і Cloud Run.
+"""Фабрика сервера — одна для local і Cloud Run; `create_pub_app` — будівник сайту `vitryny-pub` (картка 65).
 
 Помилки сервера — лише записи `out`: 404 і 405 — `absence`, 500 і решта — `fault`, з тим самим статусом.
 Шлях, метод і тіло запиту у відповідь і вивід сервера не йдуть.
@@ -19,7 +19,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from vitryny.out.encode import json_response
 from vitryny.out.errors import ErrorCode, Refusal, refusal_record
 from vitryny.out.texts import Fixed
-from vitryny.web.routes import ROUTES
+from vitryny.web.routes import PUB_ROUTES, ROUTES
 
 _log = logging.getLogger("vitryny.web")
 _ABSENCE = (404, 405)
@@ -33,6 +33,18 @@ def create_app() -> Starlette:
         exception_handlers={HTTPException: _http_refusal},
     )
     # Інакше Router переадресовує «/шлях/» на «/шлях» і кладе в Location рядок запиту, який прийшов.
+    app.router.redirect_slashes = False
+    return app
+
+
+def create_pub_app() -> Starlette:
+    """Будівник сайту `vitryny-pub` (картка 65): лише `PUB_ROUTES` (`POST /jobs/site`) і `_FaultGuard`. Сервіс
+    внутрішній (`--ingress internal`, без `allUsers`), кличе його лише Cloud Scheduler з OIDC."""
+    app = Starlette(
+        routes=PUB_ROUTES,
+        middleware=[Middleware(_FaultGuard)],
+        exception_handlers={HTTPException: _http_refusal},
+    )
     app.router.redirect_slashes = False
     return app
 

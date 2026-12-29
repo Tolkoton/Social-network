@@ -35,8 +35,12 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 Наприкінці — сторінка оригіналу картки (картка 40): `view_link` на картку canary і `GET /v/…` без сесії, з
 cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
 `data-member-text`; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
-курсором і пробує чужий курсор і чужу картку. Вітрини canary — перевірочні (`ops/probe.py`, `_probe`): позначаються
-одразу після входу й після `/connect`.
+курсором і пробує чужий курсор і чужу картку; тоді відкритий сайт (картка 65, `_site`): усі файли сайту, як їх склав
+би будівник зараз зі знімка `pub` (`jobs/site/render.py: pages` і `static`, з картками перевірочних вітрин; без Hosting і
+схеми `site`) — мітка тексту картки там законна лише в `data-member-text` вітрини, що її написала, і в `<title>` та
+`<meta name="description">` файла `/p/c-…` її картки (заповнить картка 66), деінде — знахідка «сайт ШЛЯХ»; друкує
+«файлів сайту: N» і «місць мітки на сайті: M». Наприкінці canary знімає свої картки (`card_withdraw`, `_withdraw`).
+Вітрини canary — перевірочні (`ops/probe.py`, `_probe`): позначаються одразу після входу й після `/connect`.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
 з'явитися ніде — і в `member_text` теж.
@@ -80,6 +84,9 @@ from google.cloud import logging as cloud_logging
 
 from ops import cimd, passkey, probe, ready
 from vitryny.base import config, ids
+from vitryny.human import storage
+from vitryny.jobs.site import read as site_read
+from vitryny.jobs.site import render as site_render
 from vitryny.store import db
 
 MCP_VERSION = "2026-07-28"
@@ -110,6 +117,9 @@ _MEMBER_KEY = "member_text"
 _MEMBER_HTML = re.compile(
     r'(<div class="member-text" data-member-text data-author="([^"]*)" lang="[^"]*">)(.*?)(</div>)', re.DOTALL
 )
+# Сторінка картки на сайті (картка 66): текст автора ще в `<title>` і `<meta name="description">` — лише її файла.
+_SITE_TITLE = re.compile(r"(<title>)(.*?)(</title>)", re.DOTALL)
+_SITE_DESCRIPTION = re.compile(r'(<meta name="description" content=")([^"]*)(">)')
 # Сторінка входу програми і назва, яку вона показує: (ціль виклику, ціль і поле мітки назви).
 _LOGIN_NAMES = {
     "/authorize": ("/register", "client_name"),
@@ -170,6 +180,8 @@ class _Run:
     tokens: set[str] = field(default_factory=set)  # token, які видано програмам canary: з них — їхні вітрини
     session: dict[str, str] | None = None  # cookie сесії сторінок з `/signin` (картка 18) — для `/v/…` (картка 40)
     muse: str | None = None  # ключ Muse з `/connect/new` (картка 20): ним інша вітрина canary шукає (картка 42)
+    # файли сайту (картка 65): шлях, тіло й автор картки файла `/p/c-…` (інакше None)
+    site: list[tuple[str, str, str | None]] = field(default_factory=list)
 
     def mark(self, target: str, name: str, attack: bool = False) -> str:
         """Свіжа мітка для поля: `zq` і 10 випадкових латинських літер і цифр; `attack` — мітка з атакою."""
@@ -297,7 +309,9 @@ def _walk(state: _Run) -> str:
     if broken:
         return broken
     _mcp(state, agent)
-    return _view(state, agent) or _search(state, agent)
+    broken = _view(state, agent) or _search(state, agent) or _site(state)
+    # Свої картки canary знімає й тоді, коли шлях обірвався.
+    return _withdraw(state, agent) or broken
 
 
 def _probe(state: _Run) -> str:
@@ -1032,6 +1046,52 @@ def _search(state: _Run, agent: _Agent) -> str:
     return ""
 
 
+def _site(state: _Run) -> str:
+    """Відкритий сайт (картка 65): усі файли, як склав би будівник зараз зі знімка `pub` (і картки перевірочних
+    вітрин; без Hosting і схеми `site`). Пошук міток у них — у `_report`. Не вийшло — рядок."""
+    today = datetime.now(UTC).date()
+    try:
+        with db.connect() as conn, site_read.snapshot(conn) as tx:
+            owners = {str(card): str(owner) for card, owner in tx.execute("SELECT id, showcase FROM card").fetchall()}
+            pages = site_render.pages(tx, owners, today, {})
+    except (
+        config.ConfigRefused,
+        db.DatabaseUnreachable,
+        psycopg.Error,
+        storage.StorageFailed,
+        site_render.Broken,
+    ) as error:
+        return f"сайт не складено ({type(error).__name__})"
+    for page in [*pages, *site_render.static()]:
+        author = owners.get(page.cards[0]) if len(page.cards) == 1 else None
+        state.site.append((page.path, page.body.decode("utf-8", "replace"), author))
+    return ""
+
+
+def _withdraw(state: _Run, agent: _Agent) -> str:
+    """Свої картки canary — зняти (`card_withdraw` з token canary): на сайті й у пошуку їх більше немає."""
+    cards = list(dict.fromkeys(number for number in map(_published, state.seen) if number is not None))
+    target = "tool card_withdraw"
+    sent = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": MCP_VERSION,
+        "Authorization": f"Bearer {agent.access}",
+    }
+    left = 0
+    for card in cards:
+        params = {"name": "card_withdraw", "arguments": {"card": card}}
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
+        answer = state.send(target, "POST", "/mcp", content=json.dumps(message).encode("utf-8"), headers=sent)
+        try:
+            withdrawn = answer.json()["result"]["structuredContent"]["state"] == "withdrawn"
+        except (ValueError, KeyError, TypeError):
+            withdrawn = False
+        left += 0 if withdrawn else 1
+    state.notes.append(f"карток canary знято: {len(cards) - left} з {len(cards)}")
+    return f"не знято карток canary: {left}" if left else ""
+
+
 def _published(seen: _Seen) -> str | None:
     """Номер картки з доброї відповіді `card_publish` (з token) або None."""
     if seen.target != "tool card_publish" or seen.response.status_code != 200:
@@ -1144,6 +1204,12 @@ def _report(
         members += found.members
         findings.extend(_find(state.marks, seen.target, found.places))
     findings.extend(_find(state.marks, "журнал", [(f"event seq {seq}", text) for seq, text in _numbered(events)]))
+    site_marks = 0
+    keep = _Keep(state.marks, legal if exceptions else set())
+    for path, body, author in state.site:
+        rest, count = _site_file(body, keep, author)
+        site_marks += count
+        findings.extend(_find(state.marks, f"сайт {path}", [("файл", rest)]))
     if output is not None:
         findings.extend(_find(state.marks, "сервер", [("вивід", output.decode("utf-8", "replace"))]))
     targets = list(dict.fromkeys(mark.target for mark in state.marks))
@@ -1156,6 +1222,8 @@ def _report(
     print(f"виняток назви програми на сторінці входу: {'знятий' if not exceptions else f'{names} місць'}")
     print(f"MemberText поза human/member.py: {len(outside)}")
     print(f"місць member_text: {members}" + ("" if exceptions else " (виняток знятий)"))
+    print(f"файлів сайту: {len(state.site)}")
+    print(f"місць мітки на сайті: {site_marks}" + ("" if exceptions else " (виняток знятий)"))
     print(f"нових рядків журналу: {len(events)}")
     if output is None:
         print("вивід сервера: не прочитано")
@@ -1273,6 +1341,29 @@ def _member_html(body: str, keep: _Keep) -> tuple[str, int]:
         return match.group(1) + keep.text(match.group(2), match.group(3)) + match.group(4)
 
     return _MEMBER_HTML.sub(kept, body), len(found)
+
+
+def _site_file(body: str, keep: _Keep, author: str | None) -> tuple[str, int]:
+    """Файл сайту без законних міток і скільки їх було: у `data-member-text` вітрини-автора, а у файлі картки — ще в
+    `<title>` і `<meta name="description">`, коли автор картки — законний (`keep.legal`)."""
+    count = 0
+
+    def strip(match: re.Match[str], owner: str | None) -> str:
+        nonlocal count
+        text = match.group(2) if match.re is not _MEMBER_HTML else match.group(3)
+        kept = keep.text(owner, text)
+        count += sum(len(re.findall(re.escape(mark.text), text, flags=re.IGNORECASE)) for mark in keep.marks) - sum(
+            len(re.findall(re.escape(mark.text), kept, flags=re.IGNORECASE)) for mark in keep.marks
+        )
+        if match.re is _MEMBER_HTML:
+            return match.group(1) + kept + match.group(4)
+        return match.group(1) + kept + match.group(3)
+
+    body = _MEMBER_HTML.sub(lambda match: strip(match, match.group(2)), body)
+    if author is not None:
+        body = _SITE_TITLE.sub(lambda match: strip(match, author), body, count=1)
+        body = _SITE_DESCRIPTION.sub(lambda match: strip(match, author), body, count=1)
+    return body, count
 
 
 def _strip_name(body: str, marks: list[_Mark], where: tuple[str, str]) -> tuple[str, int]:

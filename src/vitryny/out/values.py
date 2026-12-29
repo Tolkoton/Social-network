@@ -241,6 +241,27 @@ class Link:
 
 
 @dataclass(frozen=True)
+class SiteLink:
+    """`SITE_URL` + шлях, який склав сервер (картка 65): адреса сторінки відкритого сайту, як `Link` від `BASE_URL`.
+
+    Шлях — лише `[A-Za-z0-9._~/-]`, починається з `/`; порожній SITE_URL — LinkRefused.
+    """
+
+    path: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.path, str) or _PATH.fullmatch(self.path) is None:
+            raise LinkRefused("SiteLink: шлях не з [A-Za-z0-9._~/-] або не починається з /")
+
+    @property
+    def url(self) -> str:
+        site_url = config.load().site_url
+        if not site_url:
+            raise LinkRefused("SiteLink: SITE_URL порожній")
+        return site_url + self.path
+
+
+@dataclass(frozen=True)
 class Secret:
     """Разовий рядок сервера для програми чи телефона: 32 байти base64url (`base/ids.py: secret`), 43 знаки.
 

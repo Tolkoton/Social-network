@@ -11,6 +11,9 @@ ARMOR_IMAGE_LOCATION = "eu"
 _HOST = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
 _PORT = r"[1-9][0-9]{0,4}"
 _BASE_URL = re.compile(rf"https://{_HOST}|http://(?:localhost|127\.0\.0\.1):{_PORT}")
+# Назва сайту Firebase Hosting (картка 65): малі латинські, цифри й `-`, до 30 знаків.
+_SITE_ID = re.compile(r"[a-z0-9-]{1,30}")
+SITE_INDEX_ON = "1"
 
 
 class ConfigRefused(ValueError):
@@ -34,6 +37,9 @@ class Settings:
     embedding_model: str
     embedding_dim: int | None
     impersonate_sa: str
+    site_id: str = ""
+    site_url: str = ""
+    site_index: bool = False
 
 
 def load(environ: Mapping[str, str] = os.environ) -> Settings:
@@ -44,6 +50,10 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     порожніми приймає. Відмовляє (ConfigRefused), коли REGION не europe-west3, ARMOR_IMAGE_LOCATION не eu,
     непорожній BASE_URL — не https://ХОСТ і не http://localhost:ПОРТ чи http://127.0.0.1:ПОРТ (без шляху),
     або непорожній EMBEDDING_DIM — не додатне ціле.
+
+    Сайт (картка 65): SITE_ID — назва сайту Firebase Hosting (`[a-z0-9-]` до 30), SITE_URL — його адреса (правило
+    BASE_URL), SITE_INDEX — `1` (сайт іде в пошук) чи порожнє (`noindex` на всьому сайті). Порожні SITE_ID і
+    SITE_URL приймає (будівник тоді відмовляє, `card_publish` і `me` — без `page`); не за правилом — ConfigRefused.
     """
     base_url = environ.get("BASE_URL", "")
     database_url = environ.get("DATABASE_URL", "")
@@ -58,6 +68,15 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     embedding_dim = environ.get("EMBEDDING_DIM", "")
     if embedding_dim and (not embedding_dim.isascii() or not embedding_dim.isdigit() or int(embedding_dim) < 1):
         raise ConfigRefused("EMBEDDING_DIM не додатне ціле")
+    site_id = environ.get("SITE_ID", "")
+    if site_id and _SITE_ID.fullmatch(site_id) is None:
+        raise ConfigRefused("SITE_ID не [a-z0-9-] до 30 знаків")
+    site_url = environ.get("SITE_URL", "")
+    if site_url and not _valid_base_url(site_url):
+        raise ConfigRefused("SITE_URL не https://ХОСТ і не http://localhost:ПОРТ чи http://127.0.0.1:ПОРТ (без шляху)")
+    site_index = environ.get("SITE_INDEX", "")
+    if site_index not in ("", SITE_INDEX_ON):
+        raise ConfigRefused("SITE_INDEX не 1 і не порожній")
     return Settings(
         base_url=base_url,
         database_url=database_url,
@@ -74,6 +93,9 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         embedding_model=environ.get("EMBEDDING_MODEL", ""),
         embedding_dim=int(embedding_dim) if embedding_dim else None,
         impersonate_sa=environ.get("IMPERSONATE_SA", ""),
+        site_id=site_id,
+        site_url=site_url,
+        site_index=site_index == SITE_INDEX_ON,
     )
 
 

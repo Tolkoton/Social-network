@@ -6,8 +6,9 @@
 `withdrawn` у базі й подія `card.withdrawn`: showcase; refs — c-. Відповідь — номер і стан. Збій Agent Retrieval —
 `RetrievalFailed` (tool відповідає `fault`, транзакцію відкочено, картка лишається `active`).
 
-`mine` — свої картки вітрини, новіші першими: номер, вид, стан і `until` — день, до якого діє (з `expires_at`, UTC).
-Тексту в `me` немає.
+`mine` — свої картки вітрини, новіші першими: номер, вид, стан, `until` — день, до якого діє (з `expires_at`, UTC),
+і для `active` — `page`, адреса сторінки на відкритому сайті (`cards/address.py`, картка 65; порожнє `SITE_URL` —
+поля немає). Тексту в `me` немає.
 """
 
 from collections.abc import Mapping
@@ -16,7 +17,7 @@ from datetime import UTC, datetime
 import psycopg
 
 from vitryny.base import ids
-from vitryny.cards import index
+from vitryny.cards import address, index
 from vitryny.cards.publish import ACTIVE, WITHDRAWN
 from vitryny.log.append import append
 from vitryny.log.types import EventType
@@ -58,7 +59,7 @@ def withdraw(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> V
 
 
 def mine(tx: Connection, showcase: Id) -> tuple[Value, ...]:
-    """Свої картки вітрини `showcase`, новіші першими: `{"card", "kind", "state", "until"}`."""
+    """Свої картки вітрини `showcase`, новіші першими: `{"card", "kind", "state", "until"}` і `page` для `active`."""
     rows = tx.execute(
         "SELECT id, kind, state, expires_at FROM card WHERE showcase = %s ORDER BY created_at DESC",
         (showcase.value,),
@@ -70,12 +71,15 @@ def mine(tx: Connection, showcase: Id) -> tuple[Value, ...]:
         if not isinstance(expires_at, datetime):
             raise Broken("me: expires_at не час")
         try:
+            card = Id("c", number)
+            page = address.page(card) if state == ACTIVE else None
             cards.append(
                 {
-                    "card": Id("c", number),
+                    "card": card,
                     "kind": Code(kind),
                     "state": Code(state),
                     "until": Day(expires_at.astimezone(UTC).date()),
+                    **({} if page is None else {"page": page}),
                 }
             )
         except ValueError:
