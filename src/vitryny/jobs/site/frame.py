@@ -8,11 +8,11 @@
 `str` чи інший тип — TypeError: чужий текст іде лише через `out/html.py: member`. `shown(значення)` — те саме
 значення без слова (рядок `<dd>`).
 
-`document(title, body, index, head="")` — `<!doctype>`, `<html lang="en">`, viewport без заборони масштабу,
+`document(title, body, index, head="", path=None)` — `<!doctype>`, `<html lang="en">`, viewport без заборони масштабу,
 `<meta name="robots" content="noindex">`, коли сторінка не `index` або `SITE_INDEX` порожнє (до картки 70 —
 увесь сайт), `<title>` — `page.title` з `title`, `head` (canonical і JSON-LD — картка 66), `/site.css` і `<main>` з
-тілом, тоді `<footer>` — список посилань `nav.join` (`/join`), `nav.how` (`/how-it-works`), `nav.workshop`
-(`/workshop`) на кожній сторінці (картка 68). `title` — або рядок, уже складений `word` (без description), або
+тілом, тоді `<footer>` на кожній сторінці — `report(path)`, `nav.terms` (`/terms`), `nav.privacy` (`/privacy`)
+(картка 69), тоді `nav.join` (`/join`), `nav.how` (`/how-it-works`), `nav.workshop` (`/workshop`) (картка 68). `title` — або рядок, уже складений `word` (без description), або
 `Title(title, description, whole=False)` (картка 66 — `jobs/site/card.py: title`; сторінка виду, картка 67, — з
 `Word.text`; головна, `/join`, `/how-it-works` і Майстерня, картка 68, — `<h1>` і перший абзац): `<title>` —
 `page.title` з `Title.title` (`whole` — сам `Title.title`, без повтору назви сайту: головна),
@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from html import escape
 from pathlib import Path
+from urllib.parse import quote
 
 from vitryny.base import config
 from vitryny.jobs.site.words import WORDS
@@ -52,7 +53,12 @@ JOIN_PATH = "/join"
 HOW_PATH = "/how-it-works"
 WORKSHOP_PATH = "/workshop"
 TOPIC_PREFIX = "/workshop/"
+REPORT_PATH = "/report"
+TERMS_PATH = "/terms"
+PRIVACY_PATH = "/privacy"
+LEGAL = (("nav.terms", TERMS_PATH), ("nav.privacy", PRIVACY_PATH))
 FOOTER = (("nav.join", JOIN_PATH), ("nav.how", HOW_PATH), ("nav.workshop", WORKSHOP_PATH))
+MAIL_BREAK = "\r\n"
 
 
 def _date(value: date) -> str:
@@ -195,15 +201,44 @@ def canonical(path: str) -> str:
     return f'<link rel="canonical" href="{escape(SiteLink(path).url, quote=True)}">\n'
 
 
-def _footer() -> str:
-    """Підвал кожної сторінки: посилання на `/join`, `/how-it-works` і Майстерню."""
-    items = "".join(f"<li>{link(path, word(key))}</li>" for key, path in FOOTER)
+def contact() -> str:
+    """Адреса для скарг (`site.contact`); порожнє — пошти ще немає."""
+    return WORDS["site.contact"]
+
+
+def mail(address: str) -> str:
+    """Посилання `mailto:` на нашу адресу з нею ж текстом."""
+    shown_address = escape(address, quote=True)
+    return f'<a href="mailto:{shown_address}">{shown_address}</a>'
+
+
+def report(path: str | None) -> str:
+    """«Report this page»: `mailto:` з адресою сторінки, коли є `site.contact`, інакше — посилання на `/report`."""
+    address = contact()
+    if not address or path is None:
+        return link(REPORT_PATH, word("card.report"))
+    url = SiteLink(path).url
+    subject = WORDS["report.subject"].format(url=url)
+    lines = (
+        WORDS["report.body_page"].format(url=url),
+        WORDS["report.body_why"],
+        "",
+        WORDS["report.body_accurate"],
+    )
+    target = f"mailto:{address}?subject={quote(subject, safe='')}&body={quote(MAIL_BREAK.join(lines), safe='')}"
+    return f'<a href="{escape(target, quote=True)}">{word("card.report")}</a>'
+
+
+def _footer(path: str | None) -> str:
+    """Підвал кожної сторінки: «Report this page», Terms, Privacy, тоді `/join`, `/how-it-works` і Майстерня."""
+    items = f"<li>{report(path)}</li>"
+    items += "".join(f"<li>{link(target, word(key))}</li>" for key, target in (*LEGAL, *FOOTER))
     return f"<footer>\n<ul>{items}</ul>\n</footer>\n"
 
 
-def document(title: str | Title, body: str, index: bool, head: str = "") -> str:
+def document(title: str | Title, body: str, index: bool, head: str = "", path: str | None = None) -> str:
     """Сторінка сайту; `title` — уже складене `word` чи `Title`, `noindex` — коли не `index` чи `SITE_INDEX`
-    порожнє."""
+    порожнє; `path` — шлях сторінки для «Report this page» (None — 404)."""
     noindex = Fixed("http.robots.noindex").text
     robots = "" if index and config.load().site_index else f'<meta name="robots" content="{noindex}">\n'
     description = ""
@@ -220,5 +255,5 @@ def document(title: str | Title, body: str, index: bool, head: str = "") -> str:
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f"{robots}<title>{page_title}</title>\n{description}{head}"
         f'<link rel="stylesheet" href="{STYLE_PATH}">\n'
-        f"</head>\n<body>\n<main>\n{body}</main>\n{_footer()}</body>\n</html>\n"
+        f"</head>\n<body>\n<main>\n{body}</main>\n{_footer(path)}</body>\n</html>\n"
     )

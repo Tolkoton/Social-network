@@ -107,7 +107,9 @@ def paths(tx: Connection) -> dict[str, str]:
 
 
 def _page(path: str, title: frame.Title, body: list[str], head: str, lastmod: date) -> Page:
-    document = frame.document(title, "\n".join(body) + "\n", index=True, head=frame.canonical(path) + head)
+    document = frame.document(
+        title, "\n".join(body) + "\n", index=True, head=frame.canonical(path) + head, path=path
+    )
     return Page(path, document.encode("utf-8"), (), INDEX, lastmod)
 
 

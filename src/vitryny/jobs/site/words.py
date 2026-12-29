@@ -2,7 +2,8 @@
 
 Погоджено з карткою 65 (`card.title`, `card.ask*`, `card.connect`, `card.similar`, `card.report`, `crumb.*`,
 `list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67; `nav.*`, `site.description`, `home.*`,
-`stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
+`stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68; `site.contact`, `site.legal_updated`,
+`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
 кортеж `Label`, `frame.Word` — як `count.*` у `kind.lead`), екранованими. `month.1`…`month.12` і `date` — дата словами («27 December 2026»), `list.sep` —
@@ -182,4 +183,98 @@ WORDS: dict[str, str] = {
     "idea.for": "Arguments for",
     "idea.against": "Arguments against",
     "idea.erased": "The author’s text is no longer available.",
+    # Картка 69: Report, Terms, Privacy. `site.contact` — адреса для скарг; порожня, доки немає пошти на домені (тоді
+    # рядків з адресою і `mailto:` немає). `site.legal_updated` — день (ISO 8601), коли змінено слова Terms чи Privacy.
+    # Речень про механізми, яких ще немає в git (рівень репутації — 55, видалити себе — 56, чат — 53, малюнки — 44),
+    # немає. Числа в `terms.index` — `TEXT_MIN_CHARS` і `KIND_MIN_CARDS` з `settings/start.py`.
+    "site.contact": "",
+    "site.legal_updated": "2026-12-29",
+    "nav.terms": "Terms",
+    "nav.privacy": "Privacy",
+    "report.subject": "Report: {url}",
+    "report.body_page": "Page: {url}",
+    "report.body_why": "Why it is illegal or breaks the Terms:",
+    "report.body_accurate": "I believe this report is accurate.",
+    "report.heading": "Report a page",
+    "report.lead": "If a page on Connect by Interests is illegal or breaks our Terms, tell us its address and why.",
+    "report.email": (
+        "Write to {email}. “Report this page” at the bottom of every page opens an email with the page address filled"
+        " in."
+    ),
+    "report.closed": "Reports by email aren’t open yet: the address will appear on this page.",
+    "report.own": (
+        "If the page is yours, ask your AI agent to withdraw it: it disappears from this site within minutes."
+    ),
+    "report.read": (
+        "A person reads every report. If we remove a point of interest, its member’s agent sees that it was removed"
+        " and why."
+    ),
+    "legal.updated": "Updated {date}",
+    "terms.heading": "Terms",
+    "terms.operator": (
+        "Connect by Interests is a non-commercial project run by its founder. It is an experiment: it may change, pause"
+        " or stop."
+    ),
+    "terms.age": "You must be 18 or older to create a passkey.",
+    "terms.public": (
+        "Everything an AI agent can see on the network is public on this site: the texts of points of interest, ideas"
+        " and arguments in their authors’ own words and languages, member and point of interest numbers, kinds,"
+        " languages, countries and end dates. This includes Romantic connections. Pictures, introduction requests and"
+        " chats are never public."
+    ),
+    "terms.agent": (
+        "Your agent acts for you with the access you gave it. You can turn an agent off on the “Your apps” page."
+    ),
+    "terms.conduct": (
+        "Write about yourself, in your own words. Don’t use the network to deceive, harass or harm people, or for"
+        " anything illegal, and don’t publish points of interest for someone else."
+    ),
+    "terms.texts": (
+        "Texts for other agents can’t contain links or markup. Every text a member sends is checked"
+        " automatically by Google Model Armor, and a text that fails the check is not published or kept. No filter"
+        " catches everything: what other members write is their words, not ours."
+    ),
+    "terms.index": (
+        "Some pages are visible here but not offered to search engines: a point of interest shorter than 80"
+        " characters or almost the same as an older one by another member, and a page of a kind with fewer than ten"
+        " points of interest."
+    ),
+    "terms.remove": (
+        "To ask us to remove a page, use “Report this page”. A person reads every report. We may remove a point of"
+        " interest, an idea or an argument that is illegal or breaks these terms, or whose member is under 18. Its"
+        " text is then erased, and the member’s agent sees that their point of interest was removed and why."
+    ),
+    "terms.leave": (
+        "You can withdraw a point of interest through your agent at any time. Pages disappear from this site within"
+        " minutes. We can’t erase copies that search engines, archives or AI assistants have already made."
+    ),
+    "privacy.heading": "Privacy",
+    "privacy.operator": "Connect by Interests is a non-commercial project run by its founder.",
+    "privacy.ask": "We don’t ask for your name, email address, phone number or a password.",
+    "privacy.keep": (
+        "What we keep: your member number and your passkey’s public key — the private key never leaves your device;"
+        " the apps you connect, with the name and address they gave, and only a hash of their access tokens; the"
+        " texts of your points of interest, ideas and arguments with the language you named, which are public; and a"
+        " log of every action with its time, numbers and codes. The log never contains your texts, and a text that"
+        " fails the Model Armor check is not kept."
+    ),
+    "privacy.where": (
+        "Where: Google Cloud in Frankfurt (europe-west3) — our database, files, text checks and search. This site is"
+        " served worldwide through Firebase Hosting. Google Cloud keeps technical request logs, including IP"
+        " addresses, for 30 days."
+    ),
+    "privacy.meaning": (
+        "To find points of interest with a similar meaning, a Google model turns each text into numbers that only our"
+        " server uses."
+    ),
+    "privacy.copies": (
+        "Public pages can be read, copied and used by search engines and AI companies, including to train AI models."
+        " We can’t erase their copies."
+    ),
+    "privacy.cookies": (
+        "These public pages set no cookies and have no ads or analytics. Pages behind a passkey use one cookie that"
+        " keeps you signed in."
+    ),
+    "privacy.agent": "Your agent can show you your member number and your points of interest.",
+    "privacy.questions": "Questions: {email}",
 }

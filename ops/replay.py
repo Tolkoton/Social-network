@@ -38,6 +38,9 @@ _VOTE_BY = frozenset({"human", "agent"})  # codes vote.cast: хто виріши
 _DECIDED = frozenset({"accepted", "declined"})  # стани ідеї після рішення оператора (картка 35)
 _CARD_ACTIVE, _CARD_WITHDRAWN = "active", "withdrawn"  # стани картки (картка 39)
 _CARD_EXPIRED = "expired"  # строк минув, зняла нічна робота (картка 47)
+_CARD_REMOVED = "removed"  # зняв оператор (картка 69)
+_REMOVAL = "removal."  # префікс кодів причини card.removed і text.removed (картка 69)
+_REASONS = frozenset({"illegal", "terms", "age"})
 
 
 @dataclass(frozen=True)
@@ -134,6 +137,7 @@ class Card:
     expires_at: datetime
     state: str
     standing: bool = False  # постійний запит (card.standing, картка 43); знімається разом зі станом картки
+    removed_for: str | None = None  # причина зняття оператором (card.removed, картка 69)
 
 
 @dataclass
@@ -518,6 +522,43 @@ def _card_expired(state: State, event: Event) -> None:
     found.standing = False
 
 
+def _reason(event: Event) -> str | None:
+    """Причина з коду `removal.<причина>` (картка 69); інших кодів немає."""
+    if len(event.codes) != 1 or not event.codes[0].startswith(_REMOVAL):
+        return None
+    reason = event.codes[0].removeprefix(_REMOVAL)
+    return reason if reason in _REASONS else None
+
+
+def _card_removed(state: State, event: Event) -> None:
+    """Оператор зняв картку (картка 69): c- з refs; картка тієї самої вітрини й `active`, причина — з codes; стан —
+    `removed`, постійний запит знято. Текст стирає `text.erased` поруч."""
+    number = _ref(event, "c")
+    found = state.cards.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "картки ще немає")
+        return
+    if found.showcase != event.showcase:
+        _bad(state, event, "картка іншої вітрини")
+        return
+    reason = _reason(event)
+    if found.state != _CARD_ACTIVE or reason is None:
+        _bad(state, event, "зняття не active чи без причини")
+        return
+    found.state = _CARD_REMOVED
+    found.removed_for = reason
+    found.standing = False
+
+
+def _text_removed(state: State, event: Event) -> None:
+    """Оператор стер текст ідеї чи аргументу (картка 69): стану не несе (його несе `text.erased`), лише звірка — текст
+    уже стерто, причина є."""
+    number = _ref(event, "h")
+    found = state.texts.get(number) if number is not None else None
+    if found is None or found.state != _ERASED or _reason(event) is None:
+        _bad(state, event, "текст не стерто чи без причини")
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -546,6 +587,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.CARD_EXPIRED: _card_expired,
     EventType.NIGHT_RAN: _nothing,  # числа ночі стану не несуть
     EventType.MATCH_FOUND: _nothing,  # збіг стану не несе: його рахує `news`
+    EventType.CARD_REMOVED: _card_removed,
+    EventType.TEXT_REMOVED: _text_removed,
 }
 
 
@@ -775,17 +818,31 @@ def _close(at: object, expected: datetime) -> bool:
 
 
 def _cards(conn: Connection, state: State) -> list[Diff]:
-    """Картки: id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state, standing."""
+    """Картки: id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state, standing,
+    removed_for."""
     rows = conn.execute(
-        "SELECT id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state, standing"
-        " FROM card"
+        "SELECT id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state, standing,"
+        " removed_for FROM card"
     ).fetchall()
     live = {str(row[0]): row[1:] for row in rows}
     diffs = _presence("card", set(state.cards), set(live))
     for number, expected in sorted(state.cards.items()):
         if number not in live:
             continue
-        showcase, kind, words, lang, langs, country, term, created_at, expires_at, card_state, standing = live[number]
+        (
+            showcase,
+            kind,
+            words,
+            lang,
+            langs,
+            country,
+            term,
+            created_at,
+            expires_at,
+            card_state,
+            standing,
+            removed_for,
+        ) = live[number]
         checks = {
             "showcase": showcase == expected.showcase,
             "kind": kind == expected.kind,
@@ -798,6 +855,7 @@ def _cards(conn: Connection, state: State) -> list[Diff]:
             "expires_at": _close(expires_at, expected.expires_at),
             "state": card_state == expected.state,
             "standing": standing is expected.standing,
+            "removed_for": removed_for == expected.removed_for,
         }
         diffs.extend(Diff("card", number, name) for name, same in checks.items() if not same)
     return diffs

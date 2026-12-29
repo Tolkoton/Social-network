@@ -71,7 +71,7 @@ def _count(tx: Connection, sql: str, values: tuple[object, ...]) -> tuple[int, .
 
 
 def _page(path: str, title: frame.Title, body: list[str], head: str, lastmod: date) -> Page:
-    html = frame.document(title, "\n".join(body) + "\n", index=True, head=frame.canonical(path) + head)
+    html = frame.document(title, "\n".join(body) + "\n", index=True, head=frame.canonical(path) + head, path=path)
     return Page(path, html.encode("utf-8"), (), INDEX, lastmod)
 
 

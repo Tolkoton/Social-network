@@ -9,7 +9,8 @@
 
 `mine` — свої картки вітрини, новіші першими: номер, вид, стан, `until` — день, до якого діє (з `expires_at`, UTC),
 і для `active` — `page`, адреса сторінки на відкритому сайті (`cards/address.py`, картка 65; порожнє `SITE_URL` —
-поля немає). Тексту в `me` немає.
+поля немає), а для знятої оператором (`removed`, картка 69) — `removed_for`, причина (`illegal`, `terms`, `age`).
+Тексту в `me` немає.
 """
 
 from collections.abc import Mapping
@@ -60,15 +61,18 @@ def withdraw(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> V
 
 
 def mine(tx: Connection, showcase: Id) -> tuple[Value, ...]:
-    """Свої картки вітрини `showcase`, новіші першими: `{"card", "kind", "state", "until"}` і `page` для `active`."""
+    """Свої картки вітрини `showcase`, новіші першими: `{"card", "kind", "state", "until"}`, `page` для `active` і
+    `removed_for` для `removed`."""
     rows = tx.execute(
-        "SELECT id, kind, state, expires_at FROM card WHERE showcase = %s ORDER BY created_at DESC",
+        "SELECT id, kind, state, expires_at, removed_for FROM card WHERE showcase = %s ORDER BY created_at DESC",
         (showcase.value,),
     ).fetchall()
     cards: list[Value] = []
-    for number, kind, state, expires_at in rows:
+    for number, kind, state, expires_at, removed_for in rows:
         if not isinstance(number, str) or not isinstance(kind, str) or not isinstance(state, str):
             raise Broken("me: рядок card не того виду")
+        if not (removed_for is None or isinstance(removed_for, str)):
+            raise Broken("me: removed_for не рядок")
         if not isinstance(expires_at, datetime):
             raise Broken("me: expires_at не час")
         try:
@@ -81,6 +85,7 @@ def mine(tx: Connection, showcase: Id) -> tuple[Value, ...]:
                     "state": Code(state),
                     "until": Day(expires_at.astimezone(UTC).date()),
                     **({} if page is None else {"page": page}),
+                    **({} if removed_for is None else {"removed_for": Code(removed_for)}),
                 }
             )
         except ValueError:

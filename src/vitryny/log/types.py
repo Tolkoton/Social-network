@@ -64,3 +64,9 @@ class EventType(StrEnum):
     # нова картка пасує до постійного запиту (`card_publish`, картка 43); showcase — власник постійного запиту; refs:
     # постійна картка, тоді нова; nums: similarity (0–100). Стану не несе
     MATCH_FOUND = "match.found"
+    # оператор зняв картку (`vn cards remove`, картка 69): незаконна, проти Terms чи учасникові нема 18; showcase —
+    # власник; refs: c-; codes: removal.illegal | removal.terms | removal.age. Текст стирає `text.erased` поруч
+    CARD_REMOVED = "card.removed"
+    # оператор стер текст ідеї чи аргументу Майстерні (`vn ideas remove`, картка 69); showcase — автор тексту; refs:
+    # h-; codes: removal.illegal | removal.terms | removal.age; nums: idea. Стан несе `text.erased` поруч, ця — ні
+    TEXT_REMOVED = "text.removed"

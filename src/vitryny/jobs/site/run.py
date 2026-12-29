@@ -19,8 +19,10 @@
 IndexNow) — щоразу, з тим, що буде на сайті після запуску: ідуть лише з іншим hash; файла не стало — шлях прибрано.
 Майстерня (картка 68, `workshop.py`): сторінка теми — після подій `pub.workshop_change` у ній після `site.run.seq`
 (`idea.added`, `idea.argued`, `voting.opened`, `vote.cast`, `voting.closed`, `idea.accepted`, `idea.declined`,
-`setting.changed` її важеля), усі теми — після `text.erased` і `showcase.deleted`; `full` — усі. Головна, `/join`,
-`/how-it-works` (`about.py`) і `/workshop` тексту учасника не мають — складаються щоразу, як службові файли, але з
+`setting.changed` її важеля), усі теми — після `text.erased` (і `text.removed`: оператор стер текст, картка 69) і
+`showcase.deleted`; `full` — усі. Знята оператором картка (`card.removed`, картка 69) — як знята власником. Головна, `/join`,
+`/how-it-works` (`about.py`), `/workshop`, `/report`, `/terms` і `/privacy` (картка 69, `legal.py`) тексту учасника
+не мають — складаються щоразу, як службові файли, але з
 рядком `site.page` (`cards` `{}`) і lastmod за кроком (г); у sitemap і `llms.txt` (`llms.start`) — ті з них і теми, що
 мають `index`. Перевірочні вітрини (`probe`, картка 42) на Hosting не йдуть: викладка бере лише `NOT probe`, а `dry` складає і їх
 (нічого не викладає).
@@ -51,7 +53,7 @@ import psycopg
 
 from vitryny.base import config
 from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX, page_path
-from vitryny.jobs.site import about, frame, hosting, indexnow, read, render, workshop
+from vitryny.jobs.site import about, frame, hosting, indexnow, legal, read, render, workshop
 from vitryny.out.encode import Value
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Id, Num, SiteLink
@@ -230,6 +232,7 @@ def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: b
     touched_topics = set(topics) if full or previous is None else _topics_changed(tx, previous, head, topics)
     themed = workshop.topic_pages(tx, touched_topics, day, known_dates)
     themed += [*about.pages(tx, day, known_dates, probe=dry), workshop.hub(tx, day, known_dates)]
+    themed += legal.pages(day, known_dates)
     # Перевірочні вітрини — лише в `dry` (картка 42, Уточнення 5).
     if full or previous is None:
         cards = _ids(tx.execute("SELECT id FROM card WHERE %s OR NOT probe", (dry,)).fetchall())

@@ -26,7 +26,7 @@ import psycopg
 from vitryny.base import config, ids
 from vitryny.cards.address import KIND_PATHS, page_path
 from vitryny.human.storage import StorageFailed
-from vitryny.jobs.site import about, frame, hosting, read, render, workshop
+from vitryny.jobs.site import about, frame, hosting, legal, read, render, workshop
 from vitryny.jobs.site import run as site_run
 from vitryny.out.values import Id, Num
 from vitryny.retrieval.client import RetrievalFailed
@@ -111,6 +111,7 @@ def _composed(conn: psycopg.Connection[tuple[object, ...]], path: str) -> render
             elif path in render.ABOUT_PATHS:
                 made = [*about.pages(tx, today, site_run.lastmods(site), probe=True)]
                 made.append(workshop.hub(tx, today, site_run.lastmods(site)))
+                made += legal.pages(today, site_run.lastmods(site))
             else:
                 made = []
         return next((page for page in made if page.path == path), None)

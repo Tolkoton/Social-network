@@ -17,7 +17,8 @@ hash). Сторінку складено з викладеним lastmod: hash �
 `notice()` і до `SIMILAR_MAX` схожих — той самий відбір, що `similar` у `card_publish` (`cards/index.py: near`),
 вектором цієї картки з колекції (`retrieval.collections.vector`, як `search` для своєї), без перевірочних вітрин (крім
 сторінки перевірочної), порядок — схожість, тоді новіші, тоді менший номер; пункт — посилання `list.item` і уривок
-`member(value, EXCERPT_CHARS)`; схожих немає (чи вектора) — розділу немає; посилання `card.report` на `/report`.
+`member(value, EXCERPT_CHARS)`; схожих немає (чи вектора) — розділу немає; `frame.report` (картка 69: `mailto:` з
+адресою сторінки, коли є `site.contact`, інакше — `/report`).
 `<head>`: `jobs/site/card.py: title` (`<title>` і description), `<link rel="canonical">` (`SiteLink` сторінки) і два
 JSON-LD (`frame.ld`): ProfilePage (`name` — `card.heading`, `dateModified` — «Updated», `mainEntity` — Person з
 `alternateName` і `identifier` a-) і BreadcrumbList (кроки `<nav>`). `cards` — сама картка й схожі на ній: знята
@@ -36,7 +37,7 @@ JSON-LD (`frame.ld`): ProfilePage (`name` — `card.heading`, `dateModified` —
 назва виду без посилання; `<h1>` `kind.title.<kind>`; `<p>` `kind.lead` («As of» — день `day`, UTC; скільки карток,
 різних країн і мов текстів — `count.*`; жодна картка не має країни — `kind.lead_nowhere`); `<h2>` `kind.fresh`,
 `notice()` і до `KIND_FRESH` найновіших карток (новіші, тоді менший номер; текст не читається — пункт пропущено):
-посилання `list.item` і уривок `member(value, EXCERPT_CHARS)`; посилання `card.report` на `/report`. `<head>`:
+посилання `list.item` і уривок `member(value, EXCERPT_CHARS)`; `frame.report` (картка 69). `<head>`:
 `Title(kind.title, той самий абзац)` — лише слова й числа, canonical `SiteLink(KIND_PATHS[kind])`, BreadcrumbList
 (`ld`). `cards` — показані картки. `robots` — `index`, коли карток виду не менше `KIND_MIN_CARDS`, інакше `noindex`.
 lastmod — викладений, коли hash той самий, інакше `day`.
@@ -49,7 +50,8 @@ lastmod (`Service.full`). `robots()` → `/robots.txt`: група назван�
 назва, `llms.summary`, `llms.about`, розділ `llms.kinds` з посиланнями на сторінки видів з правилом `index` (таких
 немає — розділу немає); указівок для AI немає. Є `INDEXNOW_KEY` — ще `/КЛЮЧ.txt` із самим ключем.
 
-Головна, `/join`, `/how-it-works`, Майстерня і сторінки її тем (картка 68) — `about.py` і `workshop.py`; `is_page`
+Головна, `/join`, `/how-it-works`, Майстерня і сторінки її тем (картка 68) — `about.py` і `workshop.py`, `/report`,
+`/terms` і `/privacy` (картка 69) — `legal.py`; `is_page`
 знає і їх (sitemap, IndexNow), а `llms.txt` — розділ `llms.start` з їхніми `<h1>`. Підвал кожної сторінки —
 `frame.document`.
 
@@ -87,16 +89,24 @@ from vitryny.settings.start import (
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-RENDER = 4
+RENDER = 5
 INDEX = "index"
 NOINDEX = "noindex"
 MISSING_PATH = "/404"
 HOME_PATH = frame.HOME_PATH
 JOIN_PATH = frame.JOIN_PATH
 HOME_FILE = "/index.html"
-# Сторінки без тексту учасника (картка 68, `about.py` і `workshop.py: hub`): складаються щоразу.
-ABOUT_PATHS = (frame.HOME_PATH, frame.JOIN_PATH, frame.HOW_PATH, frame.WORKSHOP_PATH)
-REPORT_PATH = "/report"
+# Сторінки без тексту учасника (картка 68, `about.py` і `workshop.py: hub`; картка 69 — `legal.py`): складаються
+# щоразу.
+ABOUT_PATHS = (
+    frame.HOME_PATH,
+    frame.JOIN_PATH,
+    frame.HOW_PATH,
+    frame.WORKSHOP_PATH,
+    frame.REPORT_PATH,
+    frame.TERMS_PATH,
+    frame.PRIVACY_PATH,
+)
 HTML_SUFFIX = ".html"
 CSS_TYPE = "text/css"
 ACTIVE = "active"
@@ -136,7 +146,7 @@ def file_of(path: str) -> str:
 
 def is_page(path: str) -> bool:
     """Чи шлях — сторінка (те, що йде в sitemap та IndexNow): картки, виду, головна, `/join`, `/how-it-works`,
-    Майстерня і її теми (картка 68)."""
+    Майстерня і її теми (картка 68), `/report`, `/terms`, `/privacy` (картка 69)."""
     return path.startswith((PAGE_PREFIX, frame.TOPIC_PREFIX)) or path in KIND_PATHS.values() or path in ABOUT_PATHS
 
 
@@ -391,9 +401,11 @@ def _card_page(data: _Card, lastmod: date) -> Page:
             link = _link(page_path(item.card), frame.word("list.item", card=item.card))
             lines.append(f"<li>{link}\n{item.excerpt}</li>")
         lines.append("</ul>")
-    lines.append(f"<p>{_link(REPORT_PATH, frame.word('card.report'))}</p>")
+    lines.append(f"<p>{frame.report(page_path(data.card))}</p>")
     title = card_title.title(data.kind, data.value)
-    body = frame.document(title, "\n".join(lines) + "\n", index=data.robots == INDEX, head=_head(data, lastmod))
+    body = frame.document(
+        title, "\n".join(lines) + "\n", index=data.robots == INDEX, head=_head(data, lastmod), path=page_path(data.card)
+    )
     cards = (data.card.value, *(item.card.value for item in data.similar))
     return Page(page_path(data.card), body.encode("utf-8"), cards, data.robots, lastmod)
 
@@ -522,7 +534,7 @@ def _kind_page(tx: Connection, kind: str, day: date, probe: bool) -> Page | None
             link = _link(page_path(item.card), frame.word("list.item", card=item.card))
             lines.append(f"<li>{link}\n{item.excerpt}</li>")
         lines.append("</ul>")
-    lines.append(f"<p>{_link(REPORT_PATH, frame.word('card.report'))}</p>")
+    lines.append(f"<p>{frame.report(path)}</p>")
     crumbs = {
         "@context": frame.SCHEMA,
         "@type": "BreadcrumbList",
@@ -538,7 +550,7 @@ def _kind_page(tx: Connection, kind: str, day: date, probe: bool) -> Page | None
     }
     head = f'<link rel="canonical" href="{html_escape(SiteLink(path).url)}">\n' + frame.ld(crumbs)
     title = frame.Title(heading.text, lead.text)
-    body = frame.document(title, "\n".join(lines) + "\n", index=robots == INDEX, head=head)
+    body = frame.document(title, "\n".join(lines) + "\n", index=robots == INDEX, head=head, path=path)
     return Page(path, body.encode("utf-8"), tuple(item.card.value for item in fresh), robots, day)
 
 

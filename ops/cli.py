@@ -25,6 +25,7 @@ import uvicorn
 
 from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, vocab
 from vitryny.base import config, ids
+from vitryny.cards import remove as card_remove
 from vitryny.human import storage
 from vitryny.human.member import Unreadable, member_text
 from vitryny.human.put import PURPOSES, Put, put_text
@@ -49,6 +50,7 @@ from vitryny.vocab import DATA as VOCAB_DATA
 from vitryny.vocab import version as vocab_version
 from vitryny.web.app import create_app
 from vitryny.workshop import decide
+from vitryny.workshop import remove as idea_remove
 from vitryny.workshop.topics import seed as seed_topics
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -80,6 +82,7 @@ _CODE = re.compile(r"[A-Za-z0-9_-]{43}")
 BAD_ORIGIN = "https://zq7mark.invalid"
 _SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
 BACKDATE_DAYS_HI = 3650
+REMOVE_REASONS = card_remove.REASONS  # причини зняття оператором (картка 69)
 
 
 def main() -> None:
@@ -424,6 +427,26 @@ def main() -> None:
             " налаштувань не міняє; відмова — код і поле",
         )
         decide_parser.add_argument("number", type=_positive, metavar="N", help="номер ідеї")
+    ideas_remove = ideas_commands.add_parser(
+        "remove",
+        parents=[at],
+        help="стерти текст ідеї N (чи аргументу a-НОМЕР на боці --side) з причиною (картка 69, workshop/remove.py):"
+        " ідея, голоси й інші аргументи лишаються; події text.erased і text.removed; відмова — код і поле, код 1",
+    )
+    ideas_remove.add_argument("number", type=_positive, metavar="N", help="номер ідеї")
+    ideas_remove.add_argument("--argument", metavar="a-НОМЕР", help="автор аргументу: стерти текст його аргументу")
+    ideas_remove.add_argument("--side", choices=("for", "against"), help="сторона аргументу (з --argument)")
+    ideas_remove.add_argument("--for", dest="reason", required=True, choices=REMOVE_REASONS, help="причина")
+    cards = commands.add_parser("cards", help="картки (картка 69): remove — зняття оператором")
+    cards_commands = cards.add_subparsers(dest="cards_command", required=True)
+    cards_remove = cards_commands.add_parser(
+        "remove",
+        parents=[at],
+        help="зняти картку c-НОМЕР з причиною (картка 69, cards/remove.py): стан removed і причина, текст стерто;"
+        " agent власника бачить їх у me; події text.erased і card.removed; відмова — код і поле, код 1",
+    )
+    cards_remove.add_argument("card", metavar="c-НОМЕР", help="картка")
+    cards_remove.add_argument("--for", dest="reason", required=True, choices=REMOVE_REASONS, help="причина")
     commands.add_parser(
         "night",
         parents=[at],
@@ -529,8 +552,12 @@ def main() -> None:
         sys.exit(site.path(args.card))
     if args.command == "site":
         sys.exit(site.get(args.path, args.find, args.expect, args.wait))
+    if args.command == "ideas" and args.ideas_command == "remove":
+        sys.exit(_ideas_remove(args.number, args.argument, args.side, args.reason))
     if args.command == "ideas":
         sys.exit(_ideas_decide(args.ideas_command, args.number))
+    if args.command == "cards":
+        sys.exit(_cards_remove(args.card, args.reason))
     if args.command == "local":
         sys.exit(_backdate_token(args.at, args.agent, args.days))
     if args.command == "db":
@@ -935,6 +962,49 @@ def _ideas_decide(decision: str, number: int) -> int:
         return 0
 
     return _with_db(f"vn ideas {decision}", run)
+
+
+def _cards_remove(card: str, reason: str) -> int:
+    """vn cards remove c-… --for ПРИЧИНА: одна транзакція (`cards/remove.py`). Друкує номер, стан, причину й «текст
+    стерто»; відмова — «відмова: код поле», код 1; збій Agent Retrieval — код 1, нічого не записано."""
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        try:
+            with db.transaction(conn) as tx:
+                done = card_remove.remove(tx, card, reason)
+        except retrieval_client.RetrievalFailed as failed:
+            print(f"vn cards remove: Agent Retrieval — {failed}; нічого не записано", file=sys.stderr)
+            return 1
+        if isinstance(done, Refusal):
+            print(f"картка: відмова — {done.code.value} {done.field or ''}".rstrip())
+            return 1
+        print(f"картка: {done.card.value}")
+        print(f"стан: {done.state}")
+        print(f"причина: {done.reason}")
+        print(f"текст стерто: {done.text.value}")
+        return 0
+
+    return _with_db("vn cards remove", run)
+
+
+def _ideas_remove(number: int, author: str | None, side: str | None, reason: str) -> int:
+    """vn ideas remove N [--argument a-… --side for|against] --for ПРИЧИНА: одна транзакція (`workshop/remove.py`).
+    Друкує ідею, чий текст (ідеї чи аргументу), причину й «текст стерто»; відмова — «відмова: код поле», код 1."""
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        with db.transaction(conn) as tx:
+            done = idea_remove.remove_text(tx, number, reason, author, side)
+        if isinstance(done, Refusal):
+            print(f"ідея {number}: відмова — {done.code.value} {done.field or ''}".rstrip())
+            return 1
+        print(f"ідея: {done.idea}")
+        whose = "ідеї" if done.author is None else f"аргументу {done.author.value} ({done.side})"
+        print(f"текст: {whose}")
+        print(f"причина: {done.reason}")
+        print(f"текст стерто: {done.text.value}")
+        return 0
+
+    return _with_db("vn ideas remove", run)
 
 
 def _with_db(name: str, run: Callable[[psycopg.Connection[tuple[object, ...]]], int]) -> int:

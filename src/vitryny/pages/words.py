@@ -30,6 +30,10 @@ Docs/page-words.md (у чернетці — пропозиція): `muse.copied`
 https://trello.com/c/1GPFGroD закрито без вибору; Docs/answers.md): `card.number`, `card.member`, `card.kind`,
 `card.written_in`, `card.speaks`, `card.country`, `card.open_until` (дата словами, `pages/agents.py: day`) і
 `card.pictures` (над малюнками, картка 44).
+
+`login.adult`, `login.terms_link`, `login.privacy_link` — дослівно з картки 69 (Docs/page-words.md, «Сторінка входу
+(OAuth)»): рядок під кнопками входу; `{terms}` і `{privacy}` `pages/login.py: _legal` міняє на посилання на
+`SITE_URL` + `/terms` і `/privacy`.
 """
 
 WORDS: dict[str, str] = {
@@ -72,6 +76,9 @@ WORDS: dict[str, str] = {
     "login.expired": "Time’s up. Nothing was created — tap “Start again”.",
     "login.unready": "Couldn’t get sign-in ready. Tap “Start again”.",
     "login.restart": "Start again",
+    "login.adult": "You must be 18 or older. By creating a passkey you accept the {terms}. How we handle data: {privacy}.",
+    "login.terms_link": "Terms",
+    "login.privacy_link": "Privacy",
     "refusal.client.title": "App not recognized",
     "refusal.client.line": "Go back to the chat the link came from and ask to connect again.",
     "refusal.request.title": "The app sent an invalid request",

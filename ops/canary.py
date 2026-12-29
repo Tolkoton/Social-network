@@ -94,6 +94,7 @@ from vitryny.base import config, ids
 from vitryny.cards.address import KIND_PATHS, PAGE_PREFIX
 from vitryny.human import storage
 from vitryny.jobs.site import about as site_about
+from vitryny.jobs.site import legal as site_legal
 from vitryny.jobs.site import read as site_read
 from vitryny.jobs.site import render as site_render
 from vitryny.jobs.site import workshop as site_workshop
@@ -1108,6 +1109,8 @@ def _site(state: _Run) -> str:
             topics = {number: str(topic) for number, topic in rows if isinstance(number, int)}
             pages += site_about.pages(tx, today, {}, probe=True)
             pages.append(site_workshop.hub(tx, today, {}))
+            # Картка 69: `/report`, `/terms`, `/privacy`.
+            pages += site_legal.pages(today, {})
             themed = site_workshop.topic_pages(tx, set(topics.values()), today, {})
             pages += themed
             entries = {page.path: (page.robots, page.lastmod) for page in pages}

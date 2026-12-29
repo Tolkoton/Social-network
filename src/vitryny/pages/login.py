@@ -10,7 +10,9 @@ device» попередження «Any app on this device can use this name…�
 скрипт не готовий): головна кнопка «Create a passkey» (`.primary`), під нею `.hint` — що попросить телефон чи
 комп'ютер (пароля не треба) і «One passkey works for all your apps.», далі `.ask` «Already have a passkey?» і так
 само велика друга кнопка «Sign in with a passkey» (`.secondary`). Нижче — сховані рядки станів (`<p hidden
-data-state>`, серед них «Getting ready…»: скрипт бере текст лише з них), рядок `noscript` і форма.
+data-state>`, серед них «Getting ready…»: скрипт бере текст лише з них), рядок `noscript` і форма. Одразу під
+`#actions` (видно й без скрипта) — `login.adult` з посиланнями на Terms і Privacy відкритого сайту (картка 69,
+`_legal`); `SITE_URL` порожнє — рядка немає.
 
 Назва — чужий текст (`client_name`): лише тут, очищена й екранована. Інших слів, крім `pages/words.py`, немає.
 Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`); `data-lifetime` форми — скільки секунд діє
@@ -28,12 +30,16 @@ from starlette.responses import HTMLResponse, Response
 
 from vitryny.auth.authorize import Flow
 from vitryny.auth.flow import LIFETIME, seal
+from vitryny.base import config
 from vitryny.out.errors import ErrorCode
 from vitryny.out.texts import Fixed
 from vitryny.pages import frame
 from vitryny.pages.words import WORDS
 
 NAME_SHOWN = 40  # знаків назви програми в заголовку
+# Шляхи Terms і Privacy на відкритому сайті (`jobs/site/frame.py`, картка 69): `pages` не імпортує `jobs`.
+TERMS_PATH = "/terms"
+PRIVACY_PATH = "/privacy"
 _SCRIPT = (Path(__file__).parent / "static" / "passkey.js").read_bytes()
 _LOOPBACK = frozenset({"127.0.0.1", "localhost"})
 # Знаки, що прибираються з назви: керівні, форматні (bidi), приватні, сурогати, розділювачі рядків і абзаців.
@@ -108,10 +114,14 @@ def page(flow: Flow) -> HTMLResponse:
     lines = [f"<h1>{title}</h1>", f"<p>{_host('login.address', program)}</p>"]
     if program != back:
         lines.append(f"<p>{_host('login.returns', back)}</p>")
+    block = actions(seal(flow), "/passkey")
+    adult = _legal()
+    if adult is not None:
+        block.insert(block.index("</div>") + 1, adult)
     lines += [
         f"<p>{frame.word('login.stranger' if back is not None else 'login.stranger_local')}</p>",
         f"<p>{frame.word('login.sentence')}</p>",
-        *actions(seal(flow), "/passkey"),
+        *block,
     ]
     return HTMLResponse(frame.document("\n".join(lines) + "\n"), headers=frame.HEADERS)
 
@@ -155,6 +165,19 @@ def rejected() -> HTMLResponse:
 def script() -> Response:
     """`/static/passkey.js` сторінки входу."""
     return Response(_SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+def _legal() -> str | None:
+    """`login.adult` з посиланнями на `SITE_URL` + `/terms` і `/privacy`; `SITE_URL` порожнє — None.
+
+    Як `_host`: слово без значень, а `{terms}` і `{privacy}` міняються тут на посилання зі словами `WORDS`.
+    """
+    site = config.load().site_url
+    if not site:
+        return None
+    terms = f'<a href="{html.escape(site + TERMS_PATH, quote=True)}">{frame.word("login.terms_link")}</a>'
+    privacy = f'<a href="{html.escape(site + PRIVACY_PATH, quote=True)}">{frame.word("login.privacy_link")}</a>'
+    return f'<p class="legal">{frame.word("login.adult").replace("{terms}", terms).replace("{privacy}", privacy)}</p>'
 
 
 def _host(key: str, host: str | None) -> str:
