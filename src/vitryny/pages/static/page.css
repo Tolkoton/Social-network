@@ -198,3 +198,46 @@ input[type="text"] {
   overflow-wrap: anywhere;
   user-select: all;
 }
+
+/* Малюнки картки й форма «Add a picture» (pages/view.py, картка 44). Кнопка «Choose a picture» — <label> на вигляд
+   кнопки; input file схований оком, але не display:none: клавіатура до нього дістається, а фокус видно на label.
+   Малюнок — не ширший за сторінку. */
+.picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.file {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.button {
+  display: inline-block;
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 0.5rem 1rem;
+  border: 2px solid #0b0c0c;
+  font-size: 1.1875rem;
+  font-weight: 700;
+  line-height: 1.75;
+  cursor: pointer;
+}
+
+.file:focus-visible + .button {
+  outline: 3px solid #0b0c0c;
+  outline-offset: 3px;
+}
+
+@media (max-width: 40rem) {
+  .button {
+    width: 100%;
+    text-align: center;
+  }
+}

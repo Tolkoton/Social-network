@@ -29,6 +29,7 @@ from vitryny.auth.authorize import check
 from vitryny.auth.refusal import Refusal
 from vitryny.auth.register import register as register_client
 from vitryny.base import config
+from vitryny.cards import upload
 from vitryny.jobs import night
 from vitryny.jobs.site import hosting
 from vitryny.jobs.site import run as site_run
@@ -41,6 +42,7 @@ from vitryny.out.values import Echo, Link, Secret
 from vitryny.pages import agents, frame, login, muse, view
 from vitryny.pages import session as page_session
 from vitryny.retrieval.client import RetrievalFailed
+from vitryny.settings.start import ARMOR_MAX_IMAGE_BYTES
 from vitryny.store import db
 
 
@@ -200,8 +202,46 @@ async def card_page(request: Request) -> Response:
     return await run_in_threadpool(view.page, request, str(request.path_params["secret"]))
 
 
+async def card_picture(request: Request) -> Response:
+    """Малюнок картки (картка 44) лише під сесією passkey: байти з оригіналів, тип формату, `no-store`, `noindex`."""
+    secret, h = str(request.path_params["secret"]), str(request.path_params["h"])
+    return await run_in_threadpool(view.picture, request, secret, h)
+
+
+async def card_picture_add(request: Request) -> Response:
+    """Форма «Add a picture» сторінки `/v/…` (картка 44): та сама сторінка з підсумком у `#status`."""
+    body = await read_capped(request, ARMOR_MAX_IMAGE_BYTES + view.FORM_OVERHEAD)
+    return await view.add(request, str(request.path_params["secret"]), body)
+
+
+async def upload_put(request: Request) -> Response:
+    """`PUT /u/РЯДОК` (картка 44): тіло — файл малюнка; читається не більше межі Model Armor й одного байта."""
+    body = await read_capped(request, ARMOR_MAX_IMAGE_BYTES)
+    result = await run_in_threadpool(upload.put, str(request.path_params["secret"]), body)
+    if isinstance(result, OutRefusal):
+        status = 413 if result.code == ErrorCode.SIZE else 500 if result.code == ErrorCode.FAULT else 400
+        return json_response(refusal_record(result), status)
+    return json_response(result)
+
+
+async def read_capped(request: Request, limit: int) -> bytes:
+    """Тіло запиту, але не більше `limit` + 1 байт: решту не читаємо (довше за межу — і так `size`)."""
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        chunks.append(chunk)
+        size += len(chunk)
+        if size > limit:
+            break
+    return b"".join(chunks)[: limit + 1]
+
+
 async def signin_script(request: Request) -> Response:
     return page_session.script()
+
+
+async def picture_script(request: Request) -> Response:
+    return view.script()
 
 
 async def apps_script(request: Request) -> Response:
@@ -331,10 +371,14 @@ ROUTES: list[BaseRoute] = [
     Route("/passkey/add", passkey_add, methods=["POST"]),
     Route("/v/{secret}", card_page, methods=["GET"]),
     Route(NIGHT_PATH, night_job, methods=["POST"]),
+    Route("/v/{secret}", card_picture_add, methods=["POST"]),
+    Route("/v/{secret}/{h}", card_picture, methods=["GET"]),
+    Route("/u/{secret}", upload_put, methods=["PUT"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/signin.js", signin_script, methods=["GET"]),
     Route("/static/apps.js", apps_script, methods=["GET"]),
     Route("/static/muse.js", muse_script, methods=["GET"]),
+    Route("/static/picture.js", picture_script, methods=["GET"]),
     Route("/static/page.css", page_style, methods=["GET"]),
     Route("/robots.txt", robots, methods=["GET"]),
 ]

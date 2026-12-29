@@ -70,3 +70,10 @@ class EventType(StrEnum):
     # оператор стер текст ідеї чи аргументу Майстерні (`vn ideas remove`, картка 69); showcase — автор тексту; refs:
     # h-; codes: removal.illegal | removal.terms | removal.age; nums: idea. Стан несе `text.erased` поруч, ця — ні
     TEXT_REMOVED = "text.removed"
+    # одноразова адреса для малюнка картки (`upload_link`, картка 44); refs: c-, k-. Стану не несе
+    UPLOAD_ISSUED = "upload.issued"
+    # PUT на адресу малюнка чи форма сторінки `/v/…` (картка 44); showcase — власник картки; refs: c-, k- (немає —
+    # зі сторінки), h- (коли файл дійшов до Model Armor: рядок human_text kind image); codes — підсумок: accepted,
+    # rejected, size, format, fault (збій Google, рядка немає) чи token (адреса вже використана, прострочена чи картка
+    # вже не active)
+    UPLOAD_USED = "upload.used"

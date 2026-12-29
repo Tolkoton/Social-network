@@ -311,14 +311,14 @@
 
 | Де | Слова | English | Звідки |
 | --- | --- | --- | --- |
-| Заголовок | Додати малюнок | Add a picture | пропозиція |
-| Підказка над кнопкою | Фото чи малюнок, до 4 МБ. | Photo or picture, up to 4 MB. | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено (межа — з Docs); гайд: https://design-system.dwp.gov.uk/contribute/file-upload/upload-submit |
-| Кнопка до вибору | Вибрати малюнок | Choose a picture | пропозиція; гайд: https://design-patterns.service.justice.gov.uk/components/multi-file-upload/ |
-| Після вибору | Сторінка показує вибране фото; головна кнопка «Надіслати» (і з JavaScript) і посилання «Вибрати інший» — щоб випадково не надіслати особисте фото. Фото, більше за межу, сторінка сама зменшує перед надсиланням | Send / Choose another | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено |
+| Заголовок | Додати малюнок | Add a picture | погоджено 2026-12-27 (канва) |
+| Підказка над кнопкою | Фото чи малюнок, до 4 МБ. | A photo or picture, up to {mb} MB. | погоджено 2026-12-27 (канва); `{mb}` — межа Model Armor (`settings/start.py: ARMOR_MAX_IMAGE_MB`); гайд: https://design-system.dwp.gov.uk/contribute/file-upload/upload-submit |
+| Кнопка до вибору | Вибрати малюнок | Choose a picture | погоджено 2026-12-27 (канва); гайд: https://design-patterns.service.justice.gov.uk/components/multi-file-upload/ |
+| Після вибору | Сторінка показує вибране фото; головна кнопка «Надіслати» (і з JavaScript) і посилання «Вибрати інший» — щоб випадково не надіслати особисте фото. Фото, більше за межу, сторінка сама зменшує перед надсиланням | Send / Choose another | погоджено 2026-12-27 (канва) |
 | Поки надсилається | Надсилання… | Sending… | пропозиція |
 | Після | Малюнок отримано. Він з'явиться на картці після перевірки. | Picture received. It will appear on the card after it’s checked. | пропозиція |
 | Помилки, над кнопкою | Файл має бути JPEG, PNG або BMP. / Файл має бути до 4 МБ. (лише коли зменшити не вдалося) / Файл порожній. / Цей малюнок не пройшов перевірку. Вибери інший. / Не вдалося надіслати. Спробуй ще раз. | File must be JPEG, PNG or BMP. / File must be up to 4 MB. / The file is empty. / This picture didn’t pass the check. Choose another one. / Couldn’t send. Please try again. | пропозиція; гайд: https://design-system.service.gov.uk/components/file-upload/ |
-| Головна кнопка після вибору (з JavaScript і без) | Надіслати | Send | пропозиція 10b, чекає «так», у `pages/words.py` не перенесено; гайд: MOJ (вище) |
+| Головна кнопка після вибору (з JavaScript і без) | Надіслати | Send | погоджено 2026-12-27 (канва); гайд: MOJ (вище) |
 
 ## Чат (`/chat/r-…`, картка 53)
 

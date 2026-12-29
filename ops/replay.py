@@ -24,6 +24,7 @@ _BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, що зсув�
 _BACKDATE_CARD = "backdate.card"  # код ops.backdated, що зсуває created_at і expires_at картки (картка 47)
 _CONNECTING = ("access", "refresh", "key")  # kind token, з яким пара підключена; code і сесії сторінок — ні
 _HUMAN_KINDS = frozenset({"text", "image"})  # вид слів людини в codes text.screened
+_IMAGE = "image"  # вид рядка human_text малюнка (upload.used, картка 44)
 _SCREENED_STATES = frozenset({"accepted", "rejected"})  # стан після Model Armor у codes text.screened
 # Призначення в codes text.screened (картка 01b, `human/put.py: PURPOSES` і `words`); за ним — мова (не для words).
 _PURPOSES = frozenset({"card", "idea", "argument", "reason", "request"})
@@ -86,6 +87,7 @@ class HumanText:
     state: str
     at: datetime
     lang: str | None = None
+    card: str | None = None  # картка малюнка (upload.used, картка 44); у текстів — немає
 
 
 @dataclass
@@ -303,6 +305,23 @@ def _text_erased(state: State, event: Event) -> None:
         _bad(state, event, "тексту ще немає")
         return
     found.state = _ERASED
+
+
+def _upload_used(state: State, event: Event) -> None:
+    """Малюнок дійшов до Model Armor (картка 44): є h- — новий рядок human_text kind image з карткою c- і станом з
+    codes (accepted, rejected); без h- (size, format, fault, token) — стану немає."""
+    number = _ref(event, "h")
+    if number is None:
+        return
+    card = _ref(event, "c")
+    screened = next((code for code in event.codes if code in _SCREENED_STATES), None)
+    if card is None or screened is None:
+        _bad(state, event, "малюнок без c- чи стану")
+        return
+    if number in state.texts:
+        _bad(state, event, "малюнок вдруге")
+        return
+    state.texts[number] = HumanText(event.showcase, _IMAGE, screened, event.at, None, card)
 
 
 def _int(value: object) -> int | None:
@@ -589,6 +608,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.MATCH_FOUND: _nothing,  # збіг стану не несе: його рахує `news`
     EventType.CARD_REMOVED: _card_removed,
     EventType.TEXT_REMOVED: _text_removed,
+    EventType.UPLOAD_ISSUED: _nothing,  # адреса — token, не відтворюється
+    EventType.UPLOAD_USED: _upload_used,
 }
 
 
@@ -686,14 +707,15 @@ def _codes(conn: Connection, state: State) -> list[Diff]:
 
 
 def _texts(conn: Connection, state: State) -> list[Diff]:
-    """Слова людей: id, showcase, kind, state, at, lang; самих слів, назви об'єкта й вердикту не порівнює."""
-    rows = conn.execute("SELECT id, showcase, kind, state, at, lang FROM human_text").fetchall()
+    """Слова й малюнки людей: id, showcase, kind, state, at, lang, card; самих слів, назви об'єкта й вердикту не
+    порівнює."""
+    rows = conn.execute("SELECT id, showcase, kind, state, at, lang, card FROM human_text").fetchall()
     live = {str(row[0]): row[1:] for row in rows}
     diffs = _presence("human_text", set(state.texts), set(live))
     for number, expected in sorted(state.texts.items()):
         if number not in live:
             continue
-        showcase, kind, live_state, at, lang = live[number]
+        showcase, kind, live_state, at, lang, card = live[number]
         if showcase != expected.showcase:
             diffs.append(Diff("human_text", number, "showcase"))
         if kind != expected.kind:
@@ -704,6 +726,8 @@ def _texts(conn: Connection, state: State) -> list[Diff]:
             diffs.append(Diff("human_text", number, "at"))
         if lang != expected.lang:
             diffs.append(Diff("human_text", number, "lang"))
+        if card != expected.card:
+            diffs.append(Diff("human_text", number, "card"))
     return diffs
 
 

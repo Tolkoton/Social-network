@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from vitryny.auth.token import Access
 from vitryny.mcp import inputs
 from vitryny.mcp.about import about
-from vitryny.mcp.cards import card_publish, card_withdraw, country_codes, kind_codes, view_link
+from vitryny.mcp.cards import card_publish, card_withdraw, country_codes, kind_codes, upload_link, view_link
 from vitryny.mcp.ideas import BY as VOTE_BY
 from vitryny.mcp.ideas import SIDES as IDEA_SIDES
 from vitryny.mcp.ideas import STATES as IDEA_STATES
@@ -120,6 +120,12 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.view_link.description"),
             inputs.Schema({"card": inputs.TextField(CARD_ID_LENGTH)}, ("card",)),
             view_link,
+        ),
+        Tool(
+            Fixed("tool.upload_link.name"),
+            Fixed("tool.upload_link.description"),
+            inputs.Schema({"card": inputs.TextField(CARD_ID_LENGTH)}, ("card",)),
+            upload_link,
         ),
         Tool(Fixed("tool.topics.name"), Fixed("tool.topics.description"), inputs.Schema({}), topics),
         Tool(

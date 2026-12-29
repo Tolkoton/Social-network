@@ -36,7 +36,8 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 в `card_publish.words` — карткою, тексту якої відповідь не має. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
 Наприкінці — сторінка оригіналу картки (картка 40): `view_link` на картку canary і `GET /v/…` без сесії, з
 cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
-`data-member-text`; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
+`data-member-text`; тоді адреса для малюнка (картка 44, `_upload`): `upload_link` на картку canary, `PUT /u/МІТКА` і
+PUT на справжню адресу з міткою в тілі; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
 курсором і пробує чужий курсор і чужу картку; тоді відкритий сайт (картка 65, `_site`): усі файли сайту, як їх склав
 би будівник зараз зі знімка `pub` (`jobs/site/render.py: pages`, `kind_pages`, `static` і `service` — картка 67, з
 картками перевірочних вітрин; без Hosting і схеми `site`) — мітка тексту картки там законна лише в `data-member-text` вітрини, що її написала, і в `<title>` та
@@ -325,7 +326,7 @@ def _walk(state: _Run) -> str:
     if broken:
         return broken
     _mcp(state, agent)
-    broken = _view(state, agent) or _search(state, agent) or _site(state)
+    broken = _view(state, agent) or _upload(state, agent) or _search(state, agent) or _site(state)
     # Свої картки canary знімає й тоді, коли шлях обірвався.
     return _withdraw(state, agent) or broken
 
@@ -1036,6 +1037,37 @@ def _view(state: _Run, agent: _Agent) -> str:
     state.send(target, "GET", "/v/" + state.mark(target, "рядок"), headers=state.session)
     filled = state.mark(target, "рядок (43 знаки)")
     state.send(target, "GET", "/v/" + filled + "a" * (43 - len(filled)), headers=state.session)
+    return ""
+
+
+def _upload(state: _Run, agent: _Agent) -> str:
+    """Адреса для малюнка (картка 44): `upload_link` на картку canary, тоді `PUT /u/МІТКА` (рядок-мітка й мітка на 43
+    знаки) і PUT на справжню адресу з міткою в тілі (сервер каже `format`, адресу витрачено; мітки — ніде). На чому
+    обірвався — рядок, інакше порожньо."""
+    card = next((number for number in map(_published, state.seen) if number is not None), None)
+    if card is None:
+        return ""
+    target = "tool upload_link"
+    message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "upload_link", "arguments": {"card": card}}}
+    sent = {
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": MCP_VERSION,
+        "Authorization": f"Bearer {agent.access}",
+    }
+    linked = state.send(target, "POST", "/mcp", content=json.dumps(message).encode("utf-8"), headers=sent)
+    try:
+        address = linked.json()["result"]["structuredContent"]["link"]
+    except (ValueError, KeyError, TypeError):
+        return "upload_link не дав посилання"
+    if not isinstance(address, str) or not address.startswith(state.base_url + "/u/"):
+        return "upload_link дав не посилання /u/…"
+    target = "/u/…"
+    state.send(target, "PUT", "/u/" + state.mark(target, "рядок"), content=b"\x89PNG")
+    filled = state.mark(target, "рядок (43 знаки)")
+    state.send(target, "PUT", "/u/" + filled + "a" * (43 - len(filled)), content=b"\x89PNG")
+    body = state.mark(target, "тіло").encode("ascii")
+    state.send(target, "PUT", address[len(state.base_url) :], content=body, headers={"Content-Type": "image/png"})
     return ""
 
 

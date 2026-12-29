@@ -147,8 +147,20 @@ TEXTS: dict[str, str] = {
     "tool.view_link.name": "view_link",
     "tool.view_link.description": (
         "Link to a page where the person, signing in with their passkey, sees a card as its author wrote it: the"
-        " text in the author's own language. card (its number, c-…, an active card of any member). Give the link"
-        " to the person; it is not for you to open. Each call gives a new link. Returns link."
+        " text in the author's own language and the card's pictures. card (its number, c-…, an active card of any"
+        " member). Give the link to the person; it is not for you to open. Each call gives a new link. Returns link."
+    ),
+    # `upload_link` за Docs/architecture.md, «Tools для agents», і Docs/flow.md, «Малюнок» (картка 44): одноразова
+    # адреса для малюнка своєї картки; файл іде PUT-ом, тоді Model Armor; agent малюнків не отримує.
+    "tool.upload_link.name": "upload_link",
+    "tool.upload_link.description": (
+        "One-time address for adding a picture to your own card: card (its number, c-…, one of your active cards)."
+        " Send the file with HTTP PUT to the link, as the request body: JPEG, PNG or BMP, up to 4 MB"
+        " (4,000,000 bytes). The first PUT uses up the address, whatever the result; an unused address lasts one"
+        " hour. The answer is {\"state\": \"accepted\"} or an error: size, format, rejection (the picture did not"
+        " pass the check), token (the address is used up or has expired). Only people see pictures, on the page"
+        " from view_link; they never come back to you. If you cannot send a file, give the person the view_link"
+        " page: there they can add the picture themselves. Returns link."
     ),
     "tool.topics.name": "topics",
     "tool.topics.description": (

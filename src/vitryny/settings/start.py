@@ -41,9 +41,12 @@ SITEMAP_MAX_URLS = 50_000
 # Межі Model Armor (https://docs.cloud.google.com/model-armor/quotas, «Token system limits» і «File size system
 # limit»): текст — до 65,536 tokens, «approximately 262,144 characters»; фільтр, якому текст задовгий, Model Armor
 # пропускає (EXECUTION_SKIPPED), і `guard/armor.py` вважає це «не пройшло» (`skipped`). Малюнок —
-# https://docs.cloud.google.com/model-armor/screen-images: «Each standalone image must be 4 MB or smaller».
+# https://docs.cloud.google.com/model-armor/screen-images: «Each standalone image must be 4 MB or smaller»; більший
+# Model Armor пропускає без перевірки, тож сервер його не бере (картка 44). Що таке MB, Google не каже: беремо
+# 1 MB = 1 000 000 байтів — менше з двох прочитань, тож файл у межі Google за будь-якого з них.
 ARMOR_MAX_CHARS = 262_144
-ARMOR_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+ARMOR_MAX_IMAGE_MB = 4
+ARMOR_MAX_IMAGE_BYTES = ARMOR_MAX_IMAGE_MB * 1_000_000
 
 # Строки картки в днях (Docs/architecture.md, «Картка»): їх видає `vocab` і читає `card_publish`.
 CARD_TERMS = (30, 90, 180)

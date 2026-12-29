@@ -34,6 +34,12 @@ https://trello.com/c/1GPFGroD закрито без вибору; Docs/answers.m
 `login.adult`, `login.terms_link`, `login.privacy_link` — дослівно з картки 69 (Docs/page-words.md, «Сторінка входу
 (OAuth)»): рядок під кнопками входу; `{terms}` і `{privacy}` `pages/login.py: _legal` міняє на посилання на
 `SITE_URL` + `/terms` і `/privacy`.
+`picture.*` — форма «Add a picture» на сторінці `/v/…` для власника картки (картка 44). З канви Es8R5G56igYjR4UjphBcG6,
+ряд C, Picture і PicturePreview (власник 2026-12-27, те саме «так», що вище): `picture.title`, `picture.hint`,
+`picture.choose`, `picture.send`, `picture.another`. `{mb}` — межа Model Armor (`settings/start.py:
+ARMOR_MAX_IMAGE_MB`). Стани й помилки на тій самій сторінці канва не показала — з English-колонки Docs/page-words.md,
+«Додати малюнок» (у чернетці — пропозиція): `picture.sending`, `picture.received`, `picture.format`, `picture.size`,
+`picture.empty`, `picture.rejection`, `picture.failed`.
 """
 
 WORDS: dict[str, str] = {
@@ -128,4 +134,16 @@ WORDS: dict[str, str] = {
     "card.country": "Country",
     "card.open_until": "Open until",
     "card.pictures": "Pictures",
+    "picture.title": "Add a picture",
+    "picture.hint": "A photo or picture, up to {mb} MB.",
+    "picture.choose": "Choose a picture",
+    "picture.send": "Send",
+    "picture.another": "Choose another",
+    "picture.sending": "Sending…",
+    "picture.received": "Picture received. It will appear on the card after it’s checked.",
+    "picture.format": "File must be JPEG, PNG or BMP.",
+    "picture.size": "File must be up to {mb} MB.",
+    "picture.empty": "The file is empty.",
+    "picture.rejection": "This picture didn’t pass the check. Choose another one.",
+    "picture.failed": "Couldn’t send. Please try again.",
 }

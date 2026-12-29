@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, vocab
+from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, upload, vocab
 from vitryny.base import config, ids
 from vitryny.cards import remove as card_remove
 from vitryny.human import storage
@@ -354,6 +354,20 @@ def main() -> None:
     human_text.add_argument("text", nargs="?", metavar="ТЕКСТ", help="слова, як їх написала б людина")
     human_text.add_argument("--chars", type=_positive, metavar="N", help="слова з N літер, складені самим vn")
     human_text.add_argument("--sample", choices=("html",), help="html — текст з розміткою, складений самим vn")
+    upload_command = commands.add_parser(
+        "upload",
+        parents=[at],
+        help="малюнок картки (картка 44): upload_link і PUT (--as) чи форма сторінки /v/… (--page); коди, підсумок,"
+        " h- з події upload.used, карантин і оригінал",
+    )
+    upload_who = upload_command.add_mutually_exclusive_group(required=True)
+    upload_who.add_argument("--as", dest="agent", metavar="ІМ'Я", help="програма з vn login new: upload_link і PUT")
+    upload_who.add_argument(
+        "--page", metavar="ІМ'Я", help="програма й сесія ІМ'Я (vn page signin --passkey ІМ'Я): view_link і форма /v/…"
+    )
+    upload_command.add_argument("card", metavar="КАРТКА", help="номер своєї картки c-…")
+    upload_command.add_argument("--sample", required=True, choices=upload.SAMPLES, help="який файл скласти")
+    upload_command.add_argument("--again", action="store_true", help="другий PUT на ту саму адресу (лише з --as)")
     retrieval = commands.add_parser("retrieval", help="колекції Agent Retrieval: status, show, query")
     retrieval_commands = retrieval.add_subparsers(dest="retrieval_command", required=True)
     retrieval_commands.add_parser(
@@ -538,6 +552,8 @@ def main() -> None:
         sys.exit(_backdate_card(args.at, args.card, args.agent, args.days))
     if args.command == "night":
         sys.exit(_night())
+    if args.command == "upload":
+        sys.exit(_upload(args.at, args.agent, args.page, args.card, args.sample, args.again))
     if args.command == "retrieval" and args.retrieval_command == "show":
         sys.exit(_retrieval_show(args.card))
     if args.command == "retrieval" and args.retrieval_command == "query":
@@ -2614,6 +2630,27 @@ def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: s
     except storage.StorageFailed as failed:
         print(f"{command}: Cloud Storage — {failed}", file=sys.stderr)
         return 1
+
+
+def _upload(profile: str, agent: str | None, page: str | None, card: str, kind: str, again: bool) -> int:
+    """`vn upload --as ІМ'Я | --page ІМ'Я КАРТКА --sample …` (`ops/upload.py`)."""
+    command = "vn upload"
+    try:
+        token = _agent_token(profile, agent or page or "")
+        cookie = _page_cookie(profile, page) if page is not None else None
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+
+    def reach(send: Callable[[str], int]) -> int:
+        return _reach(profile, command, send)
+
+    if cookie is None:
+        return upload.by_link(reach, MCP_VERSION, token, card, kind, again)
+    if again:
+        print(f"{command}: --again — лише з --as", file=sys.stderr)
+        return 2
+    return upload.by_page(reach, MCP_VERSION, token, cookie, card, kind)
 
 
 def _agent_token(profile: str, name: str) -> str:

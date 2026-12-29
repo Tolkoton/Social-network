@@ -15,6 +15,7 @@ dependencies = [
     "google-genai>=3.12.0",
     "httpx>=0.29.0",
     "psycopg[binary]>=3.3.11",
+    "python-multipart>=0.0.37",
     "starlette>=1.11.2",
     "uvicorn>=0.58.0",
     "webauthn>=3.1.0",
@@ -32,6 +33,7 @@ dev = [
     "babel>=2.19.0",
     "pycountry>=26.2.16",
     "types-protobuf>=7.37.0.20261227",
+    "pillow>=13.0.0",
 ]
 
 [build-system]

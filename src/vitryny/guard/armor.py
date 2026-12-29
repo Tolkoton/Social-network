@@ -1,6 +1,10 @@
-"""Замок 2: текст учасника — через Model Armor (`sanitize_user_prompt`, шаблон ARMOR_TEMPLATE у europe-west3).
+"""Замок 2: текст і малюнок учасника — через Model Armor (`sanitize_user_prompt`, шаблон ARMOR_TEMPLATE).
 
-Вердикт не несе ні тексту, ні сирої відповіді Google: лише «пройшло» і коди фільтрів, що спрацювали.
+Текст — у europe-west3 (`config.REGION`). Малюнок (картка 44) — лише через мультирегіональну адресу
+`ARMOR_IMAGE_LOCATION` (`eu`; https://docs.cloud.google.com/model-armor/feature-availability-by-region): той самий
+запит користувача, у `byte_item` — `IMAGE` і байти файлу (https://docs.cloud.google.com/model-armor/screen-images);
+шаблон тієї самої назви в `eu` (deploy/002). Вердикт для обох однаковий і не несе ні вмісту, ні сирої відповіді
+Google: лише «пройшло» і коди фільтрів, що спрацювали.
 """
 
 from dataclasses import dataclass
@@ -14,7 +18,13 @@ from vitryny.base import config
 from vitryny.base import google as base_google
 
 LOCATION = config.REGION
-ENDPOINT = f"modelarmor.{LOCATION}.rep.googleapis.com"
+IMAGE_LOCATION = config.ARMOR_IMAGE_LOCATION
+# Формати, які перевіряє Model Armor (screen-images: «JPEG, PNG, and BMP»): mime → перші байти файлу.
+IMAGE_TYPES = {
+    "image/jpeg": b"\xff\xd8\xff",
+    "image/png": b"\x89PNG\r\n\x1a\n",
+    "image/bmp": b"BM",
+}
 TIMEOUT = 30.0
 SKIPPED = "skipped"
 # Збіг без жодного фільтра, що його назвав: Google сказав MATCH_FOUND, а котрий фільтр — ні.
@@ -34,15 +44,17 @@ class ArmorFailed(Exception):
 
 
 @cache
-def _client() -> tuple[modelarmor_v1.ModelArmorClient, str]:
-    """Один клієнт на процес і повна назва шаблону; облікові дані — з `base/google.py`."""
+def _client(location: str = LOCATION) -> tuple[modelarmor_v1.ModelArmorClient, str]:
+    """Один клієнт на процес і адресу (`LOCATION` для тексту, `IMAGE_LOCATION` для малюнка) і повна назва шаблону;
+    облікові дані — з `base/google.py`."""
     settings = config.load()
     if not settings.gcp_project or not settings.armor_template:
         raise ArmorFailed("GCP_PROJECT чи ARMOR_TEMPLATE порожні")
     client = modelarmor_v1.ModelArmorClient(
-        credentials=base_google.credentials(settings), client_options={"api_endpoint": ENDPOINT}
+        credentials=base_google.credentials(settings),
+        client_options={"api_endpoint": f"modelarmor.{location}.rep.googleapis.com"},
     )
-    template = f"projects/{settings.gcp_project}/locations/{LOCATION}/templates/{settings.armor_template}"
+    template = f"projects/{settings.gcp_project}/locations/{location}/templates/{settings.armor_template}"
     return client, template
 
 
@@ -64,12 +76,28 @@ def screen_text(text: str) -> Verdict:
 
     Помилка Google чи облікових даних, а також `invocation_result` FAILURE — `ArmorFailed` без тексту.
     """
-    client, template = _client()
+    return _screen(LOCATION, modelarmor_v1.DataItem(text=text))
+
+
+def screen_image(data: bytes, mime: str) -> Verdict:
+    """Малюнок учасника (JPEG, PNG чи BMP — `IMAGE_TYPES`) — у Model Armor через `IMAGE_LOCATION`. Межу розміру
+    (`settings/start.py: ARMOR_MAX_IMAGE_BYTES`) і формат перевіряє той, хто кличе: більший файл Model Armor
+    пропускає без перевірки (усі фільтри EXECUTION_SKIPPED — тут «не пройшло», `skipped`). Інший mime — ValueError.
+
+    Вердикт — як для тексту; помилка Google чи `invocation_result` FAILURE — `ArmorFailed` без вмісту.
+    """
+    if mime not in IMAGE_TYPES:
+        raise ValueError("screen_image: не JPEG, PNG чи BMP")
+    item = modelarmor_v1.ByteDataItem(byte_data_type=modelarmor_v1.ByteDataItem.ByteItemType.IMAGE, byte_data=data)
+    return _screen(IMAGE_LOCATION, modelarmor_v1.DataItem(byte_item=item))
+
+
+def _screen(location: str, item: modelarmor_v1.DataItem) -> Verdict:
+    """Запит користувача `item` у шаблон адреси `location` → `Verdict`."""
+    client, template = _client(location)
     try:
         response = client.sanitize_user_prompt(
-            request=modelarmor_v1.SanitizeUserPromptRequest(
-                name=template, user_prompt_data=modelarmor_v1.DataItem(text=text)
-            ),
+            request=modelarmor_v1.SanitizeUserPromptRequest(name=template, user_prompt_data=item),
             timeout=TIMEOUT,
         )
     except api_exceptions.GoogleAPIError as error:
