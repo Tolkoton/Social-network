@@ -1,28 +1,35 @@
 """Публікація картки текстом людини (картка 39; Docs/architecture.md, «З чого складається картка»; Docs/flow.md,
 «Вітрина: від розмови до картки»).
 
-`publish` — `card_publish` в одній транзакції tool. Спершу — вид (код групи `kinds`; `custom` — `code`, `kind`, доки
+`screen` і `add` — дві транзакції `card_publish` (`mcp/cards.py`), між ними — вектор (`cards/index.py`): виклики
+Google не йдуть під замком журналу, який бере `text.screened`. `screen`: спершу — вид (код групи `kinds`; `custom` — `code`, `kind`, доки
 власних вітрин немає, картка 46), мови (коди групи `langs`, щонайменше одна, без повторів), країна (код групи
 `countries`, за бажанням) і строк (один із `settings/start.py: CARD_TERMS`, інакше `range`, `term`). Ці відмови —
 до тексту, нічого не пишуть. Тоді текст через `human/member.py: take` з призначенням `card` (межа — лише Model Armor,
 `ARMOR_MAX_CHARS`; посилання чи розмітка — `format`, `words`; невідома мова тексту — `code`, `lang`). Відмова Model
-Armor лишає рядок `human_text` і подію `text.screened` (tool фіксує транзакцію), картки немає; збій Google — `fault`,
-нічого не створено.
+Armor лишає рядок `human_text` і подію `text.screened` (tool фіксує транзакцію), картки немає; збій Model Armor чи
+Cloud Storage — `fault`, нічого не створено.
+
+`add` (картка 41) кладе об'єкт картки в колекцію її виду й рахує `similar` (`cards/index.py`), тоді пише картку. Збій
+Agent Retrieval чи моделі векторів — `fault`: картки немає, а слова стирає `drop` (стан `erased`, подія `text.erased`).
 
 Картка — рядок `card` у стані `active`, `expires_at` = зараз + `term` днів, і подія `card.published`: showcase; refs —
 c-, k-, h-; codes — вид, мова тексту, мови, країна (коли є) — у такому порядку; nums — `term` і `langs` (скільки мов),
 за ними replay розрізняє мову тексту, мови й країну. Тексту ні в журналі, ні у відповіді немає. Відповідь — номер,
-стан і речення для людини `card.public`: картка відкрита всім.
+стан, `similar` (скільки карток знайшов би пошук із цією карткою зараз) і речення для людини `card.public`: картка
+відкрита всім.
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import psycopg
 
 from vitryny import vocab
 from vitryny.base import ids
-from vitryny.human import member
+from vitryny.cards import index
+from vitryny.human import erase, member
 from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.encode import Value
@@ -46,6 +53,7 @@ LANGS_FIELD = "langs"
 COUNTRY = "country"
 TERM = "term"
 LANGS_HI = 2**31 - 1
+SIMILAR_HI = 2**31 - 1
 
 
 def _codes(tx: Connection, arguments: Mapping[str, object]) -> tuple[Code, list[Code], Code | None] | Refusal:
@@ -69,8 +77,21 @@ def _codes(tx: Connection, arguments: Mapping[str, object]) -> tuple[Code, list[
     return kind, langs, country
 
 
-def publish(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, object]) -> Value | Refusal:
-    """Картка вітрини `showcase` у транзакції `tx`: `{"card": c-, "state": active, "notice": …}` чи відмова з полем."""
+@dataclass(frozen=True)
+class Screened:
+    """Картка, чий текст Model Armor пропустив: усе для рядка `card`; слова — лише до вектора й об'єкта колекції."""
+
+    kind: Code
+    langs: list[Code]
+    country: Code | None
+    term: int
+    taken: Id
+    lang: str
+    words: str
+
+
+def screen(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> Screened | Refusal:
+    """Перша транзакція `card_publish`: вид, мови, країна, строк, тоді текст через Model Armor; відмова — з полем."""
     codes = _codes(tx, arguments)
     if isinstance(codes, Refusal):
         return codes
@@ -88,7 +109,19 @@ def publish(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, ob
     taken = member.take(tx, showcase, words, lang, PURPOSE, WORDS)
     if isinstance(taken, Refusal):
         return taken
+    return Screened(kind, langs, country, term, taken, lang, words)
+
+
+def add(tx: Connection, showcase: Id, client: Id, screened: Screened, vector: list[float]) -> Value:
+    """Друга транзакція `card_publish`: об'єкт картки в колекції її виду, `similar`, тоді рядок `card` і подія
+    `card.published` — замок журналу береться вже після викликів Google. Збій Google — `RetrievalFailed`
+    (транзакцію відкочує той, хто її відкрив, а слова стирає `drop`; об'єкт, що лишився в колекції, `similar` інших
+    карток відкине: номера в базі немає)."""
     card = Id("c", ids.new("c"))
+    langs = [code.value for code in screened.langs]
+    country = None if screened.country is None else screened.country.value
+    index.index(card, screened.kind.value, langs, country, screened.words, vector)
+    near = index.similar(tx, showcase, card, screened.kind.value, langs, vector)
     created = datetime.now(UTC)
     tx.execute(
         "INSERT INTO card (id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state)"
@@ -96,14 +129,14 @@ def publish(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, ob
         (
             card.value,
             showcase.value,
-            kind.value,
-            taken.value,
-            lang,
-            [code.value for code in langs],
-            None if country is None else country.value,
-            term,
+            screened.kind.value,
+            screened.taken.value,
+            screened.lang,
+            langs,
+            country,
+            screened.term,
             created,
-            created + timedelta(days=term),
+            created + timedelta(days=screened.term),
             ACTIVE,
         ),
     )
@@ -111,8 +144,24 @@ def publish(tx: Connection, showcase: Id, client: Id, arguments: Mapping[str, ob
         tx,
         EventType.CARD_PUBLISHED,
         showcase=showcase,
-        refs=(card, client, taken),
-        codes=(kind, Code(lang), *langs, *(() if country is None else (country,))),
-        nums={"term": Num(term, 1, max(CARD_TERMS)), "langs": Num(len(langs), 1, LANGS_HI)},
+        refs=(card, client, screened.taken),
+        codes=(
+            screened.kind,
+            Code(screened.lang),
+            *screened.langs,
+            *(() if screened.country is None else (screened.country,)),
+        ),
+        nums={"term": Num(screened.term, 1, max(CARD_TERMS)), "langs": Num(len(langs), 1, LANGS_HI)},
     )
-    return {"card": card, "state": Code(ACTIVE), "notice": Fixed("card.public")}
+    return {
+        "card": card,
+        "state": Code(ACTIVE),
+        "similar": Num(near, 0, SIMILAR_HI),
+        "notice": Fixed("card.public"),
+    }
+
+
+def drop(tx: Connection, screened: Screened) -> None:
+    """Після збою Google між транзакціями чи в другій: картки немає, слова стерто з оригіналів (`human/erase.py`:
+    стан `erased`, подія `text.erased`). Не вдалося стерти (Cloud Storage) — рядок лишається `accepted` без картки."""
+    erase.erase(tx, screened.taken.value)

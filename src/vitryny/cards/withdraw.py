@@ -2,7 +2,9 @@
 
 `withdraw` — `card_withdraw` у транзакції tool: картка — рядок під `FOR UPDATE`, тож два зняття тієї самої йдуть по
 черзі. Не номер c- чи картки немає — `absence`, `card`; чужа — `ownership`, `card`; уже не `active` — `state`, `card`.
-Знята картка — стан `withdrawn` і подія `card.withdrawn`: showcase; refs — c-. Відповідь — номер і стан.
+Знята картка — стан `withdrawn` в об'єкті колекції без `text` (`cards/index.py: set_state`, картка 41), тоді стан
+`withdrawn` у базі й подія `card.withdrawn`: showcase; refs — c-. Відповідь — номер і стан. Збій Agent Retrieval —
+`RetrievalFailed` (tool відповідає `fault`, транзакцію відкочено, картка лишається `active`).
 
 `mine` — свої картки вітрини, новіші першими: номер, вид, стан і `until` — день, до якого діє (з `expires_at`, UTC).
 Тексту в `me` немає.
@@ -14,6 +16,7 @@ from datetime import UTC, datetime
 import psycopg
 
 from vitryny.base import ids
+from vitryny.cards import index
 from vitryny.cards.publish import ACTIVE, WITHDRAWN
 from vitryny.log.append import append
 from vitryny.log.types import EventType
@@ -36,14 +39,19 @@ def withdraw(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> V
         card = Id("c", ids.parse("c", arguments.get(CARD)))
     except ValueError:
         return Refusal(ErrorCode.ABSENCE, CARD)
-    row = tx.execute("SELECT showcase, state FROM card WHERE id = %s FOR UPDATE", (card.value,)).fetchone()
+    row = tx.execute("SELECT showcase, state, kind FROM card WHERE id = %s FOR UPDATE", (card.value,)).fetchone()
     if row is None:
         return Refusal(ErrorCode.ABSENCE, CARD)
-    owner, state = row
+    owner, state, kind = row
     if owner != showcase.value:
         return Refusal(ErrorCode.OWNERSHIP, CARD)
     if state != ACTIVE:
         return Refusal(ErrorCode.STATE, CARD)
+    if not isinstance(kind, str):
+        raise Broken("card_withdraw: вид не рядок")
+    # Об'єкт у колекції — до UPDATE і `append`: замок журналу на час Google не тримається. Об'єкта немає (картка до
+    # 41) — знімаємо лише в базі.
+    index.set_state(kind, card, WITHDRAWN)
     tx.execute("UPDATE card SET state = %s WHERE id = %s", (WITHDRAWN, card.value))
     append(tx, EventType.CARD_WITHDRAWN, showcase=showcase, refs=(card,))
     return {"card": card, "state": Code(WITHDRAWN)}

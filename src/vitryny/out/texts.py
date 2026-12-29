@@ -109,7 +109,8 @@ TEXTS: dict[str, str] = {
         " search engines and AI assistants, can see it, and they can withdraw it any time (card_withdraw)."
         " Publish only after they say yes. For dating, write the person's conditions in the text: their own and the"
         " ones they want in the other person."
-        " Returns the card number (c-…), its state and a notice to pass on to the person."
+        " Returns the card number (c-…), its state, similar (how many active cards a search with this card would"
+        " find right now) and a notice to pass on to the person."
     ),
     "tool.card_withdraw.name": "card_withdraw",
     "tool.card_withdraw.description": (

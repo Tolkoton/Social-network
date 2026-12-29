@@ -163,7 +163,7 @@ def similar(tx: Connection, number: int, vector: list[float]) -> tuple[Value, ..
     """Ідеї `open` і `voting`, схожі на `vector` не нижче `SEARCH_FLOOR`, без `number` і без номерів, яких у базі
     немає (об'єкт лишився після збою): `{"idea": N, "similarity": 0–100}`, найближчі першими."""
     near = retrieval.query(COLLECTION, {"kind": KIND, "state": [OPEN, VOTING]}, vector, SEARCH_FLOOR)
-    found = {int(n): s for n, s in near if n.isascii() and n.isdigit() and int(n) != number}
+    found = {int(n): s for n, s in near if s is not None and n.isascii() and n.isdigit() and int(n) != number}
     rows = tx.execute(
         "SELECT number FROM idea WHERE number = ANY(%s) AND state = ANY(%s)", (list(found), [OPEN, VOTING])
     ).fetchall()

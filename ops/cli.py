@@ -41,7 +41,8 @@ from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
 from vitryny.retrieval import client as retrieval_client
 from vitryny.retrieval import collections as retrieval_collections
-from vitryny.settings.start import ARMOR_MAX_CHARS, TOPICS
+from vitryny.retrieval.embed import embed
+from vitryny.settings.start import ARMOR_MAX_CHARS, SEARCH_FLOOR, TOPICS
 from vitryny.store import db, migrate
 from vitryny.vocab import DATA as VOCAB_DATA
 from vitryny.vocab import version as vocab_version
@@ -342,10 +343,36 @@ def main() -> None:
     human_text.add_argument("text", nargs="?", metavar="ТЕКСТ", help="слова, як їх написала б людина")
     human_text.add_argument("--chars", type=_positive, metavar="N", help="слова з N літер, складені самим vn")
     human_text.add_argument("--sample", choices=("html",), help="html — текст з розміткою, складений самим vn")
-    retrieval = commands.add_parser("retrieval", help="колекції Agent Retrieval: status")
+    retrieval = commands.add_parser("retrieval", help="колекції Agent Retrieval: status, show, query")
     retrieval_commands = retrieval.add_subparsers(dest="retrieval_command", required=True)
     retrieval_commands.add_parser(
         "status", parents=[at], help="скільки об'єктів у кожній із шести колекцій; збій Google — код 1"
+    )
+    retrieval_show = retrieval_commands.add_parser(
+        "show",
+        parents=[at],
+        help="об'єкт картки c-НОМЕР у колекціях видів: колекція, вид, мови, країна, стан, перші 80 знаків text;"
+        " без вектора; немає ніде — код 1",
+    )
+    retrieval_show.add_argument("card", metavar="c-НОМЕР", help="номер картки")
+    retrieval_query = retrieval_commands.add_parser(
+        "query",
+        parents=[at],
+        help="запит до колекції виду: за змістом (--like), за словами (--text) чи гібрид (обидва); стан active;"
+        " друкує номер і схожість за змістом",
+    )
+    retrieval_query.add_argument("kind", choices=retrieval_client.KINDS, metavar="ВИД", help="вид колекції")
+    retrieval_query.add_argument("--like", metavar="ТЕКСТ", help="текст, з якого рахується вектор запиту")
+    retrieval_query.add_argument("--text", metavar="ТЕКСТ", help="слова для пошуку за полем text")
+    retrieval_query.add_argument(
+        "--words", type=int, default=50, metavar="0–100", help="вага слів у гібриді (типово 50 — порівну)"
+    )
+    retrieval_query.add_argument(
+        "--floor",
+        type=int,
+        default=SEARCH_FLOOR,
+        metavar="N",
+        help=f"поріг схожості за змістом (типово {SEARCH_FLOOR})",
     )
     ideas = commands.add_parser("ideas", help="рішення оператора про ідею Майстерні: accept чи decline")
     ideas_commands = ideas.add_subparsers(dest="ideas_command", required=True)
@@ -427,6 +454,10 @@ def main() -> None:
         sys.exit(_human_put(args.at, args.agent, given, args.lang, args.purpose))
     if args.command == "local" and args.backdate_command == "showcase":
         sys.exit(_backdate_showcase(args.at, args.agent, args.days))
+    if args.command == "retrieval" and args.retrieval_command == "show":
+        sys.exit(_retrieval_show(args.card))
+    if args.command == "retrieval" and args.retrieval_command == "query":
+        sys.exit(_retrieval_query(args.kind, args.like, args.text, args.words, args.floor))
     if args.command == "retrieval":
         sys.exit(_retrieval_status())
     if args.command == "ideas":
@@ -1177,7 +1208,7 @@ def _mcp(profile: str, first: str, payload: str | None, method: str | None, agen
     body = json.dumps(message).encode("utf-8")
 
     def send(base_url: str) -> httpx.Response:
-        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=10) as client:
+        with httpx.Client(base_url=base_url, follow_redirects=False, timeout=_MCP_TIMEOUT) as client:
             return client.post("/mcp", content=body, headers=headers)
 
     response = _reach(profile, "vn mcp", send)
@@ -2190,6 +2221,67 @@ def _retrieval_status() -> int:
         else:
             print(f"колекція {name} ({kind}): об'єктів {total}")
     return code
+
+
+# Скільки секунд `vn mcp` чекає відповіді: tool іде до Google кілька разів поспіль (Model Armor, Cloud Storage, модель
+# векторів, Agent Retrieval — `card_publish` з картки 41), а local піднімає клієнтів Google з нуля на кожен запуск —
+# понад 10 с, як для решти запитів `vn`. Межа Google на кожен виклик — `retrieval/client.py: TIMEOUT`.
+_MCP_TIMEOUT = 120
+
+# Скільки знаків `text` друкує `vn retrieval show`.
+_SHOW_CHARS = 80
+
+
+def _retrieval_show(card: str) -> int:
+    """Об'єкт картки в колекціях видів (без Майстерні): шукає по черзі; без вектора. Немає ніде чи збій — код 1."""
+    try:
+        number = ids.parse("c", card)
+    except ValueError:
+        print("vn retrieval show: не номер c-", file=sys.stderr)
+        return 2
+    for kind in retrieval_client.KINDS:
+        if kind == "workshop":  # колекція Майстерні — ідеї, не картки
+            continue
+        try:
+            found = retrieval_collections.read(kind, number)
+            name = retrieval_client.collection(kind).rsplit("/", 1)[-1]
+        except retrieval_client.RetrievalFailed as failed:
+            print(f"vn retrieval show: Agent Retrieval — {failed}", file=sys.stderr)
+            return 1
+        if found is None:
+            continue
+        print(f"колекція: {name}")
+        print(f"номер: {found.number}")
+        print(f"вид: {found.kind}")
+        print(f"мови: {', '.join(found.languages) or '—'}")
+        print(f"країна: {found.country or '—'}")
+        print(f"стан: {found.state}")
+        shown = found.text[:_SHOW_CHARS]
+        print(f"text: {shown!r}{' …' if len(found.text) > _SHOW_CHARS else ''}" if found.text else "text: немає")
+        return 0
+    print(f"{number}: об'єкта немає в жодній колекції видів")
+    return 1
+
+
+def _retrieval_query(kind: str, like: str | None, text: str | None, words: int, floor: int) -> int:
+    """`vn retrieval query ВИД [--like ТЕКСТ] [--text ТЕКСТ]`: `retrieval.query` під фільтром стану `active`."""
+    if like is None and not text:
+        print("vn retrieval query: потрібен --like, --text чи обидва", file=sys.stderr)
+        return 2
+    try:
+        vector = None if like is None else embed([like])[0]
+        found = retrieval_collections.query(kind, {"state": "active"}, vector, floor, text, words)
+    except retrieval_client.RetrievalFailed as failed:
+        print(f"vn retrieval query: Agent Retrieval — {failed}", file=sys.stderr)
+        return 1
+    except ValueError as refused:
+        print(f"vn retrieval query: {refused}", file=sys.stderr)
+        return 2
+    mode = "гібрид" if vector is not None and text else "за змістом" if vector is not None else "лише за словами"
+    print(f"запит: {mode}; знайдено {len(found)}")
+    for number, similarity in found:
+        print(f"{number}: схожість {'—' if similarity is None else similarity}")
+    return 0
 
 
 def _human_put(profile: str, name: str, words: str, lang: str | None, purpose: str) -> int:
