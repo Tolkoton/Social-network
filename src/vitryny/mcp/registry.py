@@ -17,6 +17,7 @@ from vitryny.mcp.ideas import SIDES as IDEA_SIDES
 from vitryny.mcp.ideas import STATES as IDEA_STATES
 from vitryny.mcp.ideas import idea_add, idea_argue, ideas, lang_codes, vote
 from vitryny.mcp.me import me
+from vitryny.mcp.meet import request
 from vitryny.mcp.news import AFTER as NEWS_AFTER
 from vitryny.mcp.news import SEQ_HI as NEWS_SEQ_HI
 from vitryny.mcp.news import news
@@ -126,6 +127,20 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.upload_link.description"),
             inputs.Schema({"card": inputs.TextField(CARD_ID_LENGTH)}, ("card",)),
             upload_link,
+        ),
+        Tool(
+            Fixed("tool.request.name"),
+            Fixed("tool.request.description"),
+            inputs.Schema(
+                {
+                    "card": inputs.TextField(CARD_ID_LENGTH),
+                    "other": inputs.TextField(CARD_ID_LENGTH),
+                    "words": inputs.TextField(ARMOR_MAX_CHARS),
+                    "lang": inputs.ChoiceField(lang_codes),
+                },
+                ("card", "other", "words", "lang"),
+            ),
+            request,
         ),
         Tool(Fixed("tool.topics.name"), Fixed("tool.topics.description"), inputs.Schema({}), topics),
         Tool(

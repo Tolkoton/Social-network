@@ -42,6 +42,7 @@ _CARD_EXPIRED = "expired"  # строк минув, зняла нічна роб
 _CARD_REMOVED = "removed"  # зняв оператор (картка 69)
 _REMOVAL = "removal."  # префікс кодів причини card.removed і text.removed (картка 69)
 _REASONS = frozenset({"illegal", "terms", "age"})
+_REQUEST_PENDING = "pending"  # стан нового запиту (картка 51); далі його міняє картка 52
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,17 @@ class Card:
 
 
 @dataclass
+class Request:
+    from_card: str
+    to_card: str
+    from_showcase: str
+    to_showcase: str
+    words: str
+    state: str
+    created_at: datetime
+
+
+@dataclass
 class State:
     events: int = 0
     showcases: dict[str, Showcase] = field(default_factory=dict)
@@ -156,6 +168,7 @@ class State:
     arguments: dict[tuple[int, str, str], Argument] = field(default_factory=dict)  # (ідея, a-, сторона) → h-, мова
     votes: dict[tuple[int, str], Vote] = field(default_factory=dict)  # (ідея, a-) → сторона, хто, час
     cards: dict[str, Card] = field(default_factory=dict)  # c- → вітрина, вид, h-, мова тексту, мови, країна, строк, стан
+    requests: dict[str, Request] = field(default_factory=dict)  # r- → картки, вітрини, h-, стан, час
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -578,6 +591,45 @@ def _text_removed(state: State, event: Event) -> None:
         _bad(state, event, "текст не стерто чи без причини")
 
 
+def _request_sent(state: State, event: Event) -> None:
+    """Новий запит на знайомство (картка 51): refs — r-, c- відправника, c- отримувача, a- отримувача, h- тексту;
+    codes — мова. Картка відправника — його й `active`, картка отримувача — вітрини a- і `active`; між цими картками
+    ще немає `pending`. Стан — `pending`."""
+    cards = [ref for ref in event.refs if ref.startswith("c-")]
+    number, recipient, words = _ref(event, "r"), _ref(event, "a"), _ref(event, "h")
+    if event.showcase is None or number is None or recipient is None or words is None or len(cards) != 2:
+        _bad(state, event, "без showcase, r-, двох c-, a- чи h-")
+        return
+    if len(event.codes) != 1:
+        _bad(state, event, "codes не одна мова")
+        return
+    if number in state.requests:
+        _bad(state, event, "запит вдруге")
+        return
+    mine, other = state.cards.get(cards[0]), state.cards.get(cards[1])
+    if mine is None or other is None:
+        _bad(state, event, "картки ще немає")
+        return
+    if mine.showcase != event.showcase or other.showcase != recipient or recipient == event.showcase:
+        _bad(state, event, "картки не тих вітрин")
+        return
+    if mine.state != _CARD_ACTIVE or other.state != _CARD_ACTIVE:
+        _bad(state, event, "картка не active")
+        return
+    text = state.texts.get(words)
+    if text is None or text.showcase != event.showcase or text.state != "accepted" or text.lang != event.codes[0]:
+        _bad(state, event, "текст не той")
+        return
+    pair = {cards[0], cards[1]}
+    if any(
+        found.state == _REQUEST_PENDING and {found.from_card, found.to_card} == pair
+        for found in state.requests.values()
+    ):
+        _bad(state, event, "pending між картками вдруге")
+        return
+    state.requests[number] = Request(cards[0], cards[1], event.showcase, recipient, words, _REQUEST_PENDING, event.at)
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -593,7 +645,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TEXT_ERASED: _text_erased,
     EventType.SETTING_CHANGED: _setting_changed,
     EventType.SEARCH_MADE: _nothing,  # пошук стану не несе; курсори `search_page` — як token, не відтворюються
-    EventType.REQUEST_SENT: _nothing,  # обробник і таблицю запитів дасть картка 51
+    EventType.REQUEST_SENT: _request_sent,
     EventType.IDEA_ADDED: _idea_added,
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
     EventType.IDEA_ARGUED: _idea_argued,
@@ -885,6 +937,31 @@ def _cards(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _requests(conn: Connection, state: State) -> list[Diff]:
+    """Запити на знайомство (картка 51): id, from_card, to_card, from_showcase, to_showcase, words, state,
+    created_at."""
+    rows = conn.execute(
+        "SELECT id, from_card, to_card, from_showcase, to_showcase, words, state, created_at FROM request"
+    ).fetchall()
+    live = {str(row[0]): row[1:] for row in rows}
+    diffs = _presence("request", set(state.requests), set(live))
+    for number, expected in sorted(state.requests.items()):
+        if number not in live:
+            continue
+        from_card, to_card, from_showcase, to_showcase, words, request_state, created_at = live[number]
+        checks = {
+            "from_card": from_card == expected.from_card,
+            "to_card": to_card == expected.to_card,
+            "from_showcase": from_showcase == expected.from_showcase,
+            "to_showcase": to_showcase == expected.to_showcase,
+            "words": words == expected.words,
+            "state": request_state == expected.state,
+            "created_at": _close(created_at, expected.created_at),
+        }
+        diffs.extend(Diff("request", number, name) for name, same in checks.items() if not same)
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -897,6 +974,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _arguments,
     _votes,
     _cards,
+    _requests,
 )
 
 

@@ -162,6 +162,18 @@ TEXTS: dict[str, str] = {
         " from view_link; they never come back to you. If you cannot send a file, give the person the view_link"
         " page: there they can add the picture themselves. Returns link."
     ),
+    # `request` за Docs/flow.md, «Пошук: від тексту до переказу» («Познайомити?»), і Docs/architecture.md, «Що відкриває
+    # token, а що passkey» (картка 51): agent складає текст разом із людиною й надсилає лише після її «так»; отримувач
+    # бачить текст дослівно, мовою автора, у member_text (`inbox`, картка 52).
+    "tool.request.name": "request",
+    "tool.request.description": (
+        "Ask another member to get acquainted: card (one of your own active cards, c-…), other (an active card of"
+        " another member, c-…, e.g. from search), words (what the person wants from this acquaintance and on what"
+        " terms, in their own words, no links or markup) and lang (the language of words; the server does not"
+        " guess). Write the text together with the person, read it back to them and send it only after they say"
+        " yes. The other member gets it word for word, in the person's language, in member_text. One pending"
+        " request between the same two cards. Returns the request number (r-…) and its state."
+    ),
     "tool.topics.name": "topics",
     "tool.topics.description": (
         "The Workshop: topics, the number of ideas and of votes going on in each, the question a topic opens with"
