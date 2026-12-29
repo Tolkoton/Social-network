@@ -54,6 +54,30 @@ class Label:
 
 
 @dataclass(frozen=True)
+class Title:
+    """Заголовок результату пошуку (картка 42; Docs/architecture.md, «Як працює пошук»): назва виду, назва країни
+    (коли є) і коди мов — лише наші назви й коди, чужого тексту в ньому немає. У JSON — рядок
+    «Interests · Ukraine · uk, en». Не ті типи чи порожні мови — TypeError чи ValueError без значення."""
+
+    kind: Label
+    country: Label | None
+    langs: tuple[Code, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, Label) or not (self.country is None or isinstance(self.country, Label)):
+            raise TypeError("Title: назви — не Label")
+        if not isinstance(self.langs, tuple) or not all(isinstance(code, Code) for code in self.langs):
+            raise TypeError("Title: мови — не Code")
+        if not self.langs:
+            raise ValueError("Title: без мов")
+
+    @property
+    def text(self) -> str:
+        parts = [self.kind.value, *(() if self.country is None else (self.country.value,))]
+        return " · ".join([*parts, ", ".join(code.value for code in self.langs)])
+
+
+@dataclass(frozen=True)
 class Id:
     """Номер сервера виду `kind` (`base/ids.py`); не той вид чи формат — ValueError без значення."""
 

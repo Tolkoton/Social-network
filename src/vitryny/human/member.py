@@ -8,7 +8,7 @@ tool, що відкрив транзакцію, фіксує її, а не ві�
 
 `member_text` — єдине місце, де складається `MemberText` (canary шукає інші виклики, `ops/canary.py`): лише рядок
 `human_text` `accepted`, вид `text`, мова є, текст з оригіналів (`human.read.read`) проходить `base/plain.py: fault`.
-Інакше — `Unreadable`.
+Інакше — `Unreadable`. З `chars` — лише підсумок, перші слова тексту з «…» (`search`, картка 42).
 """
 
 import psycopg
@@ -41,8 +41,25 @@ def take(tx: Connection, showcase: Id, text: str, lang: str | None, purpose: str
     return result.id
 
 
-def member_text(tx: Connection, h: Id) -> MemberText:
+ELLIPSIS = "…"
+
+
+def summary(text: str, chars: int) -> str:
+    """Перші слова тексту до `chars` знаків разом із «…» (картка 42, видача як у Google): текст, що вміщається, — як
+    є; довший — обрізаний по останньому пробілу в межі (слово без пробілу — по знаку) і з «…»."""
+    if len(text) <= chars:
+        return text
+    head = text[: chars - len(ELLIPSIS)]
+    cut = head.rstrip()
+    space = max(cut.rfind(" "), cut.rfind("\n"), cut.rfind("\t"))
+    if space > 0 and not text[len(head)].isspace():
+        cut = cut[:space]
+    return cut.rstrip() + ELLIPSIS
+
+
+def member_text(tx: Connection, h: Id, chars: int | None = None) -> MemberText:
     """`MemberText` тексту `h-`: автор — вітрина рядка, мова — з рядка. Не той рядок чи текст — `Unreadable`.
+    `chars` — лише підсумок: перші слова до `chars` знаків з «…» (`summary`; `search`, картка 42).
 
     Збій Cloud Storage — `storage.StorageFailed`.
     """
@@ -62,4 +79,6 @@ def member_text(tx: Connection, h: Id) -> MemberText:
     text = read(tx, h.value)
     if not text.strip() or plain.fault(text) is not None:
         raise Unreadable("текст не простий")
+    if chars is not None:
+        text = summary(text, chars)
     return MemberText(text, language, author)

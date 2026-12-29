@@ -65,6 +65,7 @@ class Diff:
 class Showcase:
     state: str
     created_at: datetime
+    probe: bool = False  # перевірочна вітрина (ops.probe, картка 42)
 
 
 @dataclass
@@ -214,6 +215,22 @@ def _backdated(state: State, event: Event) -> None:
         _bad(state, event, "вітрини ще немає")
         return
     found.created_at -= timedelta(days=days)
+
+
+def _probe(state: State, event: Event) -> None:
+    """Вітрина стала перевірочною (`ops/probe.py`, картка 42)."""
+    showcase = _ref(event, "a")
+    if showcase is None or showcase != event.showcase:
+        _bad(state, event, "без a-")
+        return
+    found = state.showcases.get(showcase)
+    if found is None:
+        _bad(state, event, "вітрини ще немає")
+        return
+    if found.probe:
+        _bad(state, event, "probe вдруге")
+        return
+    found.probe = True
 
 
 def _vocab_loaded(state: State, event: Event) -> None:
@@ -452,11 +469,12 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TOKEN_ISSUED: _connected,
     EventType.TOKEN_REFRESHED: _nothing,  # пара вже підключена token.issued; нова пара token — та сама пара
     EventType.OPS_BACKDATED: _backdated,
+    EventType.OPS_PROBE: _probe,
     EventType.VOCAB_LOADED: _vocab_loaded,
     EventType.TEXT_SCREENED: _text_screened,
     EventType.TEXT_ERASED: _text_erased,
     EventType.SETTING_CHANGED: _setting_changed,
-    EventType.SEARCH_MADE: _nothing,  # пошук стану не несе
+    EventType.SEARCH_MADE: _nothing,  # пошук стану не несе; курсори `search_page` — як token, не відтворюються
     EventType.REQUEST_SENT: _nothing,  # обробник і таблицю запитів дасть картка 51
     EventType.IDEA_ADDED: _idea_added,
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
@@ -509,14 +527,18 @@ def _presence(table: str, known: set[str], live: set[str]) -> list[Diff]:
 
 
 def _showcases(conn: Connection, state: State) -> list[Diff]:
-    live = {str(row[0]): row[1:] for row in conn.execute("SELECT id, state, created_at FROM showcase").fetchall()}
+    live = {
+        str(row[0]): row[1:] for row in conn.execute("SELECT id, state, created_at, probe FROM showcase").fetchall()
+    }
     diffs = _presence("showcase", set(state.showcases), set(live))
     for number, expected in sorted(state.showcases.items()):
         if number not in live:
             continue
-        live_state, created_at = live[number]
+        live_state, created_at, probe = live[number]
         if live_state != expected.state:
             diffs.append(Diff("showcase", number, "state"))
+        if probe is not expected.probe:
+            diffs.append(Diff("showcase", number, "probe"))
         if not isinstance(created_at, datetime) or abs(created_at - expected.created_at) >= TIME_TOLERANCE:
             diffs.append(Diff("showcase", number, "created_at"))
     return diffs

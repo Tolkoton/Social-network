@@ -24,7 +24,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
-from ops import passkey
+from ops import passkey, probe
 
 MCP_VERSION = "2026-07-28"
 REDIRECT = "http://127.0.0.1:8766/cb"
@@ -140,6 +140,7 @@ def _walk(state: _Smoke, folder: Path, name: str, first: httpx.Response) -> None
     if entered is None:
         return
     code, verifier, showcase = entered
+    probe.mark(showcase)  # вітрина vn — перевірочна (картка 42): її не бачать у пошуку люди
     resource_url = state.base_url + "/mcp"
     form = {
         "grant_type": "authorization_code",

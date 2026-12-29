@@ -293,6 +293,22 @@ def read(kind: str, number: str) -> Obj | None:
     )
 
 
+def vector(kind: str, number: str) -> list[float] | None:
+    """Вектор об'єкта `number` колекції виду `kind` (пошук своєю карткою, картка 42: вектор — лише з тексту картки,
+    уже порахований при публікації); немає об'єкта чи вектора — None, збій — `RetrievalFailed`."""
+    name = f"{collection(kind)}/dataObjects/{ID_PREFIX}{number}"
+    found = clients()
+    try:
+        current = found.objects.get_data_object(name=name, timeout=TIMEOUT)
+    except api_exceptions.NotFound:
+        return None
+    except (api_exceptions.GoogleAPIError, auth_exceptions.GoogleAuthError) as error:
+        raise _failed("vector", error) from None
+    stored = current.vectors.get(VECTOR_FIELD) if VECTOR_FIELD in current.vectors else None
+    values = list(stored.dense.values) if stored is not None else []
+    return values or None
+
+
 def count(kind: str) -> int:
     """Скільки об'єктів у колекції виду `kind` (Agent Retrieval, COUNT без фільтра)."""
     found = clients()

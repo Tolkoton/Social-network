@@ -21,6 +21,7 @@ from vitryny.mcp.news import AFTER as NEWS_AFTER
 from vitryny.mcp.news import SEQ_HI as NEWS_SEQ_HI
 from vitryny.mcp.news import news
 from vitryny.mcp.page import my_page
+from vitryny.mcp.search import search
 from vitryny.mcp.topics import ALL as TOPICS_ALL
 from vitryny.mcp.topics import FIELD as TOPICS_FIELD
 from vitryny.mcp.topics import subscribe, topic_codes, topics
@@ -34,6 +35,7 @@ from vitryny.settings.start import ARMOR_MAX_CHARS, CARD_TERMS
 
 IDEA_HI = 2**31 - 1  # idea.number — serial
 CARD_ID_LENGTH = 14  # c- і 12 цифр (`base/ids.py`)
+CURSOR_LENGTH = 43  # курсор `next` — 32 байти base64url (`base/ids.py: secret`)
 
 # Обробник бере `Access` (None — лише для tool з `without_token`) і аргументи; номер вітрини — лише з `Access`.
 # Відмова обробника — `Refusal`, з тим самим виглядом, що й відмова за схемою.
@@ -94,6 +96,24 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.card_withdraw.description"),
             inputs.Schema({"card": inputs.TextField(CARD_ID_LENGTH)}, ("card",)),
             card_withdraw,
+        ),
+        # `search` після `card_publish`: так canary шукає свою картку (`ops/canary.py: _search`).
+        Tool(
+            Fixed("tool.search.name"),
+            Fixed("tool.search.description"),
+            inputs.Schema(
+                {
+                    "card": inputs.TextField(CARD_ID_LENGTH),
+                    # Слова запиту agent: межа — та сама, що в кожного тексту (Model Armor), хоч запит і не
+                    # перевіряється ним — його не зберігають і не показують нікому.
+                    "query": inputs.TextField(ARMOR_MAX_CHARS),
+                    "kind": inputs.ChoiceField(kind_codes),
+                    "langs": inputs.CodeListField(lang_codes, least=1),
+                    "country": inputs.ChoiceField(country_codes),
+                    "cursor": inputs.TextField(CURSOR_LENGTH),
+                }
+            ),
+            search,
         ),
         Tool(
             Fixed("tool.view_link.name"),

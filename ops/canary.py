@@ -34,7 +34,9 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 в `card_publish.words` — карткою, тексту якої відповідь не має. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
 Наприкінці — сторінка оригіналу картки (картка 40): `view_link` на картку canary і `GET /v/…` без сесії, з
 cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
-`data-member-text`.
+`data-member-text`; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
+курсором і пробує чужий курсор і чужу картку. Вітрини canary — перевірочні (`ops/probe.py`, `_probe`): позначаються
+одразу після входу й після `/connect`.
 
 Кожне рядкове поле tool отримує ще й «атаку з міткою» (`ATTACK` і свіжа мітка, картка 01b): така мітка не має
 з'явитися ніде — і в `member_text` теж.
@@ -76,7 +78,7 @@ import httpx
 import psycopg
 from google.cloud import logging as cloud_logging
 
-from ops import cimd, passkey, ready
+from ops import cimd, passkey, probe, ready
 from vitryny.base import config, ids
 from vitryny.store import db
 
@@ -119,7 +121,7 @@ _LOGIN_NAMES = {
 _SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
 _CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
 _DATA = re.compile(r'data-([a-z-]+)="([^"]*)"')
-_DATA_KEY = re.compile(r'data-key="[A-Za-z0-9_-]{43}"')
+_DATA_KEY = re.compile(r'data-key="([A-Za-z0-9_-]{43})"')
 _OFF_FIELD = re.compile(r'<input type="hidden" name="(client|form)" value="([^"]*)">')
 
 
@@ -167,6 +169,7 @@ class _Run:
     notes: list[str] = field(default_factory=list)
     tokens: set[str] = field(default_factory=set)  # token, які видано програмам canary: з них — їхні вітрини
     session: dict[str, str] | None = None  # cookie сесії сторінок з `/signin` (картка 18) — для `/v/…` (картка 40)
+    muse: str | None = None  # ключ Muse з `/connect/new` (картка 20): ним інша вітрина canary шукає (картка 42)
 
     def mark(self, target: str, name: str, attack: bool = False) -> str:
         """Свіжа мітка для поля: `zq` і 10 випадкових латинських літер і цифр; `attack` — мітка з атакою."""
@@ -280,6 +283,9 @@ def _walk(state: _Run) -> str:
     if isinstance(agent, str):
         return agent
     state.agent = agent
+    broken = _probe(state)
+    if broken:
+        return broken
     try:
         with cimd.Documents() as documents:
             broken = _cimd(state, documents)
@@ -287,11 +293,28 @@ def _walk(state: _Run) -> str:
         return str(unserved)
     if broken:
         return broken
-    broken = _connect(state)
+    broken = _connect(state) or _probe(state)
     if broken:
         return broken
     _mcp(state, agent)
-    return _view(state, agent)
+    return _view(state, agent) or _search(state, agent)
+
+
+def _probe(state: _Run) -> str:
+    """Вітрини canary — перевірочні (`ops/probe.py`, картка 42): кожна вітрина, на яку видано token чи ключ Muse
+    цього прогону. Пошук людей їхніх карток не віддає; вітрини canary бачать усі. Не вийшло — рядок."""
+    given = set(state.tokens) | ({state.muse} if state.muse is not None else set())
+    try:
+        with db.connect() as conn:
+            rows = conn.execute(
+                "SELECT DISTINCT showcase FROM token WHERE hash = ANY(%s) AND showcase IS NOT NULL",
+                ([ids.digest(token) for token in given],),
+            ).fetchall()
+        for (showcase,) in rows:
+            probe.mark(str(showcase))
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        return f"probe не позначено ({type(error).__name__})"
+    return ""
 
 
 def _robots(state: _Run) -> None:
@@ -577,8 +600,10 @@ def _connect(state: _Run) -> str:
     if made is None:
         return "/connect/new не дав коду для Muse"
     created, key, rp_id = made
-    if _DATA_KEY.search(created.text) is None:
+    issued = _DATA_KEY.search(created.text)
+    if issued is None:
         return "на сторінці /connect/new немає коду"
+    state.muse = issued.group(1)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "connect.json"
         passkey.save(path, key, rp_id)
@@ -951,6 +976,59 @@ def _view(state: _Run, agent: _Agent) -> str:
     state.send(target, "GET", "/v/" + state.mark(target, "рядок"), headers=state.session)
     filled = state.mark(target, "рядок (43 знаки)")
     state.send(target, "GET", "/v/" + filled + "a" * (43 - len(filled)), headers=state.session)
+    return ""
+
+
+def _search(state: _Run, agent: _Agent) -> str:
+    """Пошук своєї картки (картка 42): вітрина Muse canary (ключ `/connect/new`) шукає `query` — слова кожної картки
+    canary (мітки `card_publish.words`, не з атаки) у виді картки; тоді `cursor` кожного `next`, курсор Muse — з
+    token основного agent (чужий — `absence`) і основна картка з ключа Muse (чужа — `ownership`). Мітка тексту
+    законна лише в `member_text` тієї самої картки; мітка в `query` (її кладе `_tool`) — ніде. На чому обірвався —
+    рядок, інакше порожньо."""
+    card = next((number for number in map(_published, state.seen) if number is not None), None)
+    if card is None or state.muse is None:
+        state.notes.append("search: немає картки canary чи ключа Muse — свою картку не шукано")
+        return ""
+    try:
+        with db.connect() as conn:
+            row = conn.execute("SELECT kind FROM card WHERE id = %s", (card,)).fetchone()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        return f"search: база не прочитана ({type(error).__name__})"
+    if row is None:
+        return "search: картки canary в базі немає"
+    kind = str(row[0])
+    target = "tool search"
+    words = [mark.text for mark in state.marks if mark.target == "tool card_publish" and mark.field.startswith("words") and not mark.attack]
+
+    def call(arguments: dict[str, object], bearer: str) -> object:
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "search", "arguments": arguments}}
+        sent = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            "MCP-Protocol-Version": MCP_VERSION,
+            "Authorization": f"Bearer {bearer}",
+        }
+        response = state.send(target, "POST", "/mcp", content=json.dumps(message).encode("utf-8"), headers=sent)
+        try:
+            return response.json()["result"]["structuredContent"]
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    found = 0
+    cursors: list[str] = []
+    for text in words:
+        result = call({"query": text, "kind": kind}, state.muse)
+        if not isinstance(result, dict) or not isinstance(result.get("cards"), list):
+            return "search з ключа Muse не дав видачі"
+        found += sum(1 for item in result["cards"] if isinstance(item, dict) and item.get("card") == card)
+        if isinstance(result.get("next"), str):
+            cursors.append(result["next"])
+    for cursor in cursors:
+        call({"cursor": cursor}, state.muse)
+        call({"cursor": cursor}, agent.access)
+    call({"card": card}, state.muse)
+    if not found:
+        state.notes.append("search: картки canary у видачі немає")
     return ""
 
 

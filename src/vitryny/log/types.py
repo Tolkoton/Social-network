@@ -14,6 +14,9 @@ class EventType(StrEnum):
     # vn local backdate token зсунув last_seen token програми vn (refs: a-, k-) чи vn local backdate showcase —
     # created_at вітрини (refs: a-; codes: backdate.showcase); nums: days
     OPS_BACKDATED = "ops.backdated"
+    # vn позначив вітрину перевірочною (`probe`, картка 42: vn login new, vn login key, vn smoke, vn canary,
+    # vn probe existing); showcase: a-; refs: a-
+    OPS_PROBE = "ops.probe"
     VOCAB_LOADED = "vocab.loaded"  # vn vocab load записав нові й змінені коди словника; codes: вони; nums: version
     # слова людини пройшли Model Armor чи ні; showcase: a-; refs: h-; codes — порядок сталий: вид (text), призначення
     # (card, idea, argument, reason, request, words), мова (код langs; для words і подій до картки 01b — немає),
@@ -25,7 +28,10 @@ class EventType(StrEnum):
     # nums: version, value (для числа), idea (коли є)
     SETTING_CHANGED = "setting.changed"
     # дії вітрини; showcase: a-; пише сама дія в своїй транзакції:
-    SEARCH_MADE = "search.made"  # вітрина шукала (`search`, картка 42); стану не несе
+    # вітрина шукала (`search`, картка 42) — лише перша сторінка видачі; refs: k-, c- (пошук своєю карткою); codes:
+    # вид, у якому шукала (вид картки чи `kind` запиту); nums: results (скільки карток у видачі). Слів запиту немає;
+    # стану не несе
+    SEARCH_MADE = "search.made"
     REQUEST_SENT = "request.sent"  # вітрина надіслала запит на знайомство (`request`, картка 51)
     # вітрина додала ідею в Майстерню (`idea_add`, картка 28); refs: k-, h- тексту; codes: тема w.…, мова, а в ідеях
     # до картки 73 ще важіль v.… і код вибору x.…; nums: idea, value (лише до картки 73), version_of, combines_1,

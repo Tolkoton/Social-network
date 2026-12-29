@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, lang, passkey, ready, replay, smoke, vocab
+from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, smoke, vocab
 from vitryny.base import config, ids
 from vitryny.human import storage
 from vitryny.human.member import Unreadable, member_text
@@ -310,6 +310,13 @@ def main() -> None:
     canary_command.add_argument(
         "--no-exceptions", action="store_true", help="зняти винятки Echo (id, redirect_uris, state, адреса в Location)"
     )
+    probe_command = commands.add_parser("probe", help="перевірочні вітрини (картка 42): existing")
+    probe_commands = probe_command.add_subparsers(dest="probe_command", required=True)
+    probe_commands.add_parser(
+        "existing",
+        parents=[at],
+        help="позначити probe наявні вітрини, які створив vn (ознаки — ops/probe.py); друкує, скільки за якою ознакою",
+    )
     armor_command = commands.add_parser("armor", help="Model Armor (замок 2): text чи probe; текстів не друкує")
     armor_commands = armor_command.add_subparsers(dest="armor_command", required=True)
     armor_text = armor_commands.add_parser(
@@ -447,6 +454,8 @@ def main() -> None:
         sys.exit(_reach(args.at, "vn smoke", lambda base_url: smoke.run(ROOT, args.at, base_url)))
     if args.command == "canary":
         sys.exit(canary.run(args.at, not args.no_exceptions))
+    if args.command == "probe":
+        sys.exit(_probe_existing())
     if args.command == "armor":
         sys.exit(armor.text(args.text) if args.armor_command == "text" else armor.probe())
     if args.command == "human":
@@ -819,6 +828,25 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"версій налаштувань (історія до картки 73): {len(state.settings)}")
     print(f"ідей: {len(state.ideas)}")
     return 0
+
+
+def _probe_existing() -> int:
+    """vn probe existing: наявні вітрини vn — перевірочні (`ops/probe.py: existing`). Друкує, скільки вітрин за кожною
+    ознакою, скільки позначено зараз і скільки вже були, і номери нерозпізнаних; є нерозпізнані — код 1."""
+    command = "vn probe existing"
+    try:
+        found = probe.existing()
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"{command}: база не прочитана ({type(error).__name__})", file=sys.stderr)
+        return 1
+    for sign, count in found.by_sign.items():
+        print(f"{sign}: {count}")
+    print(f"позначено зараз: {found.marked}")
+    print(f"уже були позначені: {found.already}")
+    print(f"не розпізнано: {len(found.unknown)}")
+    for number in found.unknown:
+        print(f"  {number}")
+    return 1 if found.unknown else 0
 
 
 def _ideas_decide(decision: str, number: int) -> int:
@@ -1398,14 +1426,27 @@ def _print_ceremony(profile: str, name: str, state: str, steps: _Ceremony, bad_o
     print(f"state: {'збігся' if states == [state] else 'не збігся'}")
     iss = _iss(fields, base_url)
     print(f"вітрину {steps.made.showcase}: {_showcase_exists(steps.made.showcase)}")
+    marked = _probe(steps.made.showcase)
     handle, backed = _keys(steps.made.showcase, steps.made.credential_id)
     print(f"user handle: {handle}")
     print(f"ключ синхронізується: {backed}")
     path = ROOT / ".cache" / "vn" / profile / "passkeys" / f"{name}.json"
     passkey.save(path, steps.made, steps.rp_id)
     print(f"збережено: .cache/vn/{profile}/passkeys/{name}.json")
-    good = got and states == [state] and base == DEFAULT_REDIRECT and iss and handle == "є"
+    good = got and states == [state] and base == DEFAULT_REDIRECT and iss and handle == "є" and marked
     return 0 if good and not bad_origin else 1
+
+
+def _probe(showcase: str) -> bool:
+    """Вітрина, яку створив `vn`, — перевірочна (`ops/probe.py`, картка 42): друкує «probe: так» чи «probe: ні»."""
+    try:
+        probe.mark(showcase)
+        marked = probe.is_probe(showcase)
+    except (config.ConfigRefused, db.DatabaseUnreachable, psycopg.Error) as error:
+        print(f"probe: не позначено ({type(error).__name__})")
+        return False
+    print(f"probe: {'так' if marked else 'ні'}")
+    return marked
 
 
 @dataclass(frozen=True)
@@ -1963,6 +2004,8 @@ def _login_key(profile: str, name: str, key_name: str | None) -> int:
     showcase, client_id, kind, resource = (str(value) for value in row)
     print("ключ отримано")
     print(f"вітрина: {showcase}")
+    if not _probe(showcase):
+        return 1
     print(f"програма: {client_id}")
     print(f"вид програми: {kind}")
     print(f"resource: {'BASE_URL/mcp' if resource == config.load().base_url + '/mcp' else 'інший'}")

@@ -10,7 +10,8 @@
 
 `Day` — день ISO 8601 (`РРРР-ММ-ДД`): `come_back` у `news` (картка 30). `Moment` уже є в `out/values.py`
 (Docs/conventions.md, «Вихід»); у `Value` він стане з першою tool, яка його віддасть. `Code` і `Label` віддає
-`vocab` (коди) і `workshop/topics.py` (теми). `Id` віддає реєстрація програми (`client_id`).
+`vocab` (коди) і `workshop/topics.py` (теми). `Id` віддає реєстрація програми (`client_id`). `Title` — заголовок
+результату `search` з назв `vocab` і кодів мов (картка 42).
 """
 
 import json
@@ -23,7 +24,22 @@ from starlette.responses import Response
 
 from vitryny.out.errors import ErrorCode, FieldName
 from vitryny.out.texts import Filled, Fixed
-from vitryny.out.values import Code, Day, Echo, EchoForm, Flag, Host, Id, Label, Link, MemberText, Num, Sealed, Secret
+from vitryny.out.values import (
+    Code,
+    Day,
+    Echo,
+    EchoForm,
+    Flag,
+    Host,
+    Id,
+    Label,
+    Link,
+    MemberText,
+    Num,
+    Sealed,
+    Secret,
+    Title,
+)
 
 # Не `Sequence`: `str` теж `Sequence`, і mypy пропустив би його.
 type Value = (
@@ -43,6 +59,7 @@ type Value = (
     | Sealed
     | Host
     | MemberText
+    | Title
     | Encoded
     | None
     | tuple[Value, ...]
@@ -150,6 +167,8 @@ def _plain(value: object) -> _Plain:
         return value.value
     if isinstance(value, Host):
         return value.name
+    if isinstance(value, Title):
+        return value.text
     if isinstance(value, Day):
         return value.value.isoformat()
     if isinstance(value, Encoded):
