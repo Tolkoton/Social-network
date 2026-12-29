@@ -34,6 +34,9 @@ KIND_MIN_CARDS = 10
 # Майстерня на сайті (картка 68): на `/workshop` — до `WORKSHOP_DECISIONS` останніх рішень оператора (стартова стала
 # вигляду картки 68, не межа).
 WORKSHOP_DECISIONS = 10
+# Скринька запитів (картка 52, `inbox`): до стількох найновіших запитів у кожен бік — стала вигляду відповіді з опису
+# картки, не межа запитів: запитів може бути скільки завгодно.
+INBOX_NEWEST = 50
 # Межа sitemap (https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap): «50,000 URLs» в
 # одному файлі; понад — лише найновіші за lastmod, у записі будівника `sitemap` — `full`.
 SITEMAP_MAX_URLS = 50_000

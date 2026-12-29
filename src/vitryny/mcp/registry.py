@@ -17,7 +17,9 @@ from vitryny.mcp.ideas import SIDES as IDEA_SIDES
 from vitryny.mcp.ideas import STATES as IDEA_STATES
 from vitryny.mcp.ideas import idea_add, idea_argue, ideas, lang_codes, vote
 from vitryny.mcp.me import me
-from vitryny.mcp.meet import request
+from vitryny.mcp.meet import ANSWERS as REPLY_ANSWERS
+from vitryny.mcp.meet import DIRECTIONS as INBOX_DIRECTIONS
+from vitryny.mcp.meet import inbox, reply, request
 from vitryny.mcp.news import AFTER as NEWS_AFTER
 from vitryny.mcp.news import SEQ_HI as NEWS_SEQ_HI
 from vitryny.mcp.news import news
@@ -36,6 +38,7 @@ from vitryny.settings.start import ARMOR_MAX_CHARS, CARD_TERMS
 
 IDEA_HI = 2**31 - 1  # idea.number — serial
 CARD_ID_LENGTH = 14  # c- і 12 цифр (`base/ids.py`)
+REQUEST_ID_LENGTH = 14  # r- і 12 цифр (`base/ids.py`)
 CURSOR_LENGTH = 43  # курсор `next` — 32 байти base64url (`base/ids.py: secret`)
 
 # Обробник бере `Access` (None — лише для tool з `without_token`) і аргументи; номер вітрини — лише з `Access`.
@@ -141,6 +144,26 @@ TOOLS: dict[str, Tool] = {
                 ("card", "other", "words", "lang"),
             ),
             request,
+        ),
+        Tool(
+            Fixed("tool.inbox.name"),
+            Fixed("tool.inbox.description"),
+            inputs.Schema({"direction": inputs.ChoiceField(lambda: INBOX_DIRECTIONS)}, ("direction",)),
+            inbox,
+        ),
+        Tool(
+            Fixed("tool.reply.name"),
+            Fixed("tool.reply.description"),
+            inputs.Schema(
+                {
+                    "request": inputs.TextField(REQUEST_ID_LENGTH),
+                    "answer": inputs.ChoiceField(lambda: REPLY_ANSWERS),
+                    "words": inputs.TextField(ARMOR_MAX_CHARS),
+                    "lang": inputs.ChoiceField(lang_codes),
+                },
+                ("request", "answer"),
+            ),
+            reply,
         ),
         Tool(Fixed("tool.topics.name"), Fixed("tool.topics.description"), inputs.Schema({}), topics),
         Tool(
