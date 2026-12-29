@@ -42,6 +42,7 @@ from vitryny.out.texts import TEXTS
 from vitryny.out.values import Code, Id, Num
 from vitryny.pages.login import shown_name
 from vitryny.pages.words import WORDS
+from vitryny.rep import trust
 from vitryny.retrieval import client as retrieval_client
 from vitryny.retrieval import collections as retrieval_collections
 from vitryny.retrieval.embed import embed
@@ -488,6 +489,14 @@ def main() -> None:
         help="нічна робота (картка 47, jobs/night.py) у транзакції над базою з .env: знімає картки, чий строк минув;"
         " друкує числа",
     )
+    rep = commands.add_parser("rep", help="довіра (картка 55): show")
+    rep_commands = rep.add_subparsers(dest="rep_command", required=True)
+    rep_commands.add_parser(
+        "show",
+        parents=[at],
+        help="довіра з таблиці trust (rep/trust.py) над базою з .env: кожна вітрина active — a- і бал (рядка ще немає —"
+        " 0) і час останньої trust.computed",
+    )
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
     backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token, showcase, card")
@@ -577,6 +586,8 @@ def main() -> None:
         sys.exit(_backdate_card(args.at, args.card, args.agent, args.days))
     if args.command == "night":
         sys.exit(_night())
+    if args.command == "rep":
+        sys.exit(_rep_show())
     if args.command == "upload":
         sys.exit(_upload(args.at, args.agent, args.page, args.card, args.sample, args.again))
     if args.command == "retrieval" and args.retrieval_command == "show":
@@ -2587,10 +2598,31 @@ def _night() -> int:
             counts = night.run(tx)
         print(f"знято карток, чий строк минув: {counts.expired}")
         print(f"строк минув, але не знято (збій Agent Retrieval): {counts.left}")
+        print(f"довіра: вітрин {counts.trust.showcases}, з балом понад 0 {counts.trust.nonzero} (подія trust.computed)")
         print("подія: night.ran")
         return 1 if counts.left else 0
 
     return _with_db("vn night", run)
+
+
+def _rep_show() -> int:
+    """vn rep show: довіра кожної вітрини `active` з таблиці `trust` (картка 55) за балом, тоді номером; рядка немає — 0."""
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        last = conn.execute("SELECT max(at) FROM event WHERE type = %s", (EventType.TRUST_COMPUTED.value,)).fetchone()
+        rows = conn.execute(
+            "SELECT s.id, coalesce(t.value, 0) AS value FROM showcase s LEFT JOIN trust t ON t.showcase = s.id"
+            " WHERE s.state = %s ORDER BY value DESC, s.id",
+            (trust.ACTIVE,),
+        ).fetchall()
+        when = last[0] if last is not None else None
+        print(f"останній trust.computed: {when.isoformat() if isinstance(when, datetime) else 'ще не було'}")
+        for number, value in rows:
+            print(f"{number}: {value}")
+        print(f"вітрин: {len(rows)}, з балом понад 0: {sum(1 for _, value in rows if isinstance(value, int) and value > 0)}")
+        return 0
+
+    return _with_db("vn rep show", run)
 
 
 # Літери для `vn human put --chars N`: українська абетка по колу, з пробілом після кожних семи.

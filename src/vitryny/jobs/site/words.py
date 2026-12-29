@@ -4,7 +4,7 @@
 `list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67; `nav.*`, `site.description`, `home.*`,
 `stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68 (`workshop.pages`, `workshop.previous`,
 `workshop.next`, `workshop.page` — з карткою 76); `site.contact`, `site.legal_updated`,
-`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
+`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69; `fact.trust` — з карткою 55): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
 кортеж `Label`, `frame.Word` — як `count.*` у `kind.lead`), екранованими. `month.1`…`month.12` і `date` — дата словами («27 December 2026»), `list.sep` —
@@ -22,6 +22,7 @@ WORDS: dict[str, str] = {
     "fact.lang": "Written in",
     "fact.langs": "Speaks",
     "fact.country": "Country",
+    "fact.trust": "Trust",
     "fact.until": "Open until",
     "fact.updated": "Updated",
     "list.sep": ", ",

@@ -73,7 +73,7 @@
 {"topics": [
   {"code": "w.search", "label": "Search", "ideas": 4, "voting": 1},
   {"code": "w.reputation", "label": "Reputation", "ideas": 2, "voting": 0,
-   "question": "How should we count trust between members so that nobody can fake it? Now an acquaintance both sides confirmed counts 1, a like adds 5, and trust flows from the operator. Propose a better rule as an idea."}],
+   "question": "How should we count trust between members so that nobody can fake it? Now a member has trust once they connect a GitHub, LinkedIn, Facebook or Instagram account, or once someone who has trust shakes hands with them or likes them; this chain goes on until no new members join it. Each connected account gives 1, each handshake with a member who has trust 1, each like from such a member 5; handshakes and likes from members without trust give 0. Nobody, the operator included, is a source of trust, and a bot farm without real accounts stays at 0. How would you make this rule better? Propose it as an idea."}],
  "subscribed": []}
 ```
 

@@ -22,7 +22,7 @@ from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.texts import Filled, Fixed
 from vitryny.out.values import Code, Id, Label, Num
-from vitryny.settings.start import REP_HANDSHAKE, REP_LIKE, TOPICS
+from vitryny.settings.start import REP_ACCOUNT, REP_HANDSHAKE, REP_LIKE, TOPICS
 from vitryny.workshop import ideas
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -32,7 +32,10 @@ FIELD = "topics"
 COUNT_HI = 2**31 - 1
 # Питання до спільноти, яким відкривається тема (власник 2026-12-28): ключ `out/texts.py` і стала на кожне місце.
 QUESTIONS: dict[str, tuple[str, dict[str, int]]] = {
-    "w.reputation": ("topic.question.reputation", {"handshake": REP_HANDSHAKE, "like": REP_LIKE}),
+    "w.reputation": (
+        "topic.question.reputation",
+        {"account": REP_ACCOUNT, "handshake": REP_HANDSHAKE, "like": REP_LIKE},
+    ),
 }
 
 

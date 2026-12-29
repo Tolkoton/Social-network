@@ -31,8 +31,9 @@
 Результат: `card`, `kind`, `title` (`out.Title`: назва виду, назва країни, коли є, і коди мов — без чужого тексту),
 `member_text` (підсумок — перші слова тексту автора до `SUMMARY_CHARS` знаків з «…»; складає лише
 `human/member.py: member_text`; текст стерто — `Unreadable` — картку пропущено), `langs`, `country` (коли є) і
-`similarity` (0–100). Репутації у відповіді немає, доки її немає (як рахувати довіру, вирішує власник); `is_new`,
-випадкової картки й денного ліміту немає (картка 73). Відповідь — `{"cards", "next", "standing_query"}`.
+`similarity` (0–100) і `reputation` — довіра автора картки (картка 55): ціле з таблиці `trust` (`rep/trust.py`; рядка
+ще немає — 0), спільне для всіх карток вітрини; порядку видачі не змінює. `is_new`, випадкової картки й денного
+ліміту немає (картка 73). Відповідь — `{"cards", "next", "standing_query"}`.
 
 Постійний запит (картка 43, `search/standing.py`): перша сторінка пошуку своєю карткою, у якій після відбору бази
 нікого немає, робить картку постійною (`mark`, подія `card.standing` — перед `search.made`). `standing_query` — чи
@@ -71,6 +72,7 @@ CARD, QUERY, KIND, LANGS_FIELD, COUNTRY, CURSOR = "card", "query", "kind", "lang
 EQUAL_WORDS = retrieval.WEIGHT_HI // 2  # рівні ваги змісту й слів у RRF — без своєї ваги
 SIMILARITY_HI = 100
 RESULTS_HI = 2**31 - 1
+TRUST_HI = 2**31 - 1  # `trust.value` — integer бази (`rep/trust.py: TRUST_HI`; search не імпортує rep)
 
 
 class Broken(Exception):
@@ -222,8 +224,8 @@ def _kept(tx: Connection, showcase: Id, numbers: Sequence[str], plan: Plan | Non
     if not numbers:
         return {}
     sql = (
-        "SELECT c.id, c.kind, c.words, c.langs, c.country FROM card c JOIN showcase s ON s.id = c.showcase"
-        " WHERE c.id = ANY(%s) AND c.state = %s AND c.expires_at > now() AND s.state = %s AND c.showcase <> %s"
+        "SELECT c.id, c.kind, c.words, c.langs, c.country, coalesce(t.value, 0) FROM card c"
+        " JOIN showcase s ON s.id = c.showcase LEFT JOIN trust t ON t.showcase = c.showcase WHERE c.id = ANY(%s) AND c.state = %s AND c.expires_at > now() AND s.state = %s AND c.showcase <> %s"
         " AND (NOT s.probe OR (SELECT probe FROM showcase WHERE id = %s))"
     )
     params: list[object] = [list(numbers), ACTIVE, ACTIVE, showcase.value, showcase.value]
@@ -259,8 +261,13 @@ def page(
         if len(cards) == SEARCH_PAGE:
             break
         taken += 1
-        kind, words, langs, country = rows[number]
-        if not isinstance(kind, str) or not isinstance(words, str) or not isinstance(langs, list):
+        kind, words, langs, country, reputation = rows[number]
+        if (
+            not isinstance(kind, str)
+            or not isinstance(words, str)
+            or not isinstance(langs, list)
+            or not isinstance(reputation, int)
+        ):
             raise Broken("search: рядок card не того виду")
         try:
             text = member.member_text(tx, Id("h", words), SUMMARY_CHARS)
@@ -280,6 +287,7 @@ def page(
         if where is not None:
             result["country"] = where
         result["similarity"] = Num(similarity, 0, SIMILARITY_HI)
+        result["reputation"] = Num(reputation, 0, TRUST_HI)
         cards.append(result)
     rest = listed[taken:]
     following: Secret | None = None

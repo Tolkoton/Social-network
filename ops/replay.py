@@ -7,6 +7,7 @@ Token, passkey і ключі не відтворюються: з token бере�
 """
 
 import re
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -14,6 +15,7 @@ from datetime import datetime, timedelta
 import psycopg
 
 from vitryny.log.types import EventType
+from vitryny.rep.trust import compute as trust_compute
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
@@ -192,6 +194,12 @@ class AccountLink:
     at: datetime
 
 
+@dataclass(frozen=True)
+class Trust:
+    value: int
+    at: datetime  # at події trust.computed, що дала цей бал (картка 55)
+
+
 @dataclass
 class State:
     events: int = 0
@@ -213,6 +221,7 @@ class State:
     likes: set[tuple[str, str]] = field(default_factory=set)  # (r-, a- того, хто вподобав) з acquaintance.liked
     # (a-, сервіс) → key і час (картка 74): підключені акаунти
     links: dict[tuple[str, str], AccountLink] = field(default_factory=dict)
+    trust: dict[str, Trust] = field(default_factory=dict)  # a- → бал і час (картка 55): рядки trust
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -930,6 +939,41 @@ def _account_unlinked(state: State, event: Event) -> None:
     del state.links[(showcase, provider)]
 
 
+def _trust_computed(state: State, event: Event) -> None:
+    """Нічна робота порахувала довіру (картка 55): showcase, refs і codes немає; nums — showcases і nonzero. Звірка з
+    `rep/trust.py: compute` на даних журналу до цієї події: вітрини `active`, їхні підключені акаунти, знайомства
+    `confirmed` і лайки в них між двома вітринами `active`. nums мають збігтися з тим, що дав `compute`. Рядки trust:
+    бал інший чи рядка немає — бал і `at` події; вітрин не `active` — стерто."""
+    if event.showcase is not None or event.refs or event.codes:
+        _bad(state, event, "showcase, refs чи codes є")
+        return
+    active = {number for number, found in state.showcases.items() if found.state == _CREATED_STATE}
+    accounts = Counter(showcase for showcase, _ in state.links if showcase in active)
+    handshakes = [
+        (request.from_showcase, request.to_showcase)
+        for request in state.requests.values()
+        if request.state == _REQUEST_CONFIRMED and request.from_showcase in active and request.to_showcase in active
+    ]
+    likes: list[tuple[str, str]] = []
+    for number, liker in sorted(state.likes):
+        request = state.requests.get(number)
+        if request is None or request.from_showcase not in active or request.to_showcase not in active:
+            continue
+        likes.append((liker, request.to_showcase if liker == request.from_showcase else request.from_showcase))
+    score = trust_compute(dict(accounts), handshakes, likes)
+    values = {showcase: score.get(showcase, 0) for showcase in active}
+    counted = {"showcases": len(values), "nonzero": sum(1 for value in values.values() if value > 0)}
+    for name, value in counted.items():
+        if event.nums.get(name) != value:
+            _bad(state, event, f"nums.{name} не збігся з compute")
+    for showcase in [showcase for showcase in state.trust if showcase not in values]:
+        del state.trust[showcase]
+    for showcase, value in values.items():
+        known = state.trust.get(showcase)
+        if known is None or known.value != value:
+            state.trust[showcase] = Trust(value, event.at)
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -965,6 +1009,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.CARD_STANDING: _card_standing,
     EventType.CARD_EXPIRED: _card_expired,
     EventType.NIGHT_RAN: _nothing,  # числа ночі стану не несуть
+    EventType.TRUST_COMPUTED: _trust_computed,
     EventType.MATCH_FOUND: _nothing,  # збіг стану не несе: його рахує `news`
     EventType.CARD_REMOVED: _card_removed,
     EventType.TEXT_REMOVED: _text_removed,
@@ -1339,6 +1384,23 @@ def _links(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _trusts(conn: Connection, state: State) -> list[Diff]:
+    """Довіра (картка 55): за вітриною — value і at (час trust.computed, що дав цей бал)."""
+    rows = conn.execute("SELECT showcase, value, at FROM trust").fetchall()
+    live = {str(row[0]): row[1:] for row in rows}
+    diffs = _presence("trust", set(state.trust), set(live))
+    for number, expected in sorted(state.trust.items()):
+        if number not in live:
+            continue
+        value, at = live[number]
+        checks = {
+            "value": value == expected.value and not isinstance(value, bool),
+            "at": _close(at, expected.at),
+        }
+        diffs.extend(Diff("trust", number, name) for name, same in checks.items() if not same)
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -1355,6 +1417,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _messages,
     _confirmations,
     _links,
+    _trusts,
 )
 
 

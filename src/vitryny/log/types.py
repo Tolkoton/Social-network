@@ -86,6 +86,9 @@ class EventType(StrEnum):
     CARD_EXPIRED = "card.expired"
     # нічна робота пройшла (`jobs/night.py`, картка 47); showcase немає; nums: expired, left. Стану не несе
     NIGHT_RAN = "night.ran"
+    # нічна робота порахувала довіру всім вітринам active (`rep/trust.py: write`, картка 55); showcase немає; nums:
+    # showcases (скільки вітрин), nonzero (скільки з балом понад 0). Рядки trust, чий бал змінився, мають at цієї події
+    TRUST_COMPUTED = "trust.computed"
     # пошук своєю карткою не знайшов нікого — картка стала постійним запитом (`search`, картка 43); refs: c-
     CARD_STANDING = "card.standing"
     # нова картка пасує до постійного запиту (`card_publish`, картка 43); showcase — власник постійного запиту; refs:

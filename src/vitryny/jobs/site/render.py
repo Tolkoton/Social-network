@@ -13,7 +13,8 @@ hash). Сторінку складено з викладеним lastmod: hash �
 (`KIND_PATHS`) › `list.item` без посилання; `<h1>` `card.heading`, текст — увесь, `out/html.py: member`
 (`data-member-text`, `lang` автора), і `frame.notice()`; «Ask your AI agent:» з реченням про c- і посилання
 `card.connect` на `/join`; `<h2>` `facts.heading` і `<dl>` — картка, вітрина, вид (посилання на сторінку виду), мова
-тексту, мови, країна (коли є), «Open until» (день `expires_at`, UTC), «Updated» (`lastmod`); `<h2>` `card.similar`,
+тексту, мови, країна (коли є), «Trust» (довіра вітрини, картка 55: `pub.trust`, рядка ще немає — 0), «Open until»
+(день `expires_at`, UTC), «Updated» (`lastmod`); `<h2>` `card.similar`,
 `notice()` і до `SIMILAR_MAX` схожих — той самий відбір, що `similar` у `card_publish` (`cards/index.py: near`),
 вектором цієї картки з колекції (`retrieval.collections.vector`, як `search` для своєї), без перевірочних вітрин (крім
 сторінки перевірочної), порядок — схожість, тоді новіші, тоді менший номер; пункт — посилання `list.item` і уривок
@@ -22,7 +23,8 @@ hash). Сторінку складено з викладеним lastmod: hash �
 `<head>`: `jobs/site/card.py: title` (`<title>` і description), `<link rel="canonical">` (`SiteLink` сторінки) і два
 JSON-LD (`frame.ld`): ProfilePage (`name` — `card.heading`, `dateModified` — «Updated», `mainEntity` — Person з
 `alternateName` і `identifier` a-) і BreadcrumbList (кроки `<nav>`). `cards` — сама картка й схожі на ній: знята
-схожа перескладає сторінку (`run.py`).
+схожа перескладає сторінку (`run.py`); новий бал вітрини перескладає сторінки її карток (`trust.computed` у
+`pub.change`).
 
 `robots` — `noindex`, коли текст коротший за `TEXT_MIN_CHARS` або в колекції виду картки є старша картка `pub.card`
 іншої вітрини зі схожістю за змістом від `DUPLICATE_MIN` (0–100, як у `search`); інакше `index`. Сторінка є на сайті в
@@ -89,7 +91,8 @@ from vitryny.settings.start import (
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-RENDER = 5
+RENDER = 6
+TRUST_HI = 2**31 - 1  # `trust.value` — integer бази (`rep/trust.py: TRUST_HI`)
 INDEX = "index"
 NOINDEX = "noindex"
 MISSING_PATH = "/404"
@@ -189,6 +192,7 @@ class _Card:
     lang: Label
     langs: tuple[Label, ...]
     country: Label | None
+    trust: Num
     until: Day
     similar: tuple[_Similar, ...]
     robots: str
@@ -302,6 +306,10 @@ def _data(tx: Connection, value: object) -> _Card | None:
         raise Broken("pub.card: рядок не того виду") from None
     if row.kind not in KIND_PATHS:
         raise Broken("pub.card: вид без сторінки виду")
+    found = tx.execute("SELECT value FROM trust WHERE showcase = %s", (row.showcase.value,)).fetchone()
+    trust = found[0] if found is not None else 0
+    if not isinstance(trust, int):
+        raise Broken("pub.trust: рядок не того виду")
     values = retrieval.vector(row.kind, row.card.value)
     short = len(text.text) < TEXT_MIN_CHARS
     robots = NOINDEX if short or _duplicate(tx, row, values) else INDEX
@@ -314,6 +322,7 @@ def _data(tx: Connection, value: object) -> _Card | None:
         name[row.lang],
         tuple(name[item] for item in row.langs),
         None if row.country is None else name[row.country],
+        Num(trust, 0, TRUST_HI),
         Day(row.expires_at.astimezone(UTC).date()),
         _similar(tx, row, values),
         robots,
@@ -373,6 +382,7 @@ def _card_page(data: _Card, lastmod: date) -> Page:
         ("fact.lang", frame.shown(data.lang)),
         ("fact.langs", frame.shown(data.langs)),
         *((("fact.country", frame.shown(data.country)),) if data.country is not None else ()),
+        ("fact.trust", frame.shown(data.trust)),
         ("fact.until", frame.shown(data.until)),
         ("fact.updated", frame.shown(Day(lastmod))),
     ]

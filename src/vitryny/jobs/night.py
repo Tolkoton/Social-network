@@ -4,8 +4,8 @@
 `pg_advisory_xact_lock(NIGHT_LOCK)` — ніч одна за раз: сервіс і `vn` ідуть в одну базу. Час — `now()` бази.
 
 Після картки 73 (без вигаданих обмежень) нічна робота знімає лише картки, чий строк минув: строк — єдиний, який дала
-сама людина (`term`). Голосувань не закриває (строку голосування немає), типів власних вітрин не рахує й груп «інше»
-не складає (порогів типів і груп немає); запити й репутацію додадуть картки 52 і 55, коли буде рішення власника.
+сама людина (`term`), — і рахує довіру (картка 55). Голосувань не закриває (строку голосування немає), типів власних
+вітрин не рахує й груп «інше» не складає (порогів типів і груп немає).
 
 Картки `active` (і постійні запити — вони теж `active`) з `expires_at` не пізніше за `now()` — під `FOR UPDATE`, по
 черзі за строком. Спершу стан `expired` об'єкта кожної в колекції її виду без `text` (`cards/index.py: set_state`;
@@ -13,7 +13,8 @@
 commit. Збій Agent Retrieval на картці — далі не йде: знято ті, що встигли, решта лишається `active` (`left`) до
 наступної ночі; пошук і сайт однаково не беруть картку з минулим `expires_at`. Тоді для знятих — стан `expired` у
 базі (постійний запит знімається разом із карткою: `standing` — false) і подія `card.expired`: showcase — власник;
-refs — c-. Наприкінці — подія `night.ran` з усіма числами (nums `expired`, `left`). Тексту карток у подіях немає.
+refs — c-. Тоді довіра всім вітринам `active` (`rep/trust.py: write`, подія `trust.computed`, таблиця `trust`).
+Наприкінці — подія `night.ran` з числами карток (nums `expired`, `left`). Тексту карток у подіях немає.
 """
 
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from vitryny.log.append import append
 from vitryny.log.types import EventType
 from vitryny.out.encode import Value
 from vitryny.out.values import Id, Num
+from vitryny.rep import trust
 from vitryny.retrieval.client import RetrievalFailed
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -40,17 +42,20 @@ class Broken(Exception):
 
 @dataclass(frozen=True)
 class Counts:
-    """Числа ночі: `expired` — картки, знято цієї ночі; `left` — строк минув, але не знято (збій Agent Retrieval)."""
+    """Числа ночі: `expired` — картки, знято цієї ночі; `left` — строк минув, але не знято (збій Agent Retrieval);
+    `trust` — числа `trust.computed`."""
 
     expired: int
     left: int
+    trust: trust.Counts
 
     def nums(self) -> dict[str, Num]:
+        """nums `night.ran`: лише картки (довіра — у своїй події)."""
         return {"expired": Num(self.expired, 0, COUNT_HI), "left": Num(self.left, 0, COUNT_HI)}
 
     def record(self) -> Value:
-        """Запис `out` для відповіді `POST /jobs/night`."""
-        return dict(self.nums())
+        """Запис `out` для відповіді `POST /jobs/night`: числа карток і довіри (`showcases`, `nonzero`)."""
+        return {**self.nums(), **self.trust.nums()}
 
 
 def run(tx: Connection) -> Counts:
@@ -78,6 +83,6 @@ def run(tx: Connection) -> Counts:
     for card, owner in done:
         tx.execute("UPDATE card SET state = %s, standing = false WHERE id = %s", (EXPIRED, card.value))
         append(tx, EventType.CARD_EXPIRED, showcase=owner, refs=(card,))
-    counts = Counts(expired=len(done), left=len(due) - len(done))
+    counts = Counts(expired=len(done), left=len(due) - len(done), trust=trust.write(tx))
     append(tx, EventType.NIGHT_RAN, nums=counts.nums())
     return counts

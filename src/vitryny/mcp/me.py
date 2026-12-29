@@ -1,8 +1,10 @@
-"""Tool `me`: свій номер вітрини, її вік у днях, свої картки й підключені акаунти.
+"""Tool `me`: свій номер вітрини, її вік у днях, свої картки, підключені акаунти й довіра.
 
 Номер — лише з token (`auth/token.py: Access`), аргументів tool не має. Картки — `cards/withdraw.py: mine` (картка
-39): номер, вид, стан і `until`, тексту немає. Денних
-лімітів, новачків і рівнів репутації немає (картка 73): як рахувати довіру, вирішує власник.
+39): номер, вид, стан і `until`, тексту немає. Денних лімітів, новачків і рівнів репутації немає (картка 73).
+
+Довіра (картка 55): `reputation` — свій бал з таблиці `trust` (`rep/trust.py: value`), який рахує нічна робота; рядка
+ще немає (вітрина новіша за останню ніч) — 0.
 
 Підключені акаунти (картка 74, `auth/accounts.py: linked`): `accounts` — сервіси (github, linkedin, facebook,
 instagram), без номерів і ключів; `accounts_url` — адреса сторінки `/accounts`, яку agent дає людині: OAuth сервісу
@@ -17,9 +19,11 @@ from vitryny.auth.token import Access
 from vitryny.cards.withdraw import mine
 from vitryny.out.encode import Value
 from vitryny.out.values import Code, Link, Num
+from vitryny.rep import trust
 from vitryny.store import db
 
 AGE_HI = 2**31 - 1
+TRUST_HI = trust.TRUST_HI
 ACCOUNTS_PATH = "/accounts"  # `pages/accounts.py: PATH` (mcp не імпортує pages)
 
 
@@ -37,6 +41,7 @@ def me(access: Access | None, _: Mapping[str, object]) -> Value:
             raise NoAccess("me: вітрини token немає")
         cards = mine(conn, access.showcase)
         accounts = tuple(Code(provider) for provider in linked(conn, access.showcase))
+        reputation = trust.value(conn, access.showcase)
     age = max((datetime.now(UTC) - created).days, 0)
     return {
         "showcase": access.showcase,
@@ -44,4 +49,5 @@ def me(access: Access | None, _: Mapping[str, object]) -> Value:
         "cards": cards,
         "accounts": accounts,
         "accounts_url": Link(ACCOUNTS_PATH),
+        "reputation": Num(reputation, 0, TRUST_HI),
     }
