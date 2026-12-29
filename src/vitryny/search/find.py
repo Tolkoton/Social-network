@@ -14,11 +14,12 @@
 Відбір (`plan` → `find` → `page`):
 1. Колекція пари: Вмію шукає в Шукаю, Шукаю — у Вмію, Інтереси й Романтичні знайомства — між собою
    (`cards/index.py: PAIRS`). Вид `custom` схема не приймає (картка 46).
-2. Пошук гібридний, один виклик `retrieval.collections.query`: вектор і слова. Для `card` вектор — той, що порахувала
-   публікація (`retrieval.collections.vector`), слова — текст самої картки (`human/member.py: member_text`); для
-   `query` — вектор запиту (`retrieval/embed.py`) і самі слова. Ваги RRF рівні (`EQUAL_WORDS`): своєї ваги слів
-   система не має (картка 73). Лишаються картки зі схожістю за змістом не нижче `SEARCH_FLOOR` (поріг власника):
-   на ньому видача закінчується.
+2. Пошук гібридний, один виклик `retrieval.collections.query` серед об'єктів станів `active` і `standing`
+   (`cards/index.py: LIVE`): вектор і слова. Для `card` вектор — той, що порахувала публікація
+   (`retrieval.collections.vector`), слова — текст самої картки (`human/member.py: member_text`); для `query` —
+   вектор запиту (`retrieval/embed.py`) і самі слова. Ваги RRF рівні (`EQUAL_WORDS`): своєї ваги слів система не
+   має (картка 73). Лишаються картки зі схожістю за змістом не нижче `SEARCH_FLOOR` (поріг власника): на ньому
+   видача закінчується.
 3. База (колекція живе поза транзакцією бази): картка є, того виду, `active`, `expires_at` пізніше за зараз, вітрина
    автора `active` і не своя; хоч одна спільна мова з карткою чи з `langs` (`query` без `langs` мовою не відбирає);
    `country` — лише коли його названо; вітрині з `probe = false` картки перевірочних вітрин (`showcase.probe`,
@@ -31,8 +32,12 @@
 `member_text` (підсумок — перші слова тексту автора до `SUMMARY_CHARS` знаків з «…»; складає лише
 `human/member.py: member_text`; текст стерто — `Unreadable` — картку пропущено), `langs`, `country` (коли є) і
 `similarity` (0–100). Репутації у відповіді немає, доки її немає (як рахувати довіру, вирішує власник); `is_new`,
-випадкової картки й денного ліміту немає (картка 73). Відповідь — `{"cards", "next", "standing_query": false}`
-(постійні запити — картка 43).
+випадкової картки й денного ліміту немає (картка 73). Відповідь — `{"cards", "next", "standing_query"}`.
+
+Постійний запит (картка 43, `search/standing.py`): перша сторінка пошуку своєю карткою, у якій після відбору бази
+нікого немає, робить картку постійною (`mark`, подія `card.standing` — перед `search.made`). `standing_query` — чи
+своя картка постійна після цього пошуку: `true` і при кожному наступному пошуку нею, доки вона `active`; для `query`
+і наступних сторінок — `false`.
 
 Подія `search.made` — лише для першої сторінки: showcase; refs — k- і c- (коли пошук своєю карткою); codes — вид,
 у якому шукали (вид картки чи `kind`); nums — `results` (скільки карток у видачі). Слів запиту в ній немає.
@@ -46,7 +51,7 @@ import psycopg
 
 from vitryny import vocab
 from vitryny.base import ids, plain
-from vitryny.cards.index import PAIRS
+from vitryny.cards.index import LIVE, PAIRS
 from vitryny.cards.publish import ACTIVE, COUNTRIES, CUSTOM, KINDS, LANGS
 from vitryny.human import member
 from vitryny.human.storage import StorageFailed
@@ -57,6 +62,7 @@ from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.values import Code, Flag, Id, Label, Num, Secret, Title
 from vitryny.retrieval import collections as retrieval
 from vitryny.retrieval.embed import embed
+from vitryny.search import standing as standing_query
 from vitryny.settings.start import SEARCH_FLOOR, SEARCH_PAGE, SUMMARY_CHARS
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -82,6 +88,7 @@ class Plan:
     country: str | None
     words: str | None
     query: bool
+    standing: bool = False  # своя картка вже постійний запит (картка 43)
 
 
 @dataclass(frozen=True)
@@ -145,11 +152,12 @@ def _own(tx: Connection, showcase: Id, given: object, country: str | None) -> Pl
     except ValueError:
         return Refusal(ErrorCode.ABSENCE, CARD)
     row = tx.execute(
-        "SELECT showcase, kind, langs, words, state, expires_at > now() FROM card WHERE id = %s", (card.value,)
+        "SELECT showcase, kind, langs, words, state, expires_at > now(), standing FROM card WHERE id = %s",
+        (card.value,),
     ).fetchone()
     if row is None:
         return Refusal(ErrorCode.ABSENCE, CARD)
-    owner, kind, langs, words, state, alive = row
+    owner, kind, langs, words, state, alive, standing = row
     if owner != showcase.value:
         return Refusal(ErrorCode.OWNERSHIP, CARD)
     if state != ACTIVE or alive is not True:
@@ -162,7 +170,9 @@ def _own(tx: Connection, showcase: Id, given: object, country: str | None) -> Pl
         text = None
     except StorageFailed:
         return Refusal(ErrorCode.FAULT)
-    return Plan(Code(kind), card, tuple(str(item) for item in langs), country, text, query=False)
+    return Plan(
+        Code(kind), card, tuple(str(item) for item in langs), country, text, query=False, standing=standing is True
+    )
 
 
 def _cursor(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> Next | Refusal:
@@ -201,7 +211,7 @@ def find(plan: Plan) -> list[tuple[str, int]]:
         values = stored
     else:
         return []
-    found = retrieval.query(pair, {"state": ACTIVE}, values, SEARCH_FLOOR, plan.words, EQUAL_WORDS)
+    found = retrieval.query(pair, {"state": LIVE}, values, SEARCH_FLOOR, plan.words, EQUAL_WORDS)
     own = None if plan.card is None else plan.card.value
     return [(number, similarity) for number, similarity in found if number != own and similarity is not None]
 
@@ -285,6 +295,10 @@ def page(
                 datetime.now(UTC),
             ),
         )
+    standing = False
+    if plan is not None and plan.card is not None:
+        # Постійний запит (картка 43): Google — до `search.made`, щоб замок журналу не тримався на ньому.
+        standing = standing_query.mark(tx, showcase, plan.card) if not cards and not rest else plan.standing
     if plan is not None:
         append(
             tx,
@@ -294,4 +308,4 @@ def page(
             codes=(plan.searched,),
             nums={"results": Num(len(listed), 0, RESULTS_HI)},
         )
-    return {"cards": tuple(cards), "next": following, "standing_query": Flag(False)}
+    return {"cards": tuple(cards), "next": following, "standing_query": Flag(standing)}

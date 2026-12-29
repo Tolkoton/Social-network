@@ -3,7 +3,8 @@
 `withdraw` — `card_withdraw` у транзакції tool: картка — рядок під `FOR UPDATE`, тож два зняття тієї самої йдуть по
 черзі. Не номер c- чи картки немає — `absence`, `card`; чужа — `ownership`, `card`; уже не `active` — `state`, `card`.
 Знята картка — стан `withdrawn` в об'єкті колекції без `text` (`cards/index.py: set_state`, картка 41), тоді стан
-`withdrawn` у базі й подія `card.withdrawn`: showcase; refs — c-. Відповідь — номер і стан. Збій Agent Retrieval —
+`withdrawn` у базі (постійний запит знімається разом із карткою: `standing` — false, картка 43) і подія
+`card.withdrawn`: showcase; refs — c-. Відповідь — номер і стан. Збій Agent Retrieval —
 `RetrievalFailed` (tool відповідає `fault`, транзакцію відкочено, картка лишається `active`).
 
 `mine` — свої картки вітрини, новіші першими: номер, вид, стан, `until` — день, до якого діє (з `expires_at`, UTC),
@@ -53,7 +54,7 @@ def withdraw(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> V
     # Об'єкт у колекції — до UPDATE і `append`: замок журналу на час Google не тримається. Об'єкта немає (картка до
     # 41) — знімаємо лише в базі.
     index.set_state(kind, card, WITHDRAWN)
-    tx.execute("UPDATE card SET state = %s WHERE id = %s", (WITHDRAWN, card.value))
+    tx.execute("UPDATE card SET state = %s, standing = false WHERE id = %s", (WITHDRAWN, card.value))
     append(tx, EventType.CARD_WITHDRAWN, showcase=showcase, refs=(card,))
     return {"card": card, "state": Code(WITHDRAWN)}
 

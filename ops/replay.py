@@ -131,6 +131,7 @@ class Card:
     created_at: datetime
     expires_at: datetime
     state: str
+    standing: bool = False  # постійний запит (card.standing, картка 43); знімається разом зі станом картки
 
 
 @dataclass
@@ -458,6 +459,23 @@ def _card_withdrawn(state: State, event: Event) -> None:
         _bad(state, event, "зняття не active")
         return
     found.state = _CARD_WITHDRAWN
+    found.standing = False
+
+
+def _card_standing(state: State, event: Event) -> None:
+    """Картка стала постійним запитом (картка 43): c- з refs; картка тієї самої вітрини, `active` і ще не постійна."""
+    number = _ref(event, "c")
+    found = state.cards.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "картки ще немає")
+        return
+    if found.showcase != event.showcase:
+        _bad(state, event, "картка іншої вітрини")
+        return
+    if found.state != _CARD_ACTIVE or found.standing:
+        _bad(state, event, "постійний запит не з active чи вдруге")
+        return
+    found.standing = True
 
 
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
@@ -484,6 +502,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.IDEA_DECLINED: _idea_declined,
     EventType.CARD_PUBLISHED: _card_published,
     EventType.CARD_WITHDRAWN: _card_withdrawn,
+    EventType.CARD_STANDING: _card_standing,
+    EventType.MATCH_FOUND: _nothing,  # збіг стану не несе: його рахує `news`
 }
 
 
@@ -713,16 +733,17 @@ def _close(at: object, expected: datetime) -> bool:
 
 
 def _cards(conn: Connection, state: State) -> list[Diff]:
-    """Картки: id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state."""
+    """Картки: id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state, standing."""
     rows = conn.execute(
-        "SELECT id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state FROM card"
+        "SELECT id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state, standing"
+        " FROM card"
     ).fetchall()
     live = {str(row[0]): row[1:] for row in rows}
     diffs = _presence("card", set(state.cards), set(live))
     for number, expected in sorted(state.cards.items()):
         if number not in live:
             continue
-        showcase, kind, words, lang, langs, country, term, created_at, expires_at, card_state = live[number]
+        showcase, kind, words, lang, langs, country, term, created_at, expires_at, card_state, standing = live[number]
         checks = {
             "showcase": showcase == expected.showcase,
             "kind": kind == expected.kind,
@@ -734,6 +755,7 @@ def _cards(conn: Connection, state: State) -> list[Diff]:
             "created_at": _close(created_at, expected.created_at),
             "expires_at": _close(expires_at, expected.expires_at),
             "state": card_state == expected.state,
+            "standing": standing is expected.standing,
         }
         diffs.extend(Diff("card", number, name) for name, same in checks.items() if not same)
     return diffs

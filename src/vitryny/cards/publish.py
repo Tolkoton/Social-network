@@ -15,7 +15,9 @@ Agent Retrieval чи моделі векторів — `fault`: картки н�
 
 Картка — рядок `card` у стані `active`, `expires_at` = зараз + `term` днів, і подія `card.published`: showcase; refs —
 c-, k-, h-; codes — вид, мова тексту, мови, країна (коли є) — у такому порядку; nums — `term` і `langs` (скільки мов),
-за ними replay розрізняє мову тексту, мови й країну. Тексту ні в журналі, ні у відповіді немає. Відповідь — номер,
+за ними replay розрізняє мову тексту, мови й країну. Після неї — збіги з постійними запитами (картка 43,
+`search/standing.py`: пошук у колекції — разом із `similar`, до рядка картки; події `match.found` — після
+`card.published`). Тексту ні в журналі, ні у відповіді немає. Відповідь — номер,
 стан, `similar` (скільки карток знайшов би пошук із цією карткою зараз), `page` — адреса сторінки картки на
 відкритому сайті (`cards/address.py`, картка 65; порожнє `SITE_URL` — поля немає) і речення для людини `card.public`:
 картка відкрита всім.
@@ -37,6 +39,7 @@ from vitryny.out.encode import Value
 from vitryny.out.errors import ErrorCode, Refusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Code, Id, Num
+from vitryny.search import standing
 from vitryny.settings.start import CARD_TERMS
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -114,8 +117,9 @@ def screen(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> Scr
 
 
 def add(tx: Connection, showcase: Id, client: Id, screened: Screened, vector: list[float]) -> Value:
-    """Друга транзакція `card_publish`: об'єкт картки в колекції її виду, `similar`, тоді рядок `card` і подія
-    `card.published` — замок журналу береться вже після викликів Google. Збій Google — `RetrievalFailed`
+    """Друга транзакція `card_publish`: об'єкт картки в колекції її виду, `similar` і постійні запити, до яких вона
+    близька, тоді рядок `card`, подія `card.published` і збіги `match.found` — замок журналу береться вже після
+    викликів Google. Збій Google — `RetrievalFailed`
     (транзакцію відкочує той, хто її відкрив, а слова стирає `drop`; об'єкт, що лишився в колекції, `similar` інших
     карток відкине: номера в базі немає)."""
     card = Id("c", ids.new("c"))
@@ -123,6 +127,7 @@ def add(tx: Connection, showcase: Id, client: Id, screened: Screened, vector: li
     country = None if screened.country is None else screened.country.value
     index.index(card, screened.kind.value, langs, country, screened.words, vector)
     near = index.similar(tx, showcase, card, screened.kind.value, langs, vector)
+    waiting = standing.near(screened.kind.value, vector)
     created = datetime.now(UTC)
     tx.execute(
         "INSERT INTO card (id, showcase, kind, words, lang, langs, country, term, created_at, expires_at, state)"
@@ -154,6 +159,7 @@ def add(tx: Connection, showcase: Id, client: Id, screened: Screened, vector: li
         ),
         nums={"term": Num(screened.term, 1, max(CARD_TERMS)), "langs": Num(len(langs), 1, LANGS_HI)},
     )
+    standing.check(tx, showcase, card, langs, waiting)
     page = address.page(card)
     return {
         "card": card,

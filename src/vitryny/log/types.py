@@ -54,3 +54,8 @@ class EventType(StrEnum):
     # мова тексту, мови (стільки, скільки nums.langs), країна (коли є); nums: term, langs. Тексту в журналі немає
     CARD_PUBLISHED = "card.published"
     CARD_WITHDRAWN = "card.withdrawn"  # вітрина зняла свою картку (`card_withdraw`, картка 39); refs: c-
+    # пошук своєю карткою не знайшов нікого — картка стала постійним запитом (`search`, картка 43); refs: c-
+    CARD_STANDING = "card.standing"
+    # нова картка пасує до постійного запиту (`card_publish`, картка 43); showcase — власник постійного запиту; refs:
+    # постійна картка, тоді нова; nums: similarity (0–100). Стану не несе
+    MATCH_FOUND = "match.found"
