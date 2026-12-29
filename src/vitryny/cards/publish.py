@@ -2,8 +2,8 @@
 «Вітрина: від розмови до картки»).
 
 `screen` і `add` — дві транзакції `card_publish` (`mcp/cards.py`), між ними — вектор (`cards/index.py`): виклики
-Google не йдуть під замком журналу, який бере `text.screened`. `screen`: спершу — вид (код групи `kinds`; `custom` — `code`, `kind`, доки
-власних вітрин немає, картка 46), мови (коди групи `langs`, щонайменше одна, без повторів), країна (код групи
+Google не йдуть під замком журналу, який бере `text.screened`. `screen`: спершу — вид (код групи `kinds`;
+власна вітрина — вид `custom`, про що вона, людина пише в `words`, картка 46), мови (коди групи `langs`, щонайменше одна, без повторів), країна (код групи
 `countries`, за бажанням) і строк (один із `settings/start.py: CARD_TERMS`, інакше `range`, `term`). Ці відмови —
 до тексту, нічого не пишуть. Тоді текст через `human/member.py: take` з призначенням `card` (межа — лише Model Armor,
 `ARMOR_MAX_CHARS`; посилання чи розмітка — `format`, `words`; невідома мова тексту — `code`, `lang`). Відмова Model
@@ -47,7 +47,6 @@ Connection = psycopg.Connection[tuple[object, ...]]
 ACTIVE = "active"
 WITHDRAWN = "withdrawn"
 PURPOSE = "card"  # призначення тексту: `human/put.py: PURPOSES`
-CUSTOM = "custom"  # вид власної вітрини: тип пише людина текстом, дасть картка 46
 KINDS, LANGS, COUNTRIES = "kinds", "langs", "countries"  # групи словника
 
 KIND = "kind"
@@ -64,8 +63,6 @@ def _codes(tx: Connection, arguments: Mapping[str, object]) -> tuple[Code, list[
     """Вид, мови й країна з аргументів — коди словника; інакше `Refusal(code, поле)` (порожні мови — `range`)."""
     try:
         kind = vocab.code(tx, arguments.get(KIND), KIND, KINDS)
-        if kind.value == CUSTOM:
-            return Refusal(ErrorCode.CODE, KIND)
         raw = arguments.get(LANGS_FIELD)
         if not isinstance(raw, list):
             return Refusal(ErrorCode.TYPE, LANGS_FIELD)

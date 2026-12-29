@@ -12,8 +12,8 @@
 Нічого з трьох — `type`, `card`; два — `type` другого.
 
 Відбір (`plan` → `find` → `page`):
-1. Колекція пари: Вмію шукає в Шукаю, Шукаю — у Вмію, Інтереси й Романтичні знайомства — між собою
-   (`cards/index.py: PAIRS`). Вид `custom` схема не приймає (картка 46).
+1. Колекція пари: Вмію шукає в Шукаю, Шукаю — у Вмію, Інтереси, Романтичні знайомства й Власні
+   вітрини (`custom`, картка 46: тему розрізняє вектор з тексту) — між собою (`cards/index.py: PAIRS`).
 2. Пошук гібридний, один виклик `retrieval.collections.query` серед об'єктів станів `active` і `standing`
    (`cards/index.py: LIVE`): вектор і слова. Для `card` вектор — той, що порахувала публікація
    (`retrieval.collections.vector`), слова — текст самої картки (`human/member.py: member_text`); для `query` —
@@ -52,7 +52,7 @@ import psycopg
 from vitryny import vocab
 from vitryny.base import ids, plain
 from vitryny.cards.index import LIVE, PAIRS
-from vitryny.cards.publish import ACTIVE, COUNTRIES, CUSTOM, KINDS, LANGS
+from vitryny.cards.publish import ACTIVE, COUNTRIES, KINDS, LANGS
 from vitryny.human import member
 from vitryny.human.storage import StorageFailed
 from vitryny.log.append import append
@@ -125,7 +125,7 @@ def plan(tx: Connection, showcase: Id, arguments: Mapping[str, object]) -> Plan 
         if KIND not in arguments:
             return Refusal(ErrorCode.TYPE, KIND)
         kind = vocab.code(tx, arguments.get(KIND), KIND, KINDS)
-        if kind.value not in PAIRS or kind.value == CUSTOM:
+        if kind.value not in PAIRS:
             return Refusal(ErrorCode.CODE, KIND)
         raw = arguments.get(LANGS_FIELD)
         langs = None

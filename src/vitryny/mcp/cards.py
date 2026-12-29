@@ -3,7 +3,7 @@
 
 Номер вітрини й програми — лише з token (`auth/token.py: Access`). `card_publish` бере `kind`, `words`, `lang`,
 `langs`, за бажанням `country`, і `term`; `card_withdraw` і `view_link` — `card`. Замок 1 — схема (`inputs.ChoiceField` з видами
-без `custom`, мовами й країнами словника, `inputs.IntChoiceField` зі строками); решту перевіряє `cards`.
+(з `custom`, картка 46), мовами й країнами словника, `inputs.IntChoiceField` зі строками); решту перевіряє `cards`.
 """
 
 from collections.abc import Mapping
@@ -27,8 +27,8 @@ def _group(grp: str) -> tuple[str, ...]:
 
 
 def kind_codes() -> tuple[str, ...]:
-    """Види карток для схеми `card_publish`: група `kinds` без `custom` (його дасть картка 46)."""
-    return tuple(code for code in _group(publish.KINDS) if code != publish.CUSTOM)
+    """Види карток для схем `card_publish` і `search`: група `kinds`, з `custom` (картка 46)."""
+    return _group(publish.KINDS)
 
 
 def country_codes() -> tuple[str, ...]:

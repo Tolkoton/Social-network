@@ -101,8 +101,8 @@ TEXTS: dict[str, str] = {
     # публікує після її «так»; для `dating` умови людини — у тексті.
     "tool.card_publish.name": "card_publish",
     "tool.card_publish.description": (
-        "Publish a card for the person in their own words: kind (a code from vocab kinds; custom is not available"
-        " yet), words (the person's text in their language, no links or markup), lang (the language of words; the"
+        "Publish a card for the person in their own words: kind (a code from vocab kinds; custom is for anything"
+        " else, then words say what it is about), words (the person's text in their language, no links or markup), lang (the language of words; the"
         " server does not guess), langs (the languages the person speaks, at least one), country (optional, a code"
         " from vocab countries) and term (days, one of vocab terms)."
         " Before publishing, read the card back to the person: exactly the text the agents of other members will"
@@ -128,7 +128,7 @@ TEXTS: dict[str, str] = {
         "Find members whose cards match. Give exactly one of: card (one of your own active cards, c-…), query (your"
         " own words for who the person is looking for, no links or markup; then kind is required, langs optional)"
         " or cursor (the next of a previous search, alone). country is optional with card or query."
-        " Matching kinds: skill finds need, need finds skill, interest and dating find their own kind."
+        " Matching kinds: skill finds need, need finds skill, interest, dating and custom find their own kind."
         " Returns up to 10 cards, closest first, and next (pass it as cursor for more; null when there is no more)."
         " Each card has its number (c-…), kind, title (kind, country and languages), member_text with the first words"
         " of its author's text in the author's language, langs, country and similarity (0-100)."
