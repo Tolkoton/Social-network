@@ -41,10 +41,11 @@ TIMEOUT = 60.0
 POPULATE_BATCH = 1000  # populateFiles: «up to 1000 files» за раз (Firebase Hosting REST)
 POLL_SECONDS = 1.0
 UPLOAD_TYPE = "application/octet-stream"
-# Заголовки сайту на `**` (картка 65, пункт 7). Cache-Control — стартове число картки.
+# Заголовки сайту на `**` (картка 65, пункт 7). Cache-Control — стартове число картки. `script-src 'self'` — лише
+# `/copy.js` (кнопки «Copy» на `/join`, картка 77); нова CSP доходить до Hosting лише з повною збіркою (`create`).
 HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none';"
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none';"
         " frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",

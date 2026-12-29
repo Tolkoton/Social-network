@@ -1393,7 +1393,7 @@ def _site(state: _Run) -> str:
             # Картка 68: головна, `/join`, `/how-it-works`, `/workshop` і сторінки тем з ідеями canary.
             rows = tx.execute("SELECT number, topic FROM idea WHERE number = ANY(%s)", (ideas,)).fetchall()
             topics = {number: str(topic) for number, topic in rows if isinstance(number, int)}
-            pages += site_about.pages(tx, today, {}, probe=True)
+            pages += site_about.pages(today, {})
             pages.append(site_workshop.hub(tx, today, {}))
             # Картка 69: `/report`, `/terms`, `/privacy`.
             pages += site_legal.pages(today, {})

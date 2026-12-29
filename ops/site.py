@@ -109,7 +109,7 @@ def _composed(conn: psycopg.Connection[tuple[object, ...]], path: str) -> render
             if path in topics:
                 made = workshop.topic_pages(tx, [topics[path]], today, site_run.lastmods(site))
             elif path in render.ABOUT_PATHS:
-                made = [*about.pages(tx, today, site_run.lastmods(site), probe=True)]
+                made = [*about.pages(today, site_run.lastmods(site))]
                 made.append(workshop.hub(tx, today, site_run.lastmods(site)))
                 made += legal.pages(today, site_run.lastmods(site))
             else:

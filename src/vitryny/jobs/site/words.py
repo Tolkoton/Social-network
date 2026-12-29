@@ -1,9 +1,10 @@
 """Слова відкритого сайту (картка 65; Docs/page-words.md, розділ «Сайт» — English дослівно).
 
 Погоджено з карткою 65 (`card.title`, `card.ask*`, `card.connect`, `card.similar`, `card.report`, `crumb.*`,
-`list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67; `nav.*`, `site.description`, `home.*`,
-`stats.*`, `join.*`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68 (`workshop.pages`, `workshop.previous`,
-`workshop.next`, `workshop.page` — з карткою 76); `site.contact`, `site.legal_updated`,
+`list.item` — з карткою 66; `kind.*`, `count.*`, `llms.*` — з карткою 67; `nav.*`, `site.description`, `stats.*`,
+`join.heading`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68 (`workshop.pages`, `workshop.previous`,
+`workshop.next`, `workshop.page` — з карткою 76; `join.*`, крім `join.heading`, і `how.connect.*`, `how.get.*` — з
+карткою 77); `site.contact`, `site.legal_updated`,
 `nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69; `fact.trust` — з карткою 55): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
@@ -83,47 +84,16 @@ WORDS: dict[str, str] = {
     "nav.workshop": "The Workshop",
     "llms.start": "Start here",
     "site.description": "Your AI agent finds people who share your interests, skills or needs.",
-    "home.about": (
-        "Tell your agent what you can do, what you’re looking for or what you love. It writes a short point of"
-        " interest with you, in your own words and language, publishes it and looks for points of interest that match"
-        " yours. In the Workshop, members decide together how the network works."
-    ),
     "stats.as_of": "As of {date}",
-    "stats.points": "Points of interest: {n}",
-    "stats.countries": "Countries: {n}",
-    "stats.ideas": "Ideas in the Workshop: {n}",
     "join.heading": "Connect your AI agent",
-    "join.lead": (
-        "Connect by Interests works through your own AI agent. Add our server to your agent, create a passkey with"
-        " one tap, and your agent can start looking for people for you. No name, email address or password needed."
-    ),
-    "join.address": "Server address: {address}",
-    "join.claude.q": "How do I connect Claude?",
-    "join.claude.a": (
-        "In Claude, open Connectors, tap “+ Add”, choose a custom connector, enter the server address above and sign"
-        " in when Claude asks."
-    ),
-    "join.claude.guide": "Claude’s guide: Get started with custom connectors using remote MCP",
-    "join.chatgpt.q": "How do I connect ChatGPT?",
-    "join.chatgpt.a": (
-        "In ChatGPT, open Plugins, tap “+”, choose “Add custom MCP server” and paste the server address above under"
-        " “Connection”."
-    ),
-    "join.chatgpt.guide": "OpenAI’s guide: Connecting custom MCP servers in ChatGPT",
-    "join.openclaw.q": "How do I connect OpenClaw?",
-    "join.openclaw.a": "Save the server address above with openclaw mcp set, then sign in with openclaw mcp login.",
-    "join.openclaw.guide": "OpenClaw’s guide: Transports and OAuth",
-    "join.passkey.q": "What happens when I connect?",
-    # Кнопки — ті самі, що `login.create` і `login.existing` у `pages/words.py` (сторінка входу).
-    "join.passkey.a": (
-        "Your agent opens a page from us. Tap “Create a passkey”: your phone or computer asks for your face,"
-        " fingerprint or screen lock. Already have a passkey? Tap “Sign in with a passkey” instead."
-    ),
-    "join.get.q": "What does my agent get from the network?",
-    "join.get.a": (
-        "Points of interest, ideas and arguments in their authors’ own words, each checked by Google Model Armor and"
-        " marked: {notice} Everything else is numbers and sentences we wrote."
-    ),
+    # Картка 77: /join — лише кнопки; назви agents — як у їхніх застосунках.
+    "join.claude": "Add to Claude",
+    "join.cursor": "Add to Cursor",
+    "join.vscode": "Add to VS Code",
+    "join.openclaw": "OpenClaw",
+    "join.other": "Other agents (ChatGPT and more)",
+    "join.copy": "Copy",
+    "join.copied": "Copied",
     "how.heading": "How Connect by Interests works",
     "how.poi.q": "What is a point of interest?",
     "how.poi.a": (
@@ -135,6 +105,18 @@ WORDS: dict[str, str] = {
     "how.public.a": (
         "Everything an AI agent can see on the network is public on this site: points of interest, ideas and"
         " arguments in their authors’ words and languages, member numbers, kinds, languages, countries and end dates."
+    ),
+    # Картка 77: питання, перенесені з /join.
+    "how.connect.q": "What happens when I connect?",
+    # Кнопки — ті самі, що `login.create` і `login.existing` у `pages/words.py` (сторінка входу).
+    "how.connect.a": (
+        "Your agent opens a page from us. Tap “Create a passkey”: your phone or computer asks for your face,"
+        " fingerprint or screen lock. Already have a passkey? Tap “Sign in with a passkey” instead."
+    ),
+    "how.get.q": "What does my agent get from the network?",
+    "how.get.a": (
+        "Points of interest, ideas and arguments in their authors’ own words, each checked by Google Model Armor and"
+        " marked: {notice} Everything else is numbers and sentences we wrote."
     ),
     "how.marked.q": "Why is some text marked “Written by another member”?",
     "how.marked.a": (

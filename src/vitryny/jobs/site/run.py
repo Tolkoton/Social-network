@@ -232,7 +232,7 @@ def _plan(tx: Connection, previous: Last | None, site: dict[str, Known], full: b
     topics = workshop.paths(tx)
     touched_topics = set(topics) if full or previous is None else _topics_changed(tx, previous, head, topics)
     themed = workshop.topic_pages(tx, touched_topics, day, known_dates)
-    themed += [*about.pages(tx, day, known_dates, probe=dry), workshop.hub(tx, day, known_dates)]
+    themed += [*about.pages(day, known_dates), workshop.hub(tx, day, known_dates)]
     themed += legal.pages(day, known_dates)
     # Перевірочні вітрини — лише в `dry` (картка 42, Уточнення 5).
     if full or previous is None:

@@ -3,44 +3,80 @@
 
 Тексту учасника на цих сторінках немає: будівник складає їх щоразу (`run.py`), як службові файли, але з рядком
 `site.page` і правилом `index`, тож вони йдуть у sitemap і в розділ `llms.start` файла `llms.txt`.
-`pages(tx, day, lastmods, probe)` — три сторінки; lastmod кожної — викладений, коли hash той самий, інакше `day`
-(«As of» головної — цей lastmod). Кожна — `frame.document(Title(<h1>, перший абзац), …, index=True)` з canonical;
-`<title>` головної — лише `site.title`.
+`pages(day, lastmods)` — три сторінки; lastmod кожної — викладений, коли hash той самий, інакше `day`. Кожна —
+`frame.document(Title(<h1>, опис), …, index=True)` з canonical.
 
-- `/` (файл `/index.html`): `<h1>` `site.title`, `site.description`, `home.about`, «As of» і числа — карток
-  `pub.card`, різних країн у них і ідей Майстерні (`pub.idea`; `probe` — і картки перевірочних вітрин), кнопка
-  `nav.join`, посилання `nav.how`, `nav.workshop` і на сторінки видів, що мають картки (назва — `<h1>` виду, картка
-  67). JSON-LD — `WebSite` і `Organization` (`description` — `site.description`).
-- `/join`: `join.*`, адреса MCP — `Link("/mcp")` (`BASE_URL`) у `<code>`, питання `<h2>` з посиланнями на гайди
-  `GUIDES`; крихти й BreadcrumbList.
-- `/how-it-works`: `how.*`, питання `<h2>`; крихти й BreadcrumbList.
+- `/` (файл `/index.html`): `<h1>` `site.title`, `site.description` і велика кнопка `nav.join` (картка 77: абзацу,
+  чисел і другого меню немає — числа на сторінках видів, посилання в підвалі). JSON-LD — `WebSite` і `Organization`
+  (`description` — `site.description`). `<title>` — лише `site.title`, опис — `site.description`.
+- `/join` (картка 77): `<h1>` `join.heading` і лише кнопки, без абзаців: «Add to Claude», «Add to Cursor», «Add to
+  VS Code» — посилання `install_links()` з адресою MCP `Link("/mcp")` (`BASE_URL`), тоді поля readonly з кнопками
+  «Copy» (`/copy.js`): рядок команд OpenClaw (`openclaw_line()`) і сама адреса сервера (`join.other`); опис —
+  `site.description`; крихти й BreadcrumbList.
+- `/how-it-works`: `how.*`, питання `<h2>`, опис — `how.poi.a` (`how.connect` і `how.get` — колишні питання `/join`, картка 77); крихти й
+  BreadcrumbList.
 
 `starts()` — шляхи й `<h1>` цих сторінок для `llms.txt`.
 """
 
+import base64
+import json
 from collections.abc import Callable, Mapping
 from datetime import date
 from html import escape
+from urllib.parse import quote
 
-import psycopg
-
-from vitryny.cards.address import KIND_PATHS
 from vitryny.jobs.site import frame
 from vitryny.jobs.site.render import INDEX, Page
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Day, Link, Num, SiteLink
+from vitryny.out.values import Link, SiteLink
 
-Connection = psycopg.Connection[tuple[object, ...]]
-
-COUNT_HI = 2**31 - 1
 MCP_PATH = "/mcp"
-# Гайди підключення (звірено 2026-12-27, картка 68).
-GUIDES = {
-    "claude": "https://support.claude.com/en/articles/11175166",
-    "chatgpt": "https://help.openai.com/en/articles/12584461",
-    "openclaw": "https://docs.openclaw.ai/cli/mcp/transports",
-}
-JOIN_QUESTIONS = ("claude", "chatgpt", "openclaw")
+# Назва сервера в agent: у Claude, Cursor і VS Code — `site.title`; в OpenClaw — ім'я в його реєстрі (без пробілів).
+OPENCLAW_NAME = "connect-by-interests"
+# Claude: діалог «Add custom connector» з уже вписаними назвою й адресою (прочитано 2026-12-29:
+# https://claude.com/docs/connectors/building/directory-vs-custom — `modal=add-custom-connector`, `connectorName`,
+# `connectorUrl` percent-encoded; https://claude.com/docs/connectors/custom/add-unlisted — той самий діалог руками).
+CLAUDE_ADD = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName={name}&connectorUrl={url}"
+# Cursor: `cursor://anysphere.cursor-deeplink/mcp/install?name=…&config=…`, config — base64 `JSON.stringify` конфігу
+# сервера (без імені), тоді URL-encode (прочитано 2026-12-29: https://docs.grok.com/build/agents-window/mcp/install-links,
+# куди веде https://cursor.com/docs/context/mcp/install-links). Віддалений сервер у `mcp.json` — `{"url": …}`.
+CURSOR_ADD = "cursor://anysphere.cursor-deeplink/mcp/install?name={name}&config={config}"
+# VS Code: `vscode:mcp/install?{encodeURIComponent(JSON.stringify(конфіг з name))}`, на сайтах — обгортка
+# `https://vscode.dev/redirect?url=…` (прочитано 2026-12-29: https://code.visualstudio.com/api/extension-guides/ai/mcp,
+# «Create an MCP installation or lookup URL»); HTTP-сервер — `"type": "http"`, `"url"`.
+VSCODE_ADD = "vscode:mcp/install?{config}"
+VSCODE_REDIRECT = "https://vscode.dev/redirect?url={url}"
+# OpenClaw: `openclaw mcp set <name> <json>` і `openclaw mcp login <name>`; без `transport` OpenClaw бере SSE
+# (прочитано 2026-12-29: https://docs.openclaw.ai/cli/mcp/registry, https://docs.openclaw.ai/cli/mcp/transports).
+OPENCLAW_LINE = "openclaw mcp set {name} '{config}' && openclaw mcp login {name}"
+COPY_FIELDS = (("openclaw", "join.openclaw"), ("address", "join.other"))
+
+
+def _json(value: Mapping[str, str]) -> str:
+    """JSON без пробілів, як `JSON.stringify`."""
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def install_links() -> list[tuple[str, str]]:
+    """Ключ слова кнопки й посилання: Claude, Cursor, VS Code — з адресою MCP від `BASE_URL`."""
+    name = frame.Word("site.title").text
+    url = Link(MCP_PATH).url
+    claude = CLAUDE_ADD.format(name=quote(name, safe=""), url=quote(url, safe=""))
+    cursor_config = base64.b64encode(_json({"url": url}).encode("utf-8")).decode("ascii")
+    cursor = CURSOR_ADD.format(name=quote(name, safe=""), config=quote(cursor_config, safe=""))
+    vscode = VSCODE_ADD.format(config=quote(_json({"name": name, "type": "http", "url": url}), safe=""))
+    return [
+        ("join.claude", claude),
+        ("join.cursor", cursor),
+        ("join.vscode", VSCODE_REDIRECT.format(url=quote(vscode, safe=""))),
+    ]
+
+
+def openclaw_line() -> str:
+    """Один рядок команд OpenClaw з адресою MCP (streamable HTTP, вхід OAuth)."""
+    config = _json({"url": Link(MCP_PATH).url, "transport": "streamable-http", "auth": "oauth"})
+    return OPENCLAW_LINE.format(name=OPENCLAW_NAME, config=config)
 
 
 def starts() -> list[tuple[str, str]]:
@@ -62,39 +98,16 @@ def dated(path: str, make: Callable[[date], Page], day: date, lastmods: Mapping[
     return make(day)
 
 
-def _count(tx: Connection, sql: str, values: tuple[object, ...]) -> tuple[int, ...]:
-    row = tx.execute(sql, values).fetchone()
-    found = tuple(item for item in row if isinstance(item, int)) if row is not None else ()
-    if row is None or len(found) != len(row):
-        raise ValueError("pub: підсумок не того виду")
-    return found
-
-
 def _page(path: str, title: frame.Title, body: list[str], head: str, lastmod: date) -> Page:
     html = frame.document(title, "\n".join(body) + "\n", index=True, head=frame.canonical(path) + head, path=path)
     return Page(path, html.encode("utf-8"), (), INDEX, lastmod)
 
 
-def _home(points: int, countries: int, ideas: int, kinds: list[str], lastmod: date) -> Page:
-    def num(value: int) -> Num:
-        return Num(value, 0, COUNT_HI)
-
+def _home(lastmod: date) -> Page:
     lines = [
         f"<h1>{frame.word('site.title')}</h1>",
         f"<p>{frame.word('site.description')}</p>",
-        f"<p>{frame.word('home.about')}</p>",
-        f"<p>{frame.word('stats.as_of', date=Day(lastmod))}</p>",
-        '<ul class="stats">',
-        f"<li>{frame.word('stats.points', n=num(points))}</li>",
-        f"<li>{frame.word('stats.countries', n=num(countries))}</li>",
-        f"<li>{frame.word('stats.ideas', n=num(ideas))}</li>",
-        "</ul>",
-        f'<p><a class="button" href="{frame.JOIN_PATH}">{frame.word("nav.join")}</a></p>',
-        "<ul>",
-        f"<li>{frame.link(frame.HOW_PATH, frame.word('nav.how'))}</li>",
-        f"<li>{frame.link(frame.WORKSHOP_PATH, frame.word('nav.workshop'))}</li>",
-        *(f"<li>{frame.link(KIND_PATHS[kind], frame.word(f'kind.title.{kind}'))}</li>" for kind in kinds),
-        "</ul>",
+        f'<p><a class="button big" href="{frame.JOIN_PATH}">{frame.word("nav.join")}</a></p>',
     ]
     home = SiteLink(frame.HOME_PATH)
     name = frame.Word("site.title")
@@ -116,47 +129,51 @@ def _answer(key: str, **values: frame.Shown) -> list[str]:
     return [f"<h2>{frame.word(f'{key}.q')}</h2>", f"<p>{frame.word(f'{key}.a', **values)}</p>"]
 
 
+def _copy(field: str, key: str, value: str) -> list[str]:
+    """Підпис, поле readonly зі значенням і кнопка «Copy» (`/copy.js`; без скрипту кнопки не видно)."""
+    done = frame.word("join.copied")
+    return [
+        '<p class="copy">',
+        f'<label for="{field}">{frame.word(key)}</label>',
+        f'<input id="{field}" type="text" readonly value="{escape(value, quote=True)}">',
+        f'<button type="button" data-copy="{field}" data-done="{done}" hidden>{frame.word("join.copy")}</button>',
+        "</p>",
+    ]
+
+
 def _join(lastmod: date) -> Page:
     trail, head = frame.crumbs([(frame.Word("crumb.home"), frame.HOME_PATH), (frame.Word("join.heading"), None)])
-    lines = [
-        trail,
-        f"<h1>{frame.word('join.heading')}</h1>",
-        f"<p>{frame.word('join.lead')}</p>",
-        f"<p>{frame.word('join.address', address=frame.Mono(Link(MCP_PATH)))}</p>",
+    lines = [trail, f"<h1>{frame.word('join.heading')}</h1>"]
+    lines += [
+        f'<p><a class="button" href="{escape(target, quote=True)}">{frame.word(key)}</a></p>'
+        for key, target in install_links()
     ]
-    for name in JOIN_QUESTIONS:
-        lines += _answer(f"join.{name}")
-        guide = escape(GUIDES[name], quote=True)
-        lines.append(f'<p><a href="{guide}">{frame.word(f"join.{name}.guide")}</a></p>')
-    lines += _answer("join.passkey")
-    lines += _answer("join.get", notice=Fixed("member_text.notice"))
-    title = frame.Title(frame.Word("join.heading").text, frame.Word("join.lead").text)
+    values = {"openclaw": openclaw_line(), "address": Link(MCP_PATH).url}
+    for field, key in COPY_FIELDS:
+        lines += _copy(field, key, values[field])
+    head += f'<script src="{frame.COPY_PATH}" defer></script>\n'
+    title = frame.Title(frame.Word("join.heading").text, frame.Word("site.description").text)
     return _page(frame.JOIN_PATH, title, lines, head, lastmod)
 
 
-HOW_QUESTIONS = ("poi", "public", "marked", "intro", "decide", "leave")
+NOTICED = ("get", "marked")
+HOW_QUESTIONS = ("poi", "public", "connect", "get", "marked", "intro", "decide", "leave")
 
 
 def _how(lastmod: date) -> Page:
     trail, head = frame.crumbs([(frame.Word("crumb.home"), frame.HOME_PATH), (frame.Word("how.heading"), None)])
     lines = [trail, f"<h1>{frame.word('how.heading')}</h1>"]
     for name in HOW_QUESTIONS:
-        values: dict[str, frame.Shown] = {"notice": Fixed("member_text.notice")} if name == "marked" else {}
+        values: dict[str, frame.Shown] = {"notice": Fixed("member_text.notice")} if name in NOTICED else {}
         lines += _answer(f"how.{name}", **values)
     title = frame.Title(frame.Word("how.heading").text, frame.Word("how.poi.a").text)
     return _page(frame.HOW_PATH, title, lines, head, lastmod)
 
 
-def pages(tx: Connection, day: date, lastmods: Mapping[str, tuple[date, str]], probe: bool = False) -> list[Page]:
-    """Головна, `/join` і `/how-it-works` зі знімка `pub` (`probe` — з картками перевірочних вітрин)."""
-    points, countries = _count(tx, "SELECT count(*), count(DISTINCT country) FROM card WHERE %s OR NOT probe", (probe,))
-    (ideas,) = _count(tx, "SELECT count(*) FROM idea", ())
-    present = {
-        str(row[0]) for row in tx.execute("SELECT DISTINCT kind FROM card WHERE %s OR NOT probe", (probe,)).fetchall()
-    }
-    kinds = [kind for kind in KIND_PATHS if kind in present]
+def pages(day: date, lastmods: Mapping[str, tuple[date, str]]) -> list[Page]:
+    """Головна, `/join` і `/how-it-works` — лише слова й адреси сервера."""
     return [
-        dated(frame.HOME_PATH, lambda lastmod: _home(points, countries, ideas, kinds, lastmod), day, lastmods),
+        dated(frame.HOME_PATH, _home, day, lastmods),
         dated(frame.JOIN_PATH, _join, day, lastmods),
         dated(frame.HOW_PATH, _how, day, lastmods),
     ]

@@ -12,11 +12,12 @@
 `<meta name="robots" content="noindex">`, коли сторінка не `index` або `SITE_INDEX` порожнє (до картки 70 —
 увесь сайт), `<title>` — `page.title` з `title`, `head` (canonical і JSON-LD — картка 66), `/site.css` і `<main>` з
 тілом, тоді `<footer>` на кожній сторінці — `report(path)`, `nav.terms` (`/terms`), `nav.privacy` (`/privacy`)
-(картка 69), тоді `nav.join` (`/join`), `nav.how` (`/how-it-works`), `nav.workshop` (`/workshop`) (картка 68). `title` — або рядок, уже складений `word` (без description), або
+(картка 69), тоді `nav.join` (`/join`; на головній немає — там кнопка, картка 77), `nav.how` (`/how-it-works`), `nav.workshop`
+(`/workshop`) (картка 68). `title` — або рядок, уже складений `word` (без description), або
 `Title(title, description, whole=False)` (картка 66 — `jobs/site/card.py: title`; сторінка виду, картка 67, — з
 `Word.text`; головна, `/join`, `/how-it-works` і Майстерня, картка 68, — `<h1>` і перший абзац): `<title>` —
 `page.title` з `Title.title` (`whole` — сам `Title.title`, без повтору назви сайту: головна),
-`<meta name="description">` — `Title.description`, обидва екрановано тут. Скриптів, форм і inline-стилів немає;
+`<meta name="description">` — `Title.description`, обидва екрановано тут. Форм і inline-стилів немає; скрипт — лише `/copy.js` на `/join` (картка 77);
 `<script type="application/ld+json">` — дані, не скрипт (CSP їх не блокує). `notice()` — речення сервера `member_text.notice` під текстом учасника,
 `<p class="notice">`. `link(path, text)` — посилання на наш шлях з уже складеним словом; `crumbs(steps)` —
 `<nav aria-label="Breadcrumb">` і BreadcrumbList (`ld`) з кроків (назва — `Word` чи `Label`, шлях — останній без
@@ -46,6 +47,8 @@ type Shown = Label | Code | Id | Day | Num | tuple[Label, ...] | Word | Fixed | 
 
 STYLE_PATH = "/site.css"
 STYLE = (Path(__file__).parent / "static" / "site.css").read_bytes()
+COPY_PATH = "/copy.js"
+COPY = (Path(__file__).parent / "static" / "copy.js").read_bytes()
 SCHEMA = "https://schema.org"
 TYPES = frozenset({"ProfilePage", "Person", "BreadcrumbList", "ListItem", "WebSite", "Organization"})
 HOME_PATH = "/"
@@ -230,9 +233,13 @@ def report(path: str | None) -> str:
 
 
 def _footer(path: str | None) -> str:
-    """Підвал кожної сторінки: «Report this page», Terms, Privacy, тоді `/join`, `/how-it-works` і Майстерня."""
+    """Підвал кожної сторінки: «Report this page», Terms, Privacy, тоді `/join`, `/how-it-works` і Майстерня; на
+    головній — без `/join`: там велика кнопка (картка 77)."""
+    shown_links = [
+        (key, target) for key, target in (*LEGAL, *FOOTER) if not (path == HOME_PATH and target == JOIN_PATH)
+    ]
     items = f"<li>{report(path)}</li>"
-    items += "".join(f"<li>{link(target, word(key))}</li>" for key, target in (*LEGAL, *FOOTER))
+    items += "".join(f"<li>{link(target, word(key))}</li>" for key, target in shown_links)
     return f"<footer>\n<ul>{items}</ul>\n</footer>\n"
 
 

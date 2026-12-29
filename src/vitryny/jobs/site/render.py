@@ -30,7 +30,7 @@ JSON-LD (`frame.ld`): ProfilePage (`name` — `card.heading`, `dateModified` —
 іншої вітрини зі схожістю за змістом від `DUPLICATE_MIN` (0–100, як у `search`); інакше `index`. Сторінка є на сайті в
 обох випадках. Збій Agent Retrieval — `RetrievalFailed`: запуск нічого не викладає, наступний повторить.
 
-`static()` — `/site.css` (`static/site.css`) і `/404` (`missing.title`, `missing.line`; Hosting віддає `404.html` на
+`static()` — `/site.css` (`static/site.css`), `/copy.js` (`static/copy.js`, кнопки «Copy» на `/join`, картка 77) і `/404` (`missing.title`, `missing.line`; Hosting віддає `404.html` на
 кожну адресу, якої немає).
 
 Сторінка виду (картка 67; Docs/architecture.md, «Сторінки видів») — `kind_pages(tx, kinds, day, lastmods, probe)`: на
@@ -91,7 +91,7 @@ from vitryny.settings.start import (
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-RENDER = 6
+RENDER = 7
 TRUST_HI = 2**31 - 1  # `trust.value` — integer бази (`rep/trust.py: TRUST_HI`)
 INDEX = "index"
 NOINDEX = "noindex"
@@ -441,13 +441,14 @@ def pages(tx: Connection, cards: Iterable[str], day: date, lastmods: Mapping[str
 
 
 def static() -> list[Page]:
-    """Службові файли: стиль і сторінка 404; дата — сьогодні (UTC), у байтах її немає."""
+    """Службові файли: стиль, скрипт «Copy» і сторінка 404; дата — сьогодні (UTC), у байтах її немає."""
     today = datetime.now(UTC).date()
     title = frame.word("missing.title")
     body = f"<h1>{title}</h1>\n<p>{frame.word('missing.line')}</p>\n"
     missing = frame.document(title, body, index=False).encode("utf-8")
     return [
         Page(frame.STYLE_PATH, frame.STYLE, (), NOINDEX, today),
+        Page(frame.COPY_PATH, frame.COPY, (), NOINDEX, today),
         Page(MISSING_PATH, missing, (), NOINDEX, today),
     ]
 

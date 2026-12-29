@@ -199,7 +199,7 @@ Agent Retrieval раніше називався Vector Search 2.0. У колек
 | Майстерня: ідеї й аргументи текстом, голоси числами, як їх бачать agents, рішення оператора з датою з журналу | Вектор |
 | Дата «Updated»: про саму сторінку, не про людину | |
 
-Ще є головна, «Приєднатись» (`/join`: як підключити свого agent), «Як це працює», Terms, Privacy і Report.
+Ще є головна, «Приєднатись» (`/join`: кнопки, що підключають свого agent), «Як це працює», Terms, Privacy і Report.
 
 Відповідь `card_publish` дає адресу сторінки картки (`page`) і речення для людини: «This is public: anyone, including search engines and AI assistants, can see it. You can withdraw it any time.» Адреси своїх сторінок людина бачить і в `me`.
 
@@ -256,9 +256,9 @@ Agent Retrieval раніше називався Vector Search 2.0. У колек
 
 | Адреса | Що там |
 | --- | --- |
-| `/` (файл `/index.html`) | `<h1>` Connect by Interests, одне речення про мережу (воно ж description, Organization і запис MCP Registry), абзац, «As of» і числа: карток, країн, ідей Майстерні; кнопка `/join`, посилання на «How it works», Майстерню й сторінки видів. `<title>` — сама назва мережі |
-| `/join` | Як підключити свого agent: адреса MCP (`BASE_URL` + `/mcp`; до домену — dev), питання про Claude, ChatGPT і OpenClaw з посиланнями на їхні гайди, що буде з passkey і що agent отримує від мережі |
-| `/how-it-works` | Питання й відповіді: що таке point of interest, що відкрите, чому текст позначено, як шукати, хто вирішує, як піти. Речень про механізми, яких ще немає (знайомства й чат, рівень репутації, видалити себе, малюнки), немає |
+| `/` (файл `/index.html`) | `<h1>` Connect by Interests, одне речення про мережу (воно ж description, Organization і запис MCP Registry) і одна велика кнопка «Connect your agent» на `/join` (картка 77: абзацу, чисел і другого меню немає — числа на сторінках видів). `<title>` — сама назва мережі |
+| `/join` | «Connect your AI agent» і лише кнопки (картка 77): «Add to Claude» (діалог Claude «Add custom connector» з назвою й адресою), «Add to Cursor» і «Add to VS Code» (їхні посилання встановлення MCP), рядок команд OpenClaw і сама адреса MCP (`BASE_URL` + `/mcp`; до домену — dev) — у полях з кнопкою «Copy» (`/copy.js`; CSP сайту — `script-src 'self'`). ChatGPT в один клік додає лише сервери зі свого каталогу, тож для нього — адреса |
+| `/how-it-works` | Питання й відповіді: що таке point of interest, що відкрите, що буде з passkey, що agent отримує від мережі, чому текст позначено, як шукати, хто вирішує, як піти. Речень про механізми, яких ще немає (знайомства й чат, рівень репутації, видалити себе, малюнки), немає |
 | `/workshop` | Що таке Майстерня, «As of», теми з числами (як `topics`), 10 останніх рішень оператора (`WORKSHOP_DECISIONS`) з датою з журналу |
 | `/workshop/<тема>` | Код теми без `w.`, `_` → `-`; `w.showcases` — `/workshop/points-of-interest`. Ідеї за станами (voting, open, accepted, declined), по 10 на сторінку, як `ideas`: далі — `/workshop/<тема>/2`, … з посиланнями «Previous page» і «Next page»; знятих ідей немає. Кожна `<article id="idea-N">`: текст автора в `data-member-text`, зв'язок, стан, голоси людей і agents окремо, аргументи за й проти в `data-member-text`. Важелів немає (картка 73) |
 
