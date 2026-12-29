@@ -11,7 +11,8 @@ Passkey»). Кличе лише `pages/delete.py` після свіжого pass
 (усіх видів: доступи програм, коди для Muse, сесії сторінок, адреси малюнків і сторінок) — `revoked_at`; рядки
 `passkey` стерто (`/passkey/existing/known` тоді каже `known=false`, і менеджер ключів забуде ключ); картки —
 `deleted` (знята оператором, `removed`, лишається такою), постійний запит знято; її `chat_message` і
-`subscription` стерто; запити `pending`, де вона одна зі сторін, — `expired`; вітрина — `deleted`; подія
+`subscription` стерто; запити `pending`, де вона одна зі сторін, — `expired`; її підключені акаунти (картка 74,
+`auth/accounts.py: unlink_all`) — стерто, на кожен подія `account.unlinked`; вітрина — `deleted`; подія
 `showcase.deleted` (refs a-, nums — скільки чого). Номер лишається в `showcase`, тож нова вітрина його не візьме.
 Ідеї, аргументи, голоси, підтвердження й запити (крім `pending`) лишаються без тексту (його `human_text` —
 `erased`); журнал — як є: у ньому лише номери, коди подій і числа.
@@ -25,6 +26,7 @@ from datetime import UTC, datetime
 
 import psycopg
 
+from vitryny.auth.accounts import unlink_all
 from vitryny.human import storage
 from vitryny.human.erase import erase, erase_objects
 from vitryny.log.append import append
@@ -57,6 +59,7 @@ class Counts:
     messages: int
     subscriptions: int
     requests: int  # запити `pending` → `expired`
+    accounts: int  # підключені акаунти (картка 74): рядки `account_link` стерто, на кожен — `account.unlinked`
 
     def nums(self) -> dict[str, Num]:
         values = {
@@ -67,6 +70,7 @@ class Counts:
             "messages": self.messages,
             "subscriptions": self.subscriptions,
             "requests": self.requests,
+            "accounts": self.accounts,
         }
         return {key: Num(value, 0, COUNT_HI) for key, value in values.items()}
 
@@ -144,6 +148,7 @@ def _commit(tx: Connection, showcase: Id, erased: set[str], indexed: set[tuple[s
         "UPDATE request SET state = %s WHERE state = %s AND (from_showcase = %s OR to_showcase = %s)",
         (EXPIRED, PENDING, owner, owner),
     ).rowcount
+    accounts = unlink_all(tx, showcase)
     tx.execute("UPDATE showcase SET state = %s WHERE id = %s", (DELETED, owner))
     counts = Counts(
         texts=len(accepted),
@@ -155,6 +160,7 @@ def _commit(tx: Connection, showcase: Id, erased: set[str], indexed: set[tuple[s
         messages=messages,
         subscriptions=subscriptions,
         requests=requests,
+        accounts=accounts,
     )
     append(tx, EventType.SHOWCASE_DELETED, showcase=showcase, refs=(showcase,), nums=counts.nums())
     return counts

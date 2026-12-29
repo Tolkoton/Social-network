@@ -54,6 +54,11 @@ English-колонки Docs/page-words.md, «Сторінки відмов (ст
 Docs/page-words.md (у чернетці — пропозиція): екран після видалення `delete.done` і `delete.done_line`, рядки
 свіжого ключа `signin.cancel`, `signin.absence`, `signin.expired`, кнопка `login.existing` і сторінки відмов
 `refusal.state.*`, `refusal.fault.*`. `{n}` — число.
+`accounts.*` і `apps.accounts` — сторінка `/accounts` «Connected accounts» (картка 74) і посилання на неї з «Your
+apps»: слова дослівно з картки 74 (власник 2026-12-28 про підключення GitHub, LinkedIn, Facebook і Instagram;
+Docs/answers.md): `accounts.title`, `accounts.connect_*`, `accounts.connected`, `accounts.unavailable`,
+`accounts.taken`, `accounts.refused`; назви сервісів `accounts.name_*` — їхні власні назви. Кнопка відключення —
+`apps.off` з aria-label `apps.off_label`.
 """
 
 WORDS: dict[str, str] = {
@@ -189,4 +194,18 @@ WORDS: dict[str, str] = {
     "refusal.state.line": "Try later or ask in the chat.",
     "refusal.fault.title": "Something broke on our side",
     "refusal.fault.line": "Please try later.",
+    "accounts.title": "Connected accounts",
+    "apps.accounts": "Connected accounts",
+    "accounts.name_github": "GitHub",
+    "accounts.name_linkedin": "LinkedIn",
+    "accounts.name_facebook": "Facebook",
+    "accounts.name_instagram": "Instagram",
+    "accounts.connect_github": "Connect GitHub",
+    "accounts.connect_linkedin": "Connect LinkedIn",
+    "accounts.connect_facebook": "Connect Facebook",
+    "accounts.connect_instagram": "Connect Instagram (professional accounts only)",
+    "accounts.connected": "Connected",
+    "accounts.unavailable": "Not available yet",
+    "accounts.taken": "This account is already connected to another member.",
+    "accounts.refused": "Not connected.",
 }

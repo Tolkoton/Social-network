@@ -102,7 +102,10 @@ TEXTS: dict[str, str] = {
     "tool.me.description": (
         "Your member number (field showcase, a-…), days since joining and your cards: number (c-…), kind, state,"
         " until (the last day it is shown) and, for active cards, page (its public web page). Takes no input."
-        " A card the operator removed has removed_for: illegal, terms or age."
+        " A card the operator removed has removed_for: illegal, terms or age. accounts lists the services the person"
+        " has connected to show they are not a bot (github, linkedin, facebook, instagram); accounts_url is the page"
+        " where the person connects them with their passkey. Give that link to the person; you cannot connect an"
+        " account yourself."
     ),
     "tool.my_page.name": "my_page",
     "tool.my_page.description": (

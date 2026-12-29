@@ -23,6 +23,17 @@ SCHEDULER_SA = "vitryny-scheduler@vitryny-dev-481925.iam.gserviceaccount.com"
 # Змінна середовища → назва секрету в Secret Manager. Значень тут немає.
 [secrets]
 SIGNING_KEY = "vitryny-dev-signing-key"
+# Підключені акаунти (картка 74, deploy/011-accounts.md): ID і секрети програм у сервісах і LINK_KEY. ID — не секрет,
+# але значень у git немає, тож і вони — із Secret Manager. Порожнє *_CLIENT_ID / *_APP_ID — «Not available yet».
+GITHUB_CLIENT_ID = "vitryny-dev-github-client-id"
+GITHUB_CLIENT_SECRET = "vitryny-dev-github-client-secret"
+LINKEDIN_CLIENT_ID = "vitryny-dev-linkedin-client-id"
+LINKEDIN_CLIENT_SECRET = "vitryny-dev-linkedin-client-secret"
+META_APP_ID = "vitryny-dev-meta-app-id"
+META_APP_SECRET = "vitryny-dev-meta-app-secret"
+INSTAGRAM_APP_ID = "vitryny-dev-instagram-app-id"
+INSTAGRAM_APP_SECRET = "vitryny-dev-instagram-app-secret"
+LINK_KEY = "vitryny-dev-link-key"
 
 # До Google vn іде як vitryny-ops (impersonation, без ключів). IAM-користувача бази для нього немає:
 # у базу vn ходить з DATABASE_URL у .env.

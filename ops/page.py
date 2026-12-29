@@ -185,7 +185,7 @@ def _deleted(showcase: str | None, after: int) -> int:
     print(f"стерто: текст картки {words}, малюнок {images}, інший текст {other}, картка {deleted}")
     print(
         "у події: "
-        + ", ".join(f"{key} {nums.get(key)}" for key in ("texts", "cards", "tokens", "passkeys", "messages", "subscriptions", "requests"))
+        + ", ".join(f"{key} {nums.get(key)}" for key in ("texts", "cards", "tokens", "passkeys", "messages", "subscriptions", "requests", "accounts"))
     )
     left_objects = left_indexed = 0
     try:

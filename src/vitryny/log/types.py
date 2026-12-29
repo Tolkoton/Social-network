@@ -13,8 +13,9 @@ class EventType(StrEnum):
     CLIENT_DISCONNECTED = "client.disconnected"  # людина вимкнула програму на «Your apps»; showcase: a-; refs: a-, k-
     # людина видалила себе з мережі свіжим passkey (сторінка `/showcase/delete`, картка 56): тексти стерто подіями
     # text.erased поруч, token відкликано, рядки passkey, chat_message і subscription стерто, картки — deleted
-    # (крім removed), запити pending з нею — expired, вітрина — deleted; showcase: a-; refs: a-; nums — скільки чого:
-    # texts (стерто текстів і малюнків), cards, tokens, passkeys, messages, subscriptions, requests. Тексту немає
+    # (крім removed), запити pending з нею — expired, підключені акаунти стерто подіями account.unlinked поруч (картка
+    # 74), вітрина — deleted; showcase: a-; refs: a-; nums — скільки чого: texts (стерто текстів і малюнків), cards,
+    # tokens, passkeys, messages, subscriptions, requests, accounts (з картки 74). Тексту немає
     SHOWCASE_DELETED = "showcase.deleted"
     # vn local backdate token зсунув last_seen token програми vn (refs: a-, k-) чи vn local backdate showcase —
     # created_at вітрини (refs: a-; codes: backdate.showcase) чи vn local backdate card — created_at і expires_at
@@ -103,3 +104,10 @@ class EventType(StrEnum):
     # rejected, size, format, fault (збій Google, рядка немає) чи token (адреса вже використана, прострочена чи картка
     # вже не active)
     UPLOAD_USED = "upload.used"
+    # людина підключила зовнішній акаунт на сторінці `/accounts` (картка 74); showcase: a-; codes — порядок сталий:
+    # сервіс (github, linkedin, facebook, instagram), key (HMAC-SHA256 hex від `сервіс:номер` секретом LINK_KEY).
+    # Номера акаунта в сервісі, імені й token у журналі немає
+    ACCOUNT_LINKED = "account.linked"
+    # людина відключила акаунт на `/accounts` чи видалила себе (`showcase.deleted` поруч, картка 56); showcase: a-;
+    # codes — ті самі: сервіс, key
+    ACCOUNT_UNLINKED = "account.unlinked"

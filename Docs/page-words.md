@@ -105,6 +105,20 @@
 | Друга кнопка (обведена) | Додати ключ доступу на іншому пристрої | Add a passkey on another device | погоджено 2026-12-27 (канва); гайд: Google (той самий) |
 | Посилання внизу | Видалити мене з Мережі вітрин | Remove me from Connect by Interests | погоджено 2026-12-27 (канва); гайд: https://developer.apple.com/design/human-interface-guidelines/managing-accounts |
 
+## Підключені акаунти (`/accounts`, картка 74)
+
+Окрема сторінка під ключем; посилання на неї — з «Мої програми» окремим рядком над «Видалити мене…». Рядок на кожен сервіс: назва жирним, під нею стан. Слова — дослівно з картки 74 (власник 2026-12-28 про GitHub, LinkedIn, Facebook і Instagram, Docs/answers.md).
+
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок і посилання з «Мої програми» | Підключені акаунти | Connected accounts | картка 74 |
+| Назва сервісу в рядку | GitHub / LinkedIn / Facebook / Instagram | GitHub / LinkedIn / Facebook / Instagram | власні назви сервісів |
+| Кнопка (головна), не підключено | Підключити GitHub / LinkedIn / Facebook / Instagram (лише професійні акаунти) | Connect GitHub / Connect LinkedIn / Connect Facebook / Connect Instagram (professional accounts only) | картка 74 (Meta з 4 грудня 2024 відкриває стороннім сайтам лише професійні акаунти Instagram) |
+| Підключено | Підключено + обведена кнопка «Вимкнути» (aria-label «Вимкнути `{сервіс}`») | Connected + Disconnect (aria-label “Disconnect `{service}`”) | картка 74; кнопка — та сама, що в «Мої програми» |
+| Сервіс ще не ввімкнено (без кнопки) | Ще недоступно | Not available yet | картка 74 |
+| Цей акаунт уже в іншого учасника (згори, рядок стану) | Цей акаунт уже підключено до іншого учасника. | This account is already connected to another member. | картка 74 |
+| Сервіс відмовив чи людина скасувала (згори, рядок стану) | Не підключено. | Not connected. | картка 74 |
+
 ## Видалити мене з Мережі вітрин (окрема сторінка під ключем)
 
 | Де | Слова | English | Звідки |

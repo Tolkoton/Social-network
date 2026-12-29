@@ -20,7 +20,9 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); тим самим passkey — сторінки під ключем (картка 18):
 `/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
 сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
-`/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає) і
+`/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає),
+`/accounts` (картка 74, `_accounts`: мітки в cookie, `form`, назві сервісу, `code`, `state`, `error` повернення від
+сервісу й невідомому полі, з сесією й без; доброго підключення немає) і
 `/showcase/delete/options` та `/showcase/delete` (картка 56, `_delete`: мітки в полях підписаної форми `form` і
 позначці `confirm`, у `ceremony`, `credential` і його полях, у cookie й невідомому полі, зі свіжим підписом і без
 сесії — кожен виклик відмова, доброго видалення немає); далі вхід через
@@ -757,7 +759,12 @@ def _signin(state: _Run, path: Path) -> str:
     apps = state.send(target, "GET", "/agents", headers=session)
     if apps.status_code != 200:
         return "/agents із сесією — не 200"
-    return _add(state, apps, session) or _off(state, apps, session) or _delete(state, session, path)
+    return (
+        _add(state, apps, session)
+        or _off(state, apps, session)
+        or _accounts(state, apps, session)
+        or _delete(state, session, path)
+    )
 
 
 def _add(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
@@ -810,6 +817,44 @@ def _off(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
     state.send(target, "POST", "/agents/off", data=extra, headers=session)
     state.send(target, "POST", "/agents/off", data={"client": state.mark(target, "client (без сесії)"), "form": form})
     state.send(target, "POST", "/agents/off", data={"client": client, "form": state.mark(target, "form (без сесії)")})
+    return ""
+
+
+def _accounts(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str:
+    """Підключені акаунти (картка 74): `GET /accounts` з міткою в cookie і невідомому полі, тоді із сесією;
+    `POST /accounts/github` і `POST /accounts/github/off` з міткою в `form` і невідомому полі, з сесією й без, і
+    з міткою замість сервісу; `GET /accounts/github/callback` з міткою в `code`, `state`, `error`,
+    `error_description` і невідомому полі, з сесією й без, і з міткою замість сервісу. Печатка `form` — та сама, що
+    в кнопки «Disconnect» сторінки «Your apps» (номер вітрини й час). Доброго підключення немає: без програм у
+    сервісах (deploy/011) його й не буде, а з ними — потрібна людина в сервісі."""
+    target = "/accounts"
+    name = session["Cookie"].partition("=")[0]
+    state.send(target, "GET", "/accounts", headers={"Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    state.send(target, "GET", "/accounts", params={state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле")}, headers=session)
+    page = state.send(target, "GET", "/accounts", headers=session)
+    if page.status_code != 200:
+        return "/accounts із сесією — не 200"
+    form = dict(_OFF_FIELD.findall(apps.text)).get("form", "")
+    for path in ("/accounts/github", "/accounts/github/off"):
+        target = path
+        state.send(target, "POST", path, data={"form": state.mark(target, "form")}, headers=session)
+        unknown = state.mark(target, "невідоме поле (назва)")
+        state.send(target, "POST", path, data={"form": form, unknown: state.mark(target, "невідоме поле (значення)")}, headers=session)
+        state.send(target, "POST", path, data={"form": state.mark(target, "form (без сесії)")})
+        state.send(target, "POST", path, data={"form": form})
+        state.send(target, "POST", path, data={"form": form}, headers=session)
+    target = "/accounts/СЕРВІС"
+    state.send(target, "POST", "/accounts/" + state.mark(target, "сервіс"), data={"form": form}, headers=session)
+    state.send(target, "POST", "/accounts/" + state.mark(target, "сервіс (off)") + "/off", data={"form": form}, headers=session)
+    state.send(target, "GET", "/accounts/" + state.mark(target, "сервіс (callback)") + "/callback", headers=session)
+    target = "/accounts/github/callback"
+    callback = "/accounts/github/callback"
+    for key in ("code", "state", "error", "error_description"):
+        params = {"code": "x", "state": "x", key: state.mark(target, key)}
+        state.send(target, "GET", callback, params=params, headers=session)
+    unknown = state.mark(target, "невідоме поле (назва)")
+    state.send(target, "GET", callback, params={unknown: state.mark(target, "невідоме поле")}, headers=session)
+    state.send(target, "GET", callback, params={"code": state.mark(target, "code (без сесії)"), "state": state.mark(target, "state (без сесії)")})
     return ""
 
 

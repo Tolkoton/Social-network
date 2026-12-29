@@ -39,7 +39,7 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import agents, chat, delete, frame, login, muse, view
+from vitryny.pages import accounts, agents, chat, delete, frame, login, muse, view
 from vitryny.pages import session as page_session
 from vitryny.retrieval.client import RetrievalFailed
 from vitryny.settings.start import ARMOR_MAX_IMAGE_BYTES
@@ -195,6 +195,28 @@ async def apps_off(request: Request) -> Response:
     """Вимкнути програму вітрини сесії: 303 на `/agents`, сторінка входу `token` чи відмова `absence` (400)."""
     body = await request.body()
     return await run_in_threadpool(agents.off, request, body)
+
+
+async def accounts_page(request: Request) -> Response:
+    """«Connected accounts» (картка 74): без сесії — 302 на `/signin?next=/accounts`."""
+    return await run_in_threadpool(accounts.page, request)
+
+
+async def accounts_connect(request: Request) -> Response:
+    """Підключити сервіс: 303 на authorize сервісу чи на `/accounts`, вхід `token` чи 404 `absence`."""
+    body = await request.body()
+    return await run_in_threadpool(accounts.connect, request, str(request.path_params["provider"]), body)
+
+
+async def accounts_callback(request: Request) -> Response:
+    """Повернення від сервісу: 303 на `/accounts` чи сторінка `taken` (409) / `refused` (400)."""
+    return await run_in_threadpool(accounts.callback, request, str(request.path_params["provider"]))
+
+
+async def accounts_off(request: Request) -> Response:
+    """Відключити сервіс: 303 на `/accounts`, вхід `token` чи відмова `absence`."""
+    body = await request.body()
+    return await run_in_threadpool(accounts.off, request, str(request.path_params["provider"]), body)
 
 
 async def delete_page(request: Request) -> Response:
@@ -420,6 +442,10 @@ ROUTES: list[BaseRoute] = [
     Route("/agents", apps_page, methods=["GET"]),
     Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),
+    Route("/accounts", accounts_page, methods=["GET"]),
+    Route("/accounts/{provider}", accounts_connect, methods=["POST"]),
+    Route("/accounts/{provider}/callback", accounts_callback, methods=["GET"]),
+    Route("/accounts/{provider}/off", accounts_off, methods=["POST"]),
     Route("/showcase/delete", delete_page, methods=["GET"]),
     Route("/showcase/delete/options", delete_options, methods=["POST"]),
     Route("/showcase/delete", delete_showcase, methods=["POST"]),

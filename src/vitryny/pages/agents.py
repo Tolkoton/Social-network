@@ -29,7 +29,8 @@ token цієї програми — сторінка відмови 400 `absence
 disconnect` (token access, refresh і key програми для цієї вітрини відкликано, подія `client.disconnected`) і 303 на
 `/agents`.
 
-Унизу — посилання окремим рядком «Remove me from Connect by Interests» (`apps.delete`) на сторінку підтвердження
+Унизу — посилання окремим рядком «Connected accounts» (`apps.accounts`) на `/accounts` (картка 74,
+`pages/accounts.py`), під ним окремим рядком «Remove me from Connect by Interests» (`apps.delete`) на сторінку підтвердження
 `/showcase/delete` (картка 56, `pages/delete.py`).
 """
 
@@ -155,6 +156,7 @@ def _page(owner: Id, code: str | None, status: int) -> HTMLResponse:
             '<input type="hidden" name="credential" value="">',
             "</form>",
         ]
+    lines.append(f'<p class="alone"><a href="/accounts">{frame.word("apps.accounts")}</a></p>')
     lines.append(f'<p class="alone"><a href="/showcase/delete">{frame.word("apps.delete")}</a></p>')
     if found or adding is not None:
         lines.append('<script src="/static/apps.js"></script>')

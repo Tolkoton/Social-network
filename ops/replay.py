@@ -6,6 +6,7 @@ Token, passkey і ключі не відтворюються: з token бере�
 Нова таблиця стану — новий обробник і нове порівняння тут.
 """
 
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -54,6 +55,8 @@ _MET = frozenset({"yes", "no"})  # codes request.confirmed (картка 54)
 _REASON = "reason"  # призначення тексту підсумку (`meet/confirm.py: PURPOSE`)
 _DELETED = "deleted"  # стан вітрини й карток після showcase.deleted (картка 56)
 _REQUEST_EXPIRED = "expired"  # запит pending, коли одну зі сторін видалено (картка 56)
+_PROVIDERS = frozenset({"github", "linkedin", "facebook", "instagram"})  # codes account.linked (картка 74): сервіс
+_LINK_KEY = re.compile(r"[0-9a-f]{64}")  # codes account.linked: key — HMAC-SHA256 hex
 
 
 @dataclass(frozen=True)
@@ -183,6 +186,12 @@ class ChatMessage:
     at: datetime
 
 
+@dataclass(frozen=True)
+class AccountLink:
+    key: str
+    at: datetime
+
+
 @dataclass
 class State:
     events: int = 0
@@ -202,6 +211,8 @@ class State:
     # (r-, a- сторони) → чи відбулося, h- підсумку, лайк, час (картка 54)
     confirmations: dict[tuple[str, str], Confirmation] = field(default_factory=dict)
     likes: set[tuple[str, str]] = field(default_factory=set)  # (r-, a- того, хто вподобав) з acquaintance.liked
+    # (a-, сервіс) → key і час (картка 74): підключені акаунти
+    links: dict[tuple[str, str], AccountLink] = field(default_factory=dict)
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -659,6 +670,9 @@ def _showcase_deleted(state: State, event: Event) -> None:
     if any(text.showcase == number and text.state == "accepted" for text in state.texts.values()):
         _bad(state, event, "текст вітрини не стерто")
         return
+    if any(showcase == number for showcase, _ in state.links):
+        _bad(state, event, "акаунти вітрини не відключено")  # account.unlinked іде перед showcase.deleted (картка 74)
+        return
     found.state = _DELETED
     cards = 0
     for card in state.cards.values():
@@ -871,6 +885,51 @@ def _acquaintance_liked(state: State, event: Event) -> None:
     state.likes.add((number, sides[0]))
 
 
+def _link_codes(state: State, event: Event) -> tuple[str, str, str] | None:
+    """(a-, сервіс, key) з account.linked чи account.unlinked; не такі — розбіжність і None."""
+    if event.showcase is None or len(event.codes) != 2:
+        _bad(state, event, "без showcase чи codes не сервіс і key")
+        return None
+    provider, key = event.codes
+    if provider not in _PROVIDERS or _LINK_KEY.fullmatch(key) is None:
+        _bad(state, event, "codes не сервіс і key")
+        return None
+    return event.showcase, provider, key
+
+
+def _account_linked(state: State, event: Event) -> None:
+    """Підключено акаунт (картка 74): showcase — вітрина, `active`; codes — сервіс, key. У вітрини ще немає акаунта
+    цього сервісу, а цей акаунт (сервіс, key) — ні в кого. Новий рядок account_link."""
+    found = _link_codes(state, event)
+    if found is None:
+        return
+    showcase, provider, key = found
+    owner = state.showcases.get(showcase)
+    if owner is None or owner.state != _CREATED_STATE:
+        _bad(state, event, "вітрини немає чи вона не active")
+        return
+    if (showcase, provider) in state.links:
+        _bad(state, event, "сервіс у вітрини вдруге")
+        return
+    if any(name == provider and link.key == key for (_, name), link in state.links.items()):
+        _bad(state, event, "акаунт уже в іншої вітрини")
+        return
+    state.links[(showcase, provider)] = AccountLink(key, event.at)
+
+
+def _account_unlinked(state: State, event: Event) -> None:
+    """Відключено акаунт (картка 74; і при showcase.deleted): рядок (вітрина, сервіс) з тим самим key є — стерто."""
+    found = _link_codes(state, event)
+    if found is None:
+        return
+    showcase, provider, key = found
+    link = state.links.get((showcase, provider))
+    if link is None or link.key != key:
+        _bad(state, event, "такого акаунта у вітрини немає")
+        return
+    del state.links[(showcase, provider)]
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -911,6 +970,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.TEXT_REMOVED: _text_removed,
     EventType.UPLOAD_ISSUED: _nothing,  # адреса — token, не відтворюється
     EventType.UPLOAD_USED: _upload_used,
+    EventType.ACCOUNT_LINKED: _account_linked,
+    EventType.ACCOUNT_UNLINKED: _account_unlinked,
 }
 
 
@@ -1263,6 +1324,21 @@ def _confirmations(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _links(conn: Connection, state: State) -> list[Diff]:
+    """Підключені акаунти (картка 74): за (вітрина, сервіс) — key і at."""
+    rows = conn.execute("SELECT showcase, provider, key, at FROM account_link").fetchall()
+    live = {f"{row[0]} {row[1]}": row[2:] for row in rows}
+    known = {f"{showcase} {provider}": found for (showcase, provider), found in state.links.items()}
+    diffs = _presence("account_link", set(known), set(live))
+    for number, expected in sorted(known.items()):
+        if number not in live:
+            continue
+        key, at = live[number]
+        checks = {"key": key == expected.key, "at": _close(at, expected.at)}
+        diffs.extend(Diff("account_link", number, name) for name, same in checks.items() if not same)
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -1278,6 +1354,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _requests,
     _messages,
     _confirmations,
+    _links,
 )
 
 
