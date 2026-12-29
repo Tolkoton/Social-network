@@ -24,6 +24,7 @@ import psycopg
 import uvicorn
 
 from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, upload, vocab
+from ops import page as page_ops
 from vitryny.base import config, ids
 from vitryny.cards import remove as card_remove
 from vitryny.human import storage
@@ -116,7 +117,7 @@ def main() -> None:
     call.add_argument(
         "--page", metavar="ІМ'Я", help="cookie сесії з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json (vn page signin)"
     )
-    page = commands.add_parser("page", help="сторінки під ключем для людей: signin, off")
+    page = commands.add_parser("page", help="сторінки під ключем для людей: signin, off, chat")
     page_commands = page.add_subparsers(dest="page_command", required=True)
     page_signin = page_commands.add_parser(
         "signin",
@@ -134,6 +135,18 @@ def main() -> None:
     )
     page_off.add_argument("--page", required=True, metavar="ІМ'Я", help="сесія з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json")
     page_off.add_argument("--client", required=True, metavar="k-НОМЕР", help="програма, яку вимкнути")
+    page_chat = page_commands.add_parser(
+        "chat",
+        parents=[at],
+        help="GET /chat/r-… під сесією ІМ'Я (vn page signin), форма чату і POST /chat/r-…: коди, «збережено» чи код"
+        " відмови, вердикт Model Armor і скільки повідомлень до й після; тексту не друкує",
+    )
+    page_chat.add_argument("--page", required=True, metavar="ІМ'Я", help="сесія з .cache/vn/ПРОФІЛЬ/pages/ІМ'Я.json")
+    page_chat.add_argument("request", metavar="r-НОМЕР", help="запит accepted, у чаті якого писати")
+    page_chat.add_argument("text", nargs="?", metavar="ТЕКСТ", help="текст повідомлення")
+    page_chat.add_argument(
+        "--probe", type=int, metavar="N", help="текст — приклад N з ops/probes/armor_uk.toml (замість ТЕКСТ)"
+    )
     mcp = commands.add_parser(
         "mcp",
         parents=[at],
@@ -509,6 +522,8 @@ def main() -> None:
         sys.exit(_call(args.at, args.method, args.path, args.param, args.find, args.before, args.page))
     if args.command == "page" and args.page_command == "off":
         sys.exit(_page_off(args.at, args.page, args.client))
+    if args.command == "page" and args.page_command == "chat":
+        sys.exit(_page_chat(args.at, args.page, args.request, args.text, args.probe))
     if args.command == "page":
         sys.exit(_page_signin(args.at, args.passkey, args.next))
     if args.command == "mcp":
@@ -942,6 +957,8 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"слів людей: {len(state.texts)}")
     print(f"версій налаштувань (історія до картки 73): {len(state.settings)}")
     print(f"ідей: {len(state.ideas)}")
+    print(f"запитів: {len(state.requests)}")
+    print(f"повідомлень чату: {len(state.messages)}")
     return 0
 
 
@@ -1252,6 +1269,41 @@ def _page_off(profile: str, name: str, client: str) -> int:
         print(f"код сторінки: {_page_code(sent.text) or 'немає'}")
         return 1
     return 0 if location == config.load().base_url + "/agents" else 1
+
+
+def _page_chat(profile: str, name: str, number: str, text: str | None, probe_n: int | None) -> int:
+    """`vn page chat --page ІМ'Я r-НОМЕР 'ТЕКСТ' | --probe N` (картка 53, `ops/page.py`)."""
+    command = "vn page chat"
+    if (text is None) == (probe_n is None):
+        print(f"{command}: потрібне одне з двох — ТЕКСТ чи --probe N", file=sys.stderr)
+        return 2
+    try:
+        ids.parse("r", number)
+        cookie = _page_cookie(profile, name)
+    except ValueError:
+        print(f"{command}: r-НОМЕР — номер запиту", file=sys.stderr)
+        return 2
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+    if probe_n is not None:
+        try:
+            sample = page_ops.probe_sample(probe_n)
+        except (armor.ProbesRefused, tomllib.TOMLDecodeError) as refused:
+            print(f"{command}: набір не прочитано ({refused})", file=sys.stderr)
+            return 2
+        if sample is None:
+            print(f"{command}: прикладу {probe_n} у наборі немає", file=sys.stderr)
+            return 2
+        print(f"приклад {probe_n}: {sample.lang} {sample.kind}")
+        text = sample.text
+    if text is None:
+        return 2
+
+    def reach(send: Callable[[str], int]) -> int:
+        return _reach(profile, command, send)
+
+    return page_ops.chat(reach, cookie, number, text)
 
 
 def _page_signin(profile: str, key_name: str, next_path: str) -> int:

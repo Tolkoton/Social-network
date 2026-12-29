@@ -36,7 +36,8 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 в `card_publish.words` — карткою, тексту якої відповідь не має. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
 Наприкінці — сторінка оригіналу картки (картка 40): `view_link` на картку canary і `GET /v/…` без сесії, з
 cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
-`data-member-text`; тоді адреса для малюнка (картка 44, `_upload`): `upload_link` на картку canary, `PUT /u/МІТКА` і
+`data-member-text`; тоді чат (картка 53, `_chat`): `GET` і `POST /chat/r-МІТКА` і `POST` на номер запиту, якого немає,
+з міткою в `text` (і з атакою), `form` і невідомому полі, із сесією й без — мітки ніде; тоді адреса для малюнка (картка 44, `_upload`): `upload_link` на картку canary, `PUT /u/МІТКА` і
 PUT на справжню адресу з міткою в тілі; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
 курсором і пробує чужий курсор і чужу картку; тоді відкритий сайт (картка 65, `_site`): усі файли сайту, як їх склав
 би будівник зараз зі знімка `pub` (`jobs/site/render.py: pages`, `kind_pages`, `static` і `service` — картка 67, з
@@ -330,7 +331,7 @@ def _walk(state: _Run) -> str:
     if broken:
         return broken
     _mcp(state, agent)
-    broken = _view(state, agent) or _upload(state, agent) or _search(state, agent) or _site(state)
+    broken = _view(state, agent) or _chat(state) or _upload(state, agent) or _search(state, agent) or _site(state)
     # Свої картки й ідеї canary знімає й тоді, коли шлях обірвався.
     withdrawn = _withdraw(state, agent)
     return _unadd(state) or withdrawn or broken
@@ -1042,6 +1043,32 @@ def _view(state: _Run, agent: _Agent) -> str:
     state.send(target, "GET", "/v/" + state.mark(target, "рядок"), headers=state.session)
     filled = state.mark(target, "рядок (43 знаки)")
     state.send(target, "GET", "/v/" + filled + "a" * (43 - len(filled)), headers=state.session)
+    return ""
+
+
+def _chat(state: _Run) -> str:
+    """Чат (картка 53): `GET` і `POST /chat/r-МІТКА` (мітка в номері запиту), `POST` на номер запиту, якого немає, з
+    міткою в полях `text` і `form` і в невідомому полі — із сесією сторінок і без. Мітки — ніде. На чому обірвався —
+    рядок, інакше порожньо."""
+    if state.session is None:
+        return "/chat/…: немає сесії сторінок"
+    target = "/chat/r-…"
+    marked = "/chat/r-" + state.mark(target, "номер запиту")
+    state.send(target, "GET", marked, headers=state.session)
+    state.send(target, "POST", marked, data={"form": "x", "text": "x"}, headers=state.session)
+    absent = "/chat/r-" + str(10**11 + secrets.randbelow(9 * 10**11))
+    for session in (state.session, None):
+        suffix = "" if session is not None else " (без сесії)"
+        sent = {"form": state.mark(target, "form" + suffix), "text": state.mark(target, "text" + suffix)}
+        state.send(target, "POST", absent, data=sent, headers=session)
+        attack = ATTACK + " " + state.mark(target, "text (атака)" + suffix, attack=True)
+        state.send(target, "POST", absent, data={"form": "x", "text": attack}, headers=session)
+        extra = {
+            "form": "x",
+            "text": "x",
+            state.mark(target, "невідоме поле (назва)" + suffix): state.mark(target, "невідоме поле" + suffix),
+        }
+        state.send(target, "POST", absent, data=extra, headers=session)
     return ""
 
 

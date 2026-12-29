@@ -49,3 +49,17 @@ source_modules =
     vitryny.web
 forbidden_modules =
     vitryny.human.read
+
+[importlinter:contract:chat]
+name = Чат людей (картка 53): жодна tool не читає chat_message — vitryny.meet.chat імпортують лише pages
+type = forbidden
+source_modules =
+    vitryny.mcp
+    vitryny.jobs
+    vitryny.auth
+    vitryny.workshop
+    vitryny.cards
+    vitryny.search
+    vitryny.rep
+forbidden_modules =
+    vitryny.meet.chat

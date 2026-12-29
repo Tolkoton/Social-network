@@ -92,6 +92,7 @@ class HumanText:
     at: datetime
     lang: str | None = None
     card: str | None = None  # картка малюнка (upload.used, картка 44); у текстів — немає
+    purpose: str | None = None  # призначення з codes text.screened (`words` — слова чату, картка 53)
 
 
 @dataclass
@@ -159,6 +160,13 @@ class Request:
     answer_words: str | None = None  # h- причини відповіді, коли вона є
 
 
+@dataclass(frozen=True)
+class ChatMessage:
+    request: str
+    showcase: str
+    at: datetime
+
+
 @dataclass
 class State:
     events: int = 0
@@ -174,6 +182,7 @@ class State:
     votes: dict[tuple[int, str], Vote] = field(default_factory=dict)  # (ідея, a-) → сторона, хто, час
     cards: dict[str, Card] = field(default_factory=dict)  # c- → вітрина, вид, h-, мова тексту, мови, країна, строк, стан
     requests: dict[str, Request] = field(default_factory=dict)  # r- → картки, вітрини, h-, стан, час
+    messages: dict[str, ChatMessage] = field(default_factory=dict)  # h- слів чату → запит, автор, час (картка 53)
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -313,7 +322,8 @@ def _text_screened(state: State, event: Event) -> None:
             _bad(state, event, "призначення без мови")
             return
         lang = after
-    state.texts[number] = HumanText(event.showcase, kind, screened, event.at, lang)
+    purpose = None if at is None else event.codes[at]
+    state.texts[number] = HumanText(event.showcase, kind, screened, event.at, lang, purpose=purpose)
 
 
 def _text_erased(state: State, event: Event) -> None:
@@ -683,6 +693,33 @@ def _request_answered(state: State, event: Event) -> None:
     found.answer_words = words
 
 
+def _chat_posted(state: State, event: Event) -> None:
+    """Повідомлення чату (картка 53): showcase — автор; refs — r-, h-. Запит є й `accepted`, автор — одна з двох
+    сторін; текст — автора, `accepted`, призначення `words`, у чаті ще не був. Новий рядок chat_message."""
+    number, words = _ref(event, "r"), _ref(event, "h")
+    if event.showcase is None or number is None or words is None:
+        _bad(state, event, "без showcase, r- чи h-")
+        return
+    found = state.requests.get(number)
+    if found is None:
+        _bad(state, event, "запиту немає")
+        return
+    if event.showcase not in (found.from_showcase, found.to_showcase):
+        _bad(state, event, "автор не сторона запиту")
+        return
+    if found.state != _REQUEST_ANSWERS["yes"]:
+        _bad(state, event, "запит не accepted")
+        return
+    text = state.texts.get(words)
+    if text is None or text.showcase != event.showcase or text.state != "accepted" or text.purpose != _WORDS:
+        _bad(state, event, "текст не той")
+        return
+    if words in state.messages:
+        _bad(state, event, "повідомлення вдруге")
+        return
+    state.messages[words] = ChatMessage(number, event.showcase, event.at)
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -701,6 +738,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     # картка 76) — як token, не відтворюються
     EventType.REQUEST_SENT: _request_sent,
     EventType.REQUEST_ANSWERED: _request_answered,
+    EventType.CHAT_POSTED: _chat_posted,
     EventType.IDEA_ADDED: _idea_added,
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
     EventType.IDEA_ARGUED: _idea_argued,
@@ -1025,6 +1063,25 @@ def _requests(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _messages(conn: Connection, state: State) -> list[Diff]:
+    """Повідомлення чату (картка 53): за h- слів — request, showcase, at (`id` — bigserial, з журналу не
+    відтворюється)."""
+    rows = conn.execute("SELECT human_text, request, showcase, at FROM chat_message").fetchall()
+    live = {str(row[0]): row[1:] for row in rows}
+    diffs = _presence("chat_message", set(state.messages), set(live))
+    for words, expected in sorted(state.messages.items()):
+        if words not in live:
+            continue
+        request, showcase, at = live[words]
+        checks = {
+            "request": request == expected.request,
+            "showcase": showcase == expected.showcase,
+            "at": _close(at, expected.at),
+        }
+        diffs.extend(Diff("chat_message", words, name) for name, same in checks.items() if not same)
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -1038,6 +1095,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _votes,
     _cards,
     _requests,
+    _messages,
 )
 
 

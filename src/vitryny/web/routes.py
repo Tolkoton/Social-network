@@ -39,7 +39,7 @@ from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
-from vitryny.pages import agents, frame, login, muse, view
+from vitryny.pages import agents, chat, frame, login, muse, view
 from vitryny.pages import session as page_session
 from vitryny.retrieval.client import RetrievalFailed
 from vitryny.settings.start import ARMOR_MAX_IMAGE_BYTES
@@ -214,6 +214,18 @@ async def card_picture_add(request: Request) -> Response:
     return await view.add(request, str(request.path_params["secret"]), body)
 
 
+async def chat_page(request: Request) -> Response:
+    """Чат прийнятого запиту (картка 53): 404 `absence`, без сесії — 302 на `/signin?next=/chat/r-…`, відмова сторони
+    чи стану, із сесією сторони — 200."""
+    return await run_in_threadpool(chat.page, request, str(request.path_params["number"]))
+
+
+async def chat_post(request: Request) -> Response:
+    """Повідомлення в чат (картка 53): тіло — не більше `chat.FORM_MAX` і одного байта."""
+    body = await read_capped(request, chat.FORM_MAX)
+    return await chat.post(request, str(request.path_params["number"]), body)
+
+
 async def upload_put(request: Request) -> Response:
     """`PUT /u/РЯДОК` (картка 44): тіло — файл малюнка; читається не більше межі Model Armor й одного байта."""
     body = await read_capped(request, ARMOR_MAX_IMAGE_BYTES)
@@ -238,6 +250,10 @@ async def read_capped(request: Request, limit: int) -> bytes:
 
 async def signin_script(request: Request) -> Response:
     return page_session.script()
+
+
+async def chat_script(request: Request) -> Response:
+    return chat.script()
 
 
 async def picture_script(request: Request) -> Response:
@@ -374,11 +390,14 @@ ROUTES: list[BaseRoute] = [
     Route("/v/{secret}", card_picture_add, methods=["POST"]),
     Route("/v/{secret}/{h}", card_picture, methods=["GET"]),
     Route("/u/{secret}", upload_put, methods=["PUT"]),
+    Route("/chat/{number}", chat_page, methods=["GET"]),
+    Route("/chat/{number}", chat_post, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/signin.js", signin_script, methods=["GET"]),
     Route("/static/apps.js", apps_script, methods=["GET"]),
     Route("/static/muse.js", muse_script, methods=["GET"]),
     Route("/static/picture.js", picture_script, methods=["GET"]),
+    Route("/static/chat.js", chat_script, methods=["GET"]),
     Route("/static/page.css", page_style, methods=["GET"]),
     Route("/robots.txt", robots, methods=["GET"]),
 ]

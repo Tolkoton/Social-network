@@ -40,6 +40,13 @@ https://trello.com/c/1GPFGroD закрито без вибору; Docs/answers.m
 ARMOR_MAX_IMAGE_MB`). Стани й помилки на тій самій сторінці канва не показала — з English-колонки Docs/page-words.md,
 «Додати малюнок» (у чернетці — пропозиція): `picture.sending`, `picture.received`, `picture.format`, `picture.size`,
 `picture.empty`, `picture.rejection`, `picture.failed`.
+`chat.*` — сторінка чату `/chat/r-…` (картка 53). З канви Es8R5G56igYjR4UjphBcG6, ряд C, Chat (власник 2026-12-27, те
+саме «так», що вище): `chat.title`, `chat.them`, `chat.you`, `chat.label`, `chat.hint`, `chat.send`. `{n}` — межа
+Model Armor (`settings/start.py: ARMOR_MAX_CHARS`). Порожній чат і помилки над полем канва не показала — з
+English-колонки Docs/page-words.md, «Чат» (у чернетці — пропозиція): `chat.empty`, `chat.length`, `chat.rejection`;
+коли вхід минув — `signin.expired`, `signin.cancel` і кнопка `login.existing` (вище). Сторінки відмов чату — з
+English-колонки Docs/page-words.md, «Сторінки відмов (сторінки під ключем)» (пропозиція): `refusal.state.title`,
+`refusal.state.line`, `refusal.fault.title`, `refusal.fault.line`.
 """
 
 WORDS: dict[str, str] = {
@@ -146,4 +153,17 @@ WORDS: dict[str, str] = {
     "picture.empty": "The file is empty.",
     "picture.rejection": "This picture didn’t pass the check. Choose another one.",
     "picture.failed": "Couldn’t send. Please try again.",
+    "chat.title": "Chat",
+    "chat.them": "The other person",
+    "chat.you": "You",
+    "chat.label": "Your message",
+    "chat.hint": "Up to {n} characters.",
+    "chat.send": "Send",
+    "chat.empty": "No messages yet.",
+    "chat.length": "Message must be up to {n} characters. Please shorten it.",
+    "chat.rejection": "This message didn’t pass the check. Please rewrite it.",
+    "refusal.state.title": "You can’t do this right now",
+    "refusal.state.line": "Try later or ask in the chat.",
+    "refusal.fault.title": "Something broke on our side",
+    "refusal.fault.line": "Please try later.",
 }

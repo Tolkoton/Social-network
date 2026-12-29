@@ -39,6 +39,9 @@ class EventType(StrEnum):
     # отримувач відповів на запит (`reply`, картка 52); showcase — отримувач; refs — порядок сталий: r-, a-
     # відправника, h- причини (коли є); codes: yes чи no. Тексту в журналі немає
     REQUEST_ANSWERED = "request.answered"
+    # людина написала в чаті прийнятого запиту (сторінка `/chat/r-…`, картка 53); showcase — автор; refs — порядок
+    # сталий: r-, h- слів (призначення words). Тексту в журналі немає
+    CHAT_POSTED = "chat.posted"
     # вітрина додала ідею в Майстерню (`idea_add`, картка 28); refs: k-, h- тексту; codes: тема w.…, мова, а в ідеях
     # до картки 73 ще важіль v.… і код вибору x.…; nums: idea, value (лише до картки 73), version_of, combines_1,
     # combines_2 (коли є)

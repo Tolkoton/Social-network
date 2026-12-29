@@ -241,3 +241,40 @@ input[type="text"] {
     text-align: center;
   }
 }
+
+/* Чат (pages/chat.py, картка 53): повідомлення — підпис жирним (19 px), час дрібніше; свої — на тлі #e8effd, чужі —
+   #f3f2f1 (контраст #0b0c0c на обох понад 15:1). Довгі слова переносяться. Під полем — рядок «Up to … characters.». */
+.chat {
+  margin: 0 0 2rem;
+}
+
+.message {
+  padding: 0.75rem 1rem;
+  margin: 0 0 1rem;
+  background: #f3f2f1;
+}
+
+.message.mine {
+  background: #e8effd;
+}
+
+.message p {
+  margin: 0;
+}
+
+.message .who {
+  font-weight: 700;
+}
+
+.message .when {
+  font-size: 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.message .words {
+  overflow-wrap: anywhere;
+}
+
+.under {
+  margin-top: 0.25rem;
+}
