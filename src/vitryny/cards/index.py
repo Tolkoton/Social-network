@@ -8,7 +8,8 @@
 `member_text`: за ним працює пошук за словами. Поля `codes` немає (кодів змісту немає).
 
 `set_state` — новий стан об'єкта (`card_withdraw` — `withdrawn`; нічна робота — `expired`, картка 47); стан не
-`active` прибирає й `text`. `similar` — скільки карток знайшов би пошук із цією карткою: колекція пари (Вмію — з
+`active` прибирає й `text`. `near` — картки, які знайшов би пошук із цією карткою (і схожі на сторінці картки,
+картка 66), `similar` — скільки їх: колекція пари (Вмію — з
 Шукаю, Шукаю — з Вмію, Інтереси, Романтичні знайомства й Власні вітрини — між собою), схожість за змістом не нижче
 `SEARCH_FLOOR` (поріг власника, на якому закінчується видача), а за базою — картка `active`, `expires_at` пізніше за
 зараз, хоч одна спільна мова, не своя вітрина; номерів, яких у базі немає (об'єкт лишився після збою), не рахує.
@@ -57,16 +58,29 @@ def set_state(kind: str, card: Id, state: str) -> bool:
     return retrieval.set_state(kind, card.value, state, drop_text=state != ACTIVE)
 
 
-def similar(tx: Connection, showcase: Id, card: Id, kind: str, langs: Sequence[str], values: Sequence[float]) -> int:
-    """Скільки карток знайшов би пошук із карткою `card` вітрини `showcase` (див. опис модуля). Збій Google —
+def near(
+    tx: Connection, showcase: Id, card: Id, kind: str, langs: Sequence[str], values: Sequence[float]
+) -> list[tuple[str, int]]:
+    """Картки, які знайшов би пошук із карткою `card` вітрини `showcase` (див. опис модуля): (номер, схожість 0–100)
+    у порядку колекції. Сайт (картка 66) кличе це з `search_path` pub — тоді `card` є view `pub.card`. Збій Google —
     `RetrievalFailed`."""
-    near = retrieval.query(PAIRS[kind], {"state": ACTIVE}, values, SEARCH_FLOOR)
-    numbers = [number for number, _ in near if number != card.value]
-    if not numbers:
-        return 0
-    row = tx.execute(
-        "SELECT count(*) FROM card WHERE id = ANY(%s) AND kind = %s AND state = %s AND expires_at > now()"
+    found = [
+        (number, similarity)
+        for number, similarity in retrieval.query(PAIRS[kind], {"state": ACTIVE}, values, SEARCH_FLOOR)
+        if number != card.value and similarity is not None
+    ]
+    if not found:
+        return []
+    rows = tx.execute(
+        "SELECT id FROM card WHERE id = ANY(%s) AND kind = %s AND state = %s AND expires_at > now()"
         " AND langs && %s AND showcase <> %s",
-        (numbers, PAIRS[kind], ACTIVE, list(langs), showcase.value),
-    ).fetchone()
-    return int(row[0]) if row is not None and isinstance(row[0], int) else 0
+        ([number for number, _ in found], PAIRS[kind], ACTIVE, list(langs), showcase.value),
+    ).fetchall()
+    kept = {str(row[0]) for row in rows}
+    return [(number, similarity) for number, similarity in found if number in kept]
+
+
+def similar(tx: Connection, showcase: Id, card: Id, kind: str, langs: Sequence[str], values: Sequence[float]) -> int:
+    """Скільки карток знайшов би пошук із карткою `card` вітрини `showcase` (`near`). Збій Google —
+    `RetrievalFailed`."""
+    return len(near(tx, showcase, card, kind, langs, values))

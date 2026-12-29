@@ -29,6 +29,7 @@ from vitryny.out.texts import Fixed
 from vitryny.out.values import Echo, Link, Secret
 from vitryny.pages import agents, frame, login, muse, view
 from vitryny.pages import session as page_session
+from vitryny.retrieval.client import RetrievalFailed
 
 
 async def protected_resource(request: Request) -> Response:
@@ -224,6 +225,10 @@ async def site_job(request: Request) -> Response:
         return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
     except (site_run.SiteRefused, config.ConfigRefused) as refused:
         _log.error("site: %s", type(refused).__name__)
+        return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
+    except RetrievalFailed as failed:
+        # Схожі й правило noindex сторінки картки (картка 66): нічого не викладено, наступний запуск повторить.
+        _log.error("site: Agent Retrieval %s", failed)
         return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
     # Рядок JSON у stdout, як у `/mcp`: стан і числа, без шляхів.
     sys.stdout.buffer.write(encode(result.record()) + b"\n")

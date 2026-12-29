@@ -24,6 +24,7 @@ from vitryny.cards.address import page_path
 from vitryny.jobs.site import hosting, read, render
 from vitryny.jobs.site import run as site_run
 from vitryny.out.values import Id
+from vitryny.retrieval.client import RetrievalFailed
 from vitryny.store import db
 
 _TIMEOUT = 30
@@ -49,6 +50,9 @@ def build(profile: str, dry: bool, full: bool, listed: bool) -> int:
         return 2
     except hosting.HostingFailed as failed:
         print(f"{command}: Firebase Hosting — {failed}; site не змінено", file=sys.stderr)
+        return 1
+    except RetrievalFailed as failed:
+        print(f"{command}: Agent Retrieval — {failed}; site не змінено", file=sys.stderr)
         return 1
     except (db.DatabaseUnreachable, psycopg.Error) as error:
         print(f"{command}: база — {type(error).__name__}", file=sys.stderr)
@@ -97,6 +101,9 @@ def show(path: str, find: str | None) -> int:
         return 2
     except (db.DatabaseUnreachable, psycopg.Error, site_run.Broken, render.Broken) as error:
         print(f"{command}: база — {type(error).__name__}", file=sys.stderr)
+        return 1
+    except RetrievalFailed as failed:
+        print(f"{command}: Agent Retrieval — {failed}", file=sys.stderr)
         return 1
     print(f"шлях: {path}")
     if page is None:

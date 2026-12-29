@@ -75,3 +75,30 @@ dd {
   margin: 0 0 0.75rem;
   overflow-wrap: anywhere;
 }
+
+/* Крихти (картка 66): рядком, між кроками «›». */
+nav ol {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+  font-size: 1rem;
+}
+
+nav li {
+  display: inline;
+}
+
+nav li + li::before {
+  content: " › ";
+}
+
+/* Схожі (картка 66): номер-посилання над уривком. */
+.similar {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.similar li {
+  margin: 0 0 1rem;
+}

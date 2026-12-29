@@ -15,6 +15,18 @@ SUMMARY_CHARS = 200
 REP_HANDSHAKE = 1
 REP_LIKE = 5
 
+# Сторінка картки на відкритому сайті (картка 66; Docs/architecture.md, «Сторінка вітрини»): стартові сталі вигляду
+# сторінки, не межі тексту людини. `<title>` — назва виду й перші слова до `TITLE_CHARS` знаків (перед назвою сайту),
+# description — до `DESCRIPTION_CHARS`; схожих — до `SIMILAR_MAX`, кожна з уривком до `EXCERPT_CHARS` знаків.
+# Правило `noindex` (сторінка лишається на сайті, у пошук не йде): текст коротший за `TEXT_MIN_CHARS` або є старша
+# картка іншої вітрини того самого виду зі схожістю за змістом від `DUPLICATE_MIN` (0–100, як у `search`).
+TITLE_CHARS = 60
+DESCRIPTION_CHARS = 155
+SIMILAR_MAX = 6
+EXCERPT_CHARS = 200
+TEXT_MIN_CHARS = 80
+DUPLICATE_MIN = 97
+
 # Межі Model Armor (https://docs.cloud.google.com/model-armor/quotas, «Token system limits» і «File size system
 # limit»): текст — до 65,536 tokens, «approximately 262,144 characters»; фільтр, якому текст задовгий, Model Armor
 # пропускає (EXECUTION_SKIPPED), і `guard/armor.py` вважає це «не пройшло» (`skipped`). Малюнок —

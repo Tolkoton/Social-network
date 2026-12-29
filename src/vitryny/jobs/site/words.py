@@ -1,6 +1,7 @@
 """Слова відкритого сайту (картка 65; Docs/page-words.md, розділ «Сайт» — English дослівно).
 
-Погоджено з карткою 65: власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
+Погоджено з карткою 65 (`card.title`, `card.ask*`, `card.connect`, `card.similar`, `card.report`, `crumb.*`,
+`list.item` — з карткою 66): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
 кортеж `Label`), екранованими. `month.1`…`month.12` і `date` — дата словами («27 December 2026»), `list.sep` —
@@ -34,6 +35,16 @@ WORDS: dict[str, str] = {
     "month.10": "October",
     "month.11": "November",
     "month.12": "December",
+    # Картка 66: сторінка картки.
+    "card.title": "{kind}: {words}",
+    "card.ask_label": "Ask your AI agent:",
+    "card.ask": "“Open {card} on Connect by Interests and ask for an introduction.”",
+    "card.connect": "Connect your agent",
+    "card.similar": "Similar points of interest",
+    "card.report": "Report this page",
+    "crumb.label": "Breadcrumb",
+    "crumb.home": "Home",
+    "list.item": "Point of interest {card}",
     "missing.title": "Page not found",
     "missing.line": "This page doesn’t exist, or its point of interest was withdrawn or has expired.",
 }

@@ -84,9 +84,11 @@ from google.cloud import logging as cloud_logging
 
 from ops import cimd, passkey, probe, ready
 from vitryny.base import config, ids
+from vitryny.cards.address import PAGE_PREFIX
 from vitryny.human import storage
 from vitryny.jobs.site import read as site_read
 from vitryny.jobs.site import render as site_render
+from vitryny.retrieval.client import RetrievalFailed
 from vitryny.store import db
 
 MCP_VERSION = "2026-07-28"
@@ -1060,10 +1062,12 @@ def _site(state: _Run) -> str:
         psycopg.Error,
         storage.StorageFailed,
         site_render.Broken,
+        RetrievalFailed,
     ) as error:
         return f"сайт не складено ({type(error).__name__})"
     for page in [*pages, *site_render.static()]:
-        author = owners.get(page.cards[0]) if len(page.cards) == 1 else None
+        # Перша в `cards` сторінки картки — сама картка, далі — схожі (картка 66).
+        author = owners.get(page.cards[0]) if page.path.startswith(PAGE_PREFIX) and page.cards else None
         state.site.append((page.path, page.body.decode("utf-8", "replace"), author))
     return ""
 
