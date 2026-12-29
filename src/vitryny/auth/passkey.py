@@ -45,6 +45,11 @@ passkey з таким `credential_id` — `{"known": так|ні}`; ні лиш�
 ceremony, credential)` — та сама перевірка підпису, що в `signin` (`_verified`), а ключ мусить належати саме цій
 вітрині: ключ іншої — None. Нічого не пише: лічильник не пересувається, бо рядки passkey стирає саме видалення.
 
+Картка у віконці MCP Apps (картка 57; `pages/view.py: data`): `view_ceremony(рядок)` — параметри
+`navigator.credentials.get` для `POST /v/РЯДОК/data/options`: challenge і sha256 рядка `/v/…` — у печатці свого набору
+ключів (10 хвилин), у базі нічого. `view_signed(рядок, ceremony, credential)` — та сама перевірка підпису, що в
+`signin` (`_verified`), ключ будь-якої активної вітрини, і новий `sign_count` поверх старого; сесії не видає.
+
 Код для Muse (картка 20; `pages/muse.py`): ті самі чотири кроки на `/connect/new/options`, `/connect/new`,
 `/connect/existing/options`, `/connect/existing/known` і `/connect/existing` — `connect_options`, `connect_new`,
 `connect_existing_options`, `connect_known`, `connect_existing`. Поле `flow` — печатка з позначкою `connect`
@@ -106,6 +111,7 @@ _EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набі
 _SIGNIN = frozenset({"challenge", "next", "issued_at"})  # вхід на сторінки під ключем (картка 18)
 _ADD = frozenset({"challenge", "owner", "issued_at"})  # ще один ключ тієї самої вітрини (картка 18)
 _DELETE = frozenset({"challenge", "erase", "issued_at"})  # свіжий ключ для видалення вітрини (картка 56)
+_VIEW = frozenset({"challenge", "view", "issued_at"})  # картка у віконці MCP Apps (картка 57)
 _CONNECT = frozenset({"connect", "issued_at"})  # поле `flow` сторінки `/connect` (картка 20): лише позначка
 _FLOW_KEY, _CONNECT_KEY = "flow", "connect"  # чим печатка церемонії прив'язана до сторінки: OAuth чи `/connect`
 _FIXED = {
@@ -593,8 +599,42 @@ def delete_signed(owner: Id, ceremony: str, credential: str) -> Fresh | Missing 
     return Fresh(owner)
 
 
+def view_ceremony(view: str) -> Ceremony:
+    """Параметри входу для картки у віконці (картка 57, `POST /v/РЯДОК/data/options`): user verification required,
+    `allowCredentials` порожній (ключ будь-якої вітрини); challenge і sha256 рядка `view` — у печатці свого набору
+    ключів (10 хвилин; печатку входу чи видалення сюди не підкласти), у базі нічого."""
+    challenge = ids.secret()
+    made = generate_authentication_options(
+        rp_id=Host().name,
+        challenge=_unb64(challenge),
+        allow_credentials=[],
+        user_verification=UserVerificationRequirement.REQUIRED,
+    )
+    sealed = seal_payload({"challenge": challenge, "view": ids.digest(view)})
+    return Ceremony(challenge, Host().name, int(made.timeout or 0), sealed.value)
+
+
+def view_signed(view: str, ceremony: str, credential: str) -> Id | Missing | None:
+    """Відповідь passkey для картки у віконці (картка 57): печатка `view_ceremony` того самого рядка `view` і
+    підпис (`_verified`) ключа будь-якої активної вітрини; добре — новий `sign_count` і `backed_up` (лише поверх
+    старого: та сама відповідь вдруге не пройде) і номер вітрини. Рядка passkey немає — `Missing`; печатка, підпис,
+    вітрина не active чи лічильник — None. Сесії не видає."""
+    payload = unseal_payload(ceremony, _VIEW)
+    if payload is None or payload["view"] != ids.digest(view):
+        return None
+    verified = _verified(credential, payload["challenge"])
+    if isinstance(verified, Missing):
+        return verified
+    if not isinstance(verified, _Verified):
+        return None
+    with db.connect() as conn, db.transaction(conn) as tx:
+        moved = _counted(tx, verified)
+    return verified.showcase if moved else None
+
+
 def delete_options(ceremony: Ceremony) -> Value:
-    """Запис для `POST /showcase/delete/options`: challenge, timeout, rp id, user verification і печатка.
+    """Запис для `POST /showcase/delete/options` (і `POST /v/РЯДОК/data/options`, картка 57): challenge, timeout, rp
+    id, user verification і печатка.
     `allowCredentials` тут порожній: id ключів — не значення `out`, їх дає сторінка (`data-allow`)."""
     return {
         "options": {

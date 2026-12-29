@@ -231,6 +231,20 @@ async def card_picture_add(request: Request) -> Response:
     return await view.add(request, str(request.path_params["secret"]), body)
 
 
+async def card_data(request: Request) -> Response:
+    """Дані картки для віконця MCP Apps (картка 57): `GET` із сесією чи `POST` з відповіддю passkey → JSON для людини;
+    404 `absence`, 401 `token`; тіло `POST` — не більше `passkey.FORM_MAX` і одного байта."""
+    secret = str(request.path_params["secret"])
+    body = await read_capped(request, passkey.FORM_MAX) if request.method == "POST" else None
+    return await run_in_threadpool(view.data, request, secret, body)
+
+
+async def card_data_options(request: Request) -> Response:
+    """Параметри passkey для віконця (картка 57): порожня форма → challenge, rp id і печатка; 404 `absence`."""
+    body = await read_capped(request, passkey.FORM_MAX)
+    return await run_in_threadpool(view.data_options, str(request.path_params["secret"]), body)
+
+
 async def chat_page(request: Request) -> Response:
     """Чат прийнятого запиту (картка 53): 404 `absence`, без сесії — 302 на `/signin?next=/chat/r-…`, відмова сторони
     чи стану, із сесією сторони — 200."""
@@ -412,6 +426,9 @@ ROUTES: list[BaseRoute] = [
     Route("/v/{secret}", card_page, methods=["GET"]),
     Route(NIGHT_PATH, night_job, methods=["POST"]),
     Route("/v/{secret}", card_picture_add, methods=["POST"]),
+    # Раніше за `/v/{secret}/{h}`: інакше `GET /v/…/data` пішов би як малюнок.
+    Route("/v/{secret}/data", card_data, methods=["GET", "POST"]),
+    Route("/v/{secret}/data/options", card_data_options, methods=["POST"]),
     Route("/v/{secret}/{h}", card_picture, methods=["GET"]),
     Route("/u/{secret}", upload_put, methods=["PUT"]),
     Route("/chat/{number}", chat_page, methods=["GET"]),

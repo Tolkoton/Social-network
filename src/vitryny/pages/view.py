@@ -31,8 +31,27 @@
 сторінка). Відповідь — та сама сторінка з `<main data-code="КОД">` і словом підсумку в `#status`: 200 `accepted`
 («Picture received…»), 400 `format`, `size`, `empty`, `rejection`, 500 `fault` («Couldn’t send…»). Скрипт шле форму
 сам (`fetch`) і бере код з відповіді; без скрипту людина бачить ту саму сторінку.
+
+Дані картки для віконця MCP Apps (картка 57; `mcp/apps.py`) — `/v/РЯДОК/data`. Це сторінка для людей: `out` її не
+складає, tools її не віддають. Рядок не того виду, token немає чи картка не `active` — 404 `absence`. `GET` — лише з
+cookie живої сесії passkey (будь-якої вітрини); `POST` — форма рівно `ceremony` і `credential`
+(`auth/passkey.py: view_signed`: печатка `POST /v/РЯДОК/data/options` того самого рядка і
+`verify_authentication_response` ключа будь-якої активної вітрини). Без них — 401 JSON `token`; ключа, якого сервер
+не знає, — 401 `absence`. Відповідь 200 — JSON для людини: `card` (c-…), `member` (a-…), `kind` (наша назва з
+`vocab`, `kinds.toml`), `written_in` (назва мови тексту), `speaks` (назви мов), `country` (назва чи null),
+`open_until` (дата словами, UTC), `member_text` — `{"text", "lang", "author"}` (`human/member.py: member_text`, текст
+через `human.read` з його `lang`) і `pictures` — `[{"type", "data"}]`, байти `human.read_image` у base64. Заголовки —
+`Cache-Control: no-store`, `X-Robots-Tag: noindex`, `X-Content-Type-Options: nosniff`; на `POST` (і відмову
+`POST`) — ще `Access-Control-Allow-Origin: *` без `Allow-Credentials`: віконце хоста шле форму без cookie, а форма
+urlencoded не просить preflight. Текст, що вже не читається, — 404 `absence`.
+
+`POST /v/РЯДОК/data/options` — порожня форма: параметри `navigator.credentials.get` (`auth/passkey.py:
+view_ceremony`, `delete_options`) — challenge, timeout, rp id (хост BASE_URL), user verification і печатка
+`ceremony`; ті самі 404 і CORS; будь-яке поле — 400 `field`.
 """
 
+import base64
+import json
 from datetime import UTC
 from html import escape
 from pathlib import Path
@@ -46,12 +65,15 @@ from starlette.responses import HTMLResponse, Response
 from starlette.types import Message
 
 from vitryny import vocab
+from vitryny.auth import passkey
 from vitryny.auth.flow import seal_payload, unseal_payload
 from vitryny.cards import view
 from vitryny.human import image, member
 from vitryny.human.put import ACCEPTED
 from vitryny.human.read import Unreadable, images, read_image
-from vitryny.out.errors import ErrorCode, Refusal
+from vitryny.out.encode import json_response
+from vitryny.out.errors import ErrorCode, Refusal, refusal_record
+from vitryny.out.texts import Fixed
 from vitryny.out.values import Code, Id
 from vitryny.pages import frame
 from vitryny.pages.agents import FORM_LIFETIME, day
@@ -66,6 +88,10 @@ HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'",
 }
 PICTURE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex"}
+DATA_HEADERS = PICTURE_HEADERS
+# Віконце хоста (картка 57) шле POST з іншого origin без cookie: відповідь дозволено читати будь-кому, без credentials.
+_CORS = {"Access-Control-Allow-Origin": "*"}
+_CREDENTIAL = ("ceremony", "credential")
 _FORM = frozenset({"owner", "card", "issued_at"})
 _SCRIPT = (Path(__file__).parent / "static" / "picture.js").read_bytes()
 EMPTY = "empty"
@@ -132,6 +158,89 @@ async def add(request: Request, secret: str, body: bytes) -> Response:
     if not data:
         return await run_in_threadpool(_answer, secret, owner, EMPTY)
     return await run_in_threadpool(_put, secret, owner, target, data)
+
+
+def data(request: Request, secret: str, body: bytes | None) -> Response:
+    """`/v/РЯДОК/data` (картка 57): `GET` (`body` None) із сесією чи `POST` з відповіддю passkey → JSON картки;
+    інакше 404 `absence` чи 401 `token` / `absence`."""
+    cors = {} if body is None else _CORS
+    with db.connect() as conn, db.transaction(conn) as tx:
+        opened = view.opened(tx, secret) is not None
+    if not opened:
+        return _refused(ErrorCode.ABSENCE, 404, cors)
+    if body is None:
+        if session(request) is None:
+            return _refused(ErrorCode.TOKEN, 401, cors)
+    else:
+        fields = passkey.form_fields(body, _CREDENTIAL)
+        signed = None if fields is None else passkey.view_signed(secret, fields["ceremony"], fields["credential"])
+        if isinstance(signed, passkey.Missing):
+            return _refused(ErrorCode.ABSENCE, 401, cors)
+        if signed is None:
+            return _refused(ErrorCode.TOKEN, 401, cors)
+    with db.connect() as conn, db.transaction(conn) as tx:
+        card = view.opened(tx, secret)
+        record = None if card is None else _data(tx, card)
+    if record is None:
+        return _refused(ErrorCode.ABSENCE, 404, cors)
+    content = json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return Response(content, media_type="application/json", headers={**DATA_HEADERS, **cors})
+
+
+def data_options(secret: str, body: bytes) -> Response:
+    """`POST /v/РЯДОК/data/options` (картка 57): параметри passkey для віконця; 404 `absence`, поле — 400 `field`."""
+    with db.connect() as conn, db.transaction(conn) as tx:
+        opened = view.opened(tx, secret) is not None
+    if not opened:
+        return _refused(ErrorCode.ABSENCE, 404, _CORS)
+    if body:
+        return _refused(ErrorCode.FIELD, 400, _CORS)
+    record = passkey.delete_options(passkey.view_ceremony(secret))
+    return json_response(record, 200, {"Cache-Control": Fixed("http.cache.no_store"), **_cors_fixed()})
+
+
+def _cors_fixed() -> dict[str, Fixed]:
+    return {"Access-Control-Allow-Origin": Fixed("http.cors.any")}
+
+
+def _refused(code: ErrorCode, status: int, cors: dict[str, str]) -> Response:
+    headers: dict[str, Fixed] = {"Cache-Control": Fixed("http.cache.no_store")}
+    if cors:
+        headers.update(_cors_fixed())
+    return json_response(refusal_record(Refusal(code)), status, headers)
+
+
+type _Plain = str | None | list[str] | list[dict[str, str]] | dict[str, str]
+
+
+def _data(tx: psycopg.Connection[tuple[object, ...]], card: view.Opened) -> dict[str, _Plain] | None:
+    """JSON картки для людини (картка 57); текст чи малюнок, що вже не читається, — None."""
+    try:
+        text = member.member_text(tx, card.words)
+    except member.Unreadable:
+        return None
+
+    def name(value: Code) -> str:
+        return vocab.label(tx, value).value
+
+    pictures: list[dict[str, str]] = []
+    for h in images(tx, card.card.value):
+        try:
+            raw, mime = read_image(tx, h)
+        except Unreadable:
+            return None
+        pictures.append({"type": mime, "data": base64.b64encode(raw).decode("ascii")})
+    return {
+        "card": card.card.value,
+        "member": card.showcase.value,
+        "kind": name(card.kind),
+        "written_in": name(card.lang),
+        "speaks": [name(value) for value in card.langs],
+        "country": None if card.country is None else name(card.country),
+        "open_until": day(card.expires_at.astimezone(UTC)),
+        "member_text": {"text": text.text, "lang": text.lang.value, "author": text.author.value},
+        "pictures": pictures,
+    }
 
 
 def script() -> Response:

@@ -31,7 +31,9 @@ CIMD: canary сам віддає документи (`ops/cimd.py`), мітка 
 й значення невідомого поля), `/connect/new/options` і `/connect/new` новим passkey, `/connect/existing/options`,
 `/connect/existing/known` і `/connect/existing` тим самим passkey — мітки, як у `/passkey/…`, а добрі кроки дають
 сторінку коду; далі `/mcp`: `Authorization`, `id`
-JSON-RPC, метод, назва tool, версія протоколу і для кожного tool з `tools/list` — виклики за його схемою (мітка в
+JSON-RPC, метод, назва tool, версія протоколу, ресурси MCP Apps (картка 57, `_resources`: `resources/list` і
+`resources/read` з міткою в `uri`, у невідомому полі й у `_meta`, з token і без; вміст ресурсу теж іде в пошук) і для
+кожного tool з `tools/list` — виклики за його схемою (мітка в
 кожному рядковому полі й у списку кодів, мітка як назва невідомого поля, числа поза межами), з token і без. Решта полів
 виклику — основа з чинних значень (картка 28): у рядковому полі з `enum` — перший код, в обов'язковому рядковому без
 `enum` — мітка, в обов'язковому цілому з `enum` — перше ціле, в обов'язковому списку з `enum` — перший код (картка
@@ -39,7 +41,10 @@ JSON-RPC, метод, назва tool, версія протоколу і для
 в `card_publish.words` — карткою, тексту якої відповідь не має. Нові tools canary бере сам; новий ендпойнт картка дописує сюди.
 Наприкінці — сторінка оригіналу картки (картка 40): `view_link` на картку canary і `GET /v/…` без сесії, з
 cookie-міткою, із сесією сторінок і з невідомим рядком-міткою (`_view`); мітка тексту картки там законна лише в
-`data-member-text`; тоді чат (картка 53, `_chat`): `GET` і `POST /chat/r-МІТКА` і `POST` на номер запиту, якого немає,
+`data-member-text`; тоді дані картки для віконця (картка 57, `_view_data`): `GET /v/…/data` без сесії, з
+cookie-міткою й із сесією, `POST /v/…/data/options` з міткою в рядку й полі, `POST /v/…/data` з міткою в рядку, у
+`ceremony`, `credential` і його полях, у невідомому полі, тоді добрий підпис passkey canary (CORS `*` без credentials;
+той самий підпис удруге — 401); мітка тексту картки законна лише в `member_text.text` відповіді 200; тоді чат (картка 53, `_chat`): `GET` і `POST /chat/r-МІТКА` і `POST` на номер запиту, якого немає,
 з міткою в `text` (і з атакою), `form` і невідомому полі, із сесією й без — мітки ніде; тоді адреса для малюнка (картка 44, `_upload`): `upload_link` на картку canary, `PUT /u/МІТКА` і
 PUT на справжню адресу з міткою в тілі; тоді пошук (картка 42, `_search`): вітрина Muse canary шукає словами карток canary, гортає
 курсором і пробує чужий курсор і чужу картку; тоді відкритий сайт (картка 65, `_site`): усі файли сайту, як їх склав
@@ -201,6 +206,8 @@ class _Run:
     notes: list[str] = field(default_factory=list)
     tokens: set[str] = field(default_factory=set)  # token, які видано програмам canary: з них — їхні вітрини
     session: dict[str, str] | None = None  # cookie сесії сторінок з `/signin` (картка 18) — для `/v/…` (картка 40)
+    # файл passkey canary після `/signin` (лічильник уже пересунуто) — для `POST /v/…/data` (картка 57)
+    passkey_record: str | None = None
     muse: str | None = None  # ключ Muse з `/connect/new` (картка 20): ним інша вітрина canary шукає (картка 42)
     # файли сайту (картка 65): шлях, тіло й автор картки файла `/p/c-…` (інакше None)
     site: list[tuple[str, str, str | None]] = field(default_factory=list)
@@ -431,6 +438,7 @@ def _login(state: _Run) -> _Agent | str:
         if not _existing(state, again, again_state, path):
             return "вхід наявним passkey не дав коду"
         broken = _signin(state, path)
+        state.passkey_record = path.read_text(encoding="utf-8")
     return broken or agent
 
 
@@ -1054,6 +1062,7 @@ def _mcp(state: _Run, agent: _Agent) -> None:
     rpc(state.mark(target, "method"), {}, headers=bearer)
     rpc("tools/call", {"name": state.mark(target, "params.name"), "arguments": {}}, headers=bearer)
     rpc("tools/list", {state.mark(target, "params: невідоме поле"): 1}, headers=bearer)
+    _resources(state, rpc, bearer)
     listed = rpc("tools/list", {}, headers=bearer)
     try:
         body = listed.json()
@@ -1073,6 +1082,31 @@ def _mcp(state: _Run, agent: _Agent) -> None:
 
 
 type _Call = Callable[[str, dict[str, object], str, dict[str, str] | None], httpx.Response]
+type _Rpc = Callable[..., httpx.Response]
+
+_APP_URI = "ui://vitryny/view"
+
+
+def _resources(state: _Run, rpc: _Rpc, bearer: dict[str, str]) -> None:
+    """Ресурси MCP Apps (картка 57): `resources/list` з міткою в невідомому полі, з token і без; `resources/read` з
+    міткою в `uri` (сама, після `ui://vitryny/` і після нашого `uri`), у невідомому полі й у `_meta`, з token і без, і
+    добре читання (його вміст — сталий `view.html` — теж іде в пошук)."""
+    target = "/mcp resources"
+    rpc("resources/list", {}, headers=bearer, where=target)
+    rpc("resources/list", {state.mark(target, "resources/list: невідоме поле"): 1}, headers=bearer, where=target)
+    rpc("resources/list", {}, where=target)
+    for uri in (
+        state.mark(target, "uri"),
+        "ui://vitryny/" + state.mark(target, "uri (ui://vitryny/…)"),
+        _APP_URI + state.mark(target, "uri (після нашого)"),
+    ):
+        rpc("resources/read", {"uri": uri}, headers=bearer, where=target)
+    unknown = {"uri": _APP_URI, state.mark(target, "resources/read: невідоме поле (назва)"): 1}
+    rpc("resources/read", unknown, headers=bearer, where=target)
+    rpc("resources/read", {"uri": _APP_URI, "_meta": {state.mark(target, "_meta"): 1}}, headers=bearer, where=target)
+    rpc("resources/read", {"uri": state.mark(target, "uri (без token)")}, where=target)
+    rpc("resources/read", {"uri": _APP_URI}, headers=bearer, where=target)
+
 
 
 def _view(state: _Run, agent: _Agent) -> str:
@@ -1113,6 +1147,79 @@ def _view(state: _Run, agent: _Agent) -> str:
     state.send(target, "GET", "/v/" + state.mark(target, "рядок"), headers=state.session)
     filled = state.mark(target, "рядок (43 знаки)")
     state.send(target, "GET", "/v/" + filled + "a" * (43 - len(filled)), headers=state.session)
+    return _view_data(state, path)
+
+
+def _view_data(state: _Run, path: str) -> str:
+    """Дані картки для віконця MCP Apps (картка 57): `GET /v/…/data` без сесії, з cookie-міткою і з сесією;
+    `POST /v/…/data/options` з міткою в рядку й у полі; `POST /v/…/data` з міткою в рядку, у `ceremony`,
+    `credential` і його полях, у невідомому полі, тоді добрий підпис тим самим passkey canary. Мітка тексту картки
+    законна лише в `member_text.text` відповіді 200; відмови — без мітки. На чому обірвався — рядок, інакше порожньо."""
+    target = "/v/…/data"
+    data = path + "/data"
+    state.send(target, "GET", data)
+    if state.session is None:
+        return "/v/…/data: немає сесії сторінок"
+    name = state.session["Cookie"].partition("=")[0]
+    state.send(target, "GET", data, headers={"Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    shown = state.send(target, "GET", data, headers=state.session)
+    if shown.status_code != 200 or '"member_text"' not in shown.text:
+        return "/v/…/data із сесією — не дані картки"
+    marked = "/v/" + state.mark(target, "рядок") + "/data"
+    filled = state.mark(target, "рядок (43 знаки)")
+    marked_full = "/v/" + filled + "a" * (43 - len(filled)) + "/data"
+    options = target + "/options"
+    for wrong in (marked, marked_full):
+        state.send(options, "POST", wrong + "/options")
+    state.send(options, "POST", data + "/options", data={state.mark(options, "невідоме поле (назва)"): state.mark(options, "невідоме поле")})
+    given_response = state.send(options, "POST", data + "/options")
+    try:
+        given = given_response.json() if given_response.status_code == 200 else None
+    except ValueError:
+        given = None
+    if not isinstance(given, dict) or not isinstance(given.get("ceremony"), str) or state.passkey_record is None:
+        return "/v/…/data/options не дав параметрів"
+    ceremony = given["ceremony"]
+    with tempfile.TemporaryDirectory() as folder:
+        key = Path(folder) / "canary.json"
+        key.write_text(state.passkey_record, encoding="utf-8")
+        try:
+            good = passkey.sign(key, given.get("options"), state.base_url).credential
+        except passkey.PasskeyRefused:
+            return "passkey для /v/…/data не підписав"
+    response = good.get("response")
+    if not isinstance(response, dict):
+        return "passkey для /v/…/data без response"
+    client_data = json.loads(_unb64(str(response["clientDataJSON"])))
+    base = {"ceremony": ceremony, "credential": json.dumps(good)}
+
+    def post(changes: dict[str, str], where: str = data) -> httpx.Response:
+        return state.send(target, "POST", where, data={**base, **changes})
+
+    def credential(changed: dict[str, object]) -> dict[str, str]:
+        return {"credential": json.dumps(changed)}
+
+    post({}, marked)
+    post({}, marked_full)
+    post({"ceremony": state.mark(target, "ceremony")})
+    post({"credential": state.mark(target, "credential")})
+    post({state.mark(target, "невідоме поле (назва)"): state.mark(target, "невідоме поле")})
+    for field_name in ("id", "rawId", "type", "authenticatorAttachment"):
+        post(credential({**good, field_name: state.mark(target, f"credential.{field_name}")}))
+    for field_name in ("challenge", "type"):
+        changed = {**client_data, field_name: state.mark(target, f"credential.clientDataJSON.{field_name}")}
+        post(credential({**good, "response": {**response, "clientDataJSON": _b64json(changed)}}))
+    origin = {**client_data, "origin": "https://" + state.mark(target, "credential.clientDataJSON.origin") + ".invalid"}
+    post(credential({**good, "response": {**response, "clientDataJSON": _b64json(origin)}}))
+    for field_name in ("authenticatorData", "signature"):
+        post(credential({**good, "response": {**response, field_name: state.mark(target, f"credential.{field_name}")}}))
+    signed = post({})
+    if signed.status_code != 200 or '"member_text"' not in signed.text:
+        return "POST /v/…/data з добрим підписом — не дані картки"
+    if signed.headers.get("access-control-allow-origin") != "*" or "access-control-allow-credentials" in signed.headers:
+        return "POST /v/…/data — не CORS * без credentials"
+    if post({}).status_code != 401:
+        return "POST /v/…/data — той самий підпис удруге пройшов"
     return ""
 
 

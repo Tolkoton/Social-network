@@ -17,12 +17,14 @@ _CODE_LO, _CODE_HI = -32768, -32000
 
 
 class RpcError(Enum):
-    """Помилки JSON-RPC 2.0, розділ 5.1: код і ключ сталого повідомлення."""
+    """Помилки JSON-RPC 2.0, розділ 5.1 (і -32002 MCP): код і ключ сталого повідомлення."""
 
     PARSE = (-32700, "jsonrpc.error.parse")
     INVALID_REQUEST = (-32600, "jsonrpc.error.invalid_request")
     METHOD_NOT_FOUND = (-32601, "jsonrpc.error.method_not_found")
     INVALID_PARAMS = (-32602, "jsonrpc.error.invalid_params")
+    # MCP, resources/read: ресурсу немає (-32002); повідомлення — наш код `absence` (картка 57).
+    RESOURCE_ABSENT = (-32002, "mcp.error.absence")
 
 
 @dataclass(frozen=True)

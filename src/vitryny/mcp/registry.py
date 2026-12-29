@@ -1,4 +1,7 @@
-"""Перелік tools: назва, опис `Fixed`, схема входу, обробник → запис `out`.
+"""Перелік tools: назва, опис `Fixed`, схема входу, обробник → запис `out`; ресурси MCP Apps (картка 57, `apps.py`).
+
+Tool з `app` (`view_link`, `inbox`) у `tools/list` має `_meta.ui.resourceUri` = `ui://vitryny/view`.
+`resources_record` — результат `resources/list`, `resource_read` — `resources/read` (None — такого ресурсу немає).
 
 Результат tool — `structuredContent` із записом і один блок `text` з тим самим записом через `encode`.
 Відмова — той самий вигляд із `{"error": {"code", "field"}}` і `isError: true`: замок 1 за схемою або `Refusal`
@@ -9,7 +12,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from vitryny.auth.token import Access
-from vitryny.mcp import inputs
+from vitryny.mcp import apps, inputs
 from vitryny.mcp.about import about
 from vitryny.mcp.cards import card_publish, card_withdraw, country_codes, kind_codes, upload_link, view_link
 from vitryny.mcp.ideas import BY as VOTE_BY
@@ -54,6 +57,7 @@ class Tool:
     schema: inputs.Schema
     handler: Handler
     without_token: bool = False
+    app: bool = False  # віконце MCP Apps `ui://vitryny/view` (картка 57)
 
 
 TOOLS: dict[str, Tool] = {
@@ -125,6 +129,7 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.view_link.description"),
             inputs.Schema({"card": inputs.TextField(CARD_ID_LENGTH)}, ("card",)),
             view_link,
+            app=True,
         ),
         Tool(
             Fixed("tool.upload_link.name"),
@@ -151,6 +156,7 @@ TOOLS: dict[str, Tool] = {
             Fixed("tool.inbox.description"),
             inputs.Schema({"direction": inputs.ChoiceField(lambda: INBOX_DIRECTIONS)}, ("direction",)),
             inbox,
+            app=True,
         ),
         Tool(
             Fixed("tool.reply.name"),
@@ -249,10 +255,51 @@ TOOLS: dict[str, Tool] = {
 
 def list_record() -> Value:
     """Результат `tools/list`."""
+    return {"tools": tuple(_listed(tool) for tool in TOOLS.values())}
+
+
+def _listed(tool: Tool) -> Value:
+    listed: dict[str, Value] = {
+        "name": tool.name,
+        "description": tool.description,
+        "inputSchema": tool.schema.json_schema(),
+    }
+    if tool.app:
+        listed["_meta"] = apps.tool_meta()
+    return listed
+
+
+_READ_PARAMS = frozenset({"uri", "_meta"})
+
+
+def resources_record() -> Value:
+    """Результат `resources/list`: один ресурс — віконце `ui://vitryny/view`."""
     return {
-        "tools": tuple(
-            {"name": tool.name, "description": tool.description, "inputSchema": tool.schema.json_schema()}
-            for tool in TOOLS.values()
+        "resources": (
+            {
+                "uri": apps.URI,
+                "name": Fixed("mcp.app.name"),
+                "title": Fixed("mcp.app.title"),
+                "description": Fixed("mcp.app.description"),
+                "mimeType": apps.MIME,
+                "_meta": apps.meta(),
+            },
+        )
+    }
+
+
+def resource_params(params: Mapping[str, object]) -> bool:
+    """Чи `params` `resources/read` того вигляду: `uri` — рядок, інших полів, крім `_meta`, немає."""
+    return set(params) <= _READ_PARAMS and isinstance(params.get("uri"), str)
+
+
+def resource_read(params: Mapping[str, object]) -> Value | None:
+    """Результат `resources/read` для `uri` нашого ресурсу; інший `uri` — None. `uri` відповіді — наш `Fixed`."""
+    if params.get("uri") != apps.URI.text:
+        return None
+    return {
+        "contents": (
+            {"uri": apps.URI, "mimeType": apps.MIME, "text": Fixed("mcp.app.view.html"), "_meta": apps.meta()},
         )
     }
 

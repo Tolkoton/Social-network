@@ -5,8 +5,13 @@
 `Access` (вітрина й програма) і всі методи; поганий token — 401 з `error="invalid_token"` і тією самою адресою.
 Номер вітрини tool бере лише з `Access`, не з аргументів.
 
+Ресурси MCP Apps (картка 57, `apps.py`): `initialize` оголошує `resources`; `resources/list` і `resources/read` — як
+`tools/list`, лише з token. `resources/read`: `params` не того вигляду (`registry.resource_params`) — `INVALID_PARAMS`,
+невідомий `uri` — помилка JSON-RPC -32002 з повідомленням `absence`; `uri`, що прийшов, ніде не повторюється.
+
 На кожен виклик у stdout — один рядок JSON через `encode`: метод і tool із нашого переліку (інакше null),
-`program` (`k-` програми з token, інакше null), HTTP-код. Аргументів і `id` рядок не має.
+`program` (`k-` програми з token, інакше null), HTTP-код. Аргументів, `uri` і `id` рядок не має (з цих рядків картка
+58 рахує виклики).
 """
 
 import sys
@@ -36,6 +41,8 @@ _METHODS: dict[str, str] = {
     "notifications/initialized": "mcp.method.initialized",
     "tools/list": "mcp.method.tools_list",
     "tools/call": "mcp.method.tools_call",
+    "resources/list": "mcp.method.resources_list",
+    "resources/read": "mcp.method.resources_read",
 }
 _CHALLENGE = (
     Fixed("oauth.scheme.bearer"),
@@ -115,6 +122,15 @@ def _dispatch(
         if tool is None or not isinstance(arguments, dict):
             return rpc.error(request_id, RpcError.INVALID_PARAMS)
         return rpc.result(request_id, registry.call(tool, access, arguments))
+    if method_key == "mcp.method.resources_list":
+        return rpc.result(request_id, registry.resources_record())
+    if method_key == "mcp.method.resources_read":
+        if not registry.resource_params(params):
+            return rpc.error(request_id, RpcError.INVALID_PARAMS)
+        read = registry.resource_read(params)
+        if read is None:
+            return rpc.error(request_id, RpcError.RESOURCE_ABSENT)
+        return rpc.result(request_id, read)
     return rpc.error(request_id, RpcError.METHOD_NOT_FOUND)
 
 
@@ -125,7 +141,7 @@ def _initialize(params: Mapping[str, object]) -> Value:
     version = _VERSIONS.get(asked, _LATEST) if isinstance(asked, str) else _LATEST
     return {
         "protocolVersion": Fixed(version),
-        "capabilities": {"tools": {}},
+        "capabilities": {"tools": {}, "resources": {}},
         "serverInfo": {
             "name": Fixed("mcp.server.name"),
             "title": Fixed("mcp.server.title"),

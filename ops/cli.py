@@ -1151,7 +1151,8 @@ def _call(
     before: list[list[str]] | None = None,
     page: str | None = None,
 ) -> int:
-    """Друкує код, Location, Content-Type, X-Robots-Tag і тіло JSON чи text/plain; з HTML — лише «знайдено» чи «немає» за --find і «раніше»,
+    """Друкує код, Location, Content-Type, X-Robots-Tag і тіло JSON чи text/plain (для `/v/…` і `/chat/…` — без тіла й
+    для JSON, картка 57); з HTML — лише «знайдено» чи «немає» за --find і «раніше»,
     «пізніше» чи «немає» за кожним --before (перше входження РЯДОК1 у тілі — перед першим РЯДОК2; байти, як --find;
     «немає» — котрогось рядка в тілі немає)."""
     if not method.isascii() or not method.isalpha() or not method.isupper():
@@ -1182,7 +1183,9 @@ def _call(
     content_type = response.headers.get("content-type", "")
     print(f"Content-Type: {content_type or 'немає'}")
     print(f"X-Robots-Tag: {response.headers.get('x-robots-tag', 'немає')}")
-    if content_type.split(";")[0].strip() in ("application/json", "text/plain"):
+    # Сторінки людей (картка 57): там слова людей і в JSON, а вивід vn читає сесія-agent — лише код і --find.
+    people = path.startswith(_PEOPLE_PATHS)
+    if not people and content_type.split(";")[0].strip() in ("application/json", "text/plain"):
         print(f"тіло: {response.text}")
     if find is not None:
         seen = find.encode("utf-8")
@@ -1191,6 +1194,9 @@ def _call(
     for first, second in before or []:
         print(f"{first} перед {second}: {_order(response.content, first, second)}")
     return 0
+
+
+_PEOPLE_PATHS = ("/v/", "/chat/")
 
 
 def _order(body: bytes, first: str, second: str) -> str:
@@ -1485,11 +1491,39 @@ def _mcp(profile: str, first: str, payload: str | None, method: str | None, agen
     print(f"код: {response.status_code}")
     print(f"WWW-Authenticate: {response.headers.get('www-authenticate', 'немає')}")
     content_type = response.headers.get("content-type", "")
-    if content_type.split(";")[0].strip() == "application/json":
-        print(f"тіло: {response.text}")
-    else:
+    if content_type.split(";")[0].strip() != "application/json":
         print(f"тіло: {'немає' if not response.content else 'не JSON'}")
+    elif rpc_method != "resources/read" or not _resource_lines(response.text):
+        print(f"тіло: {response.text}")
     return 0
+
+
+def _resource_lines(text: str) -> bool:
+    """Відповідь `resources/read` з `contents` (картка 57): на кожен запис — uri, MIME, довжина (знаків), sha256
+    (UTF-8) і `_meta`, без самого тексту ресурсу. Не такий вигляд (помилка) — False: тоді друкується тіло."""
+    try:
+        body = json.loads(text)
+    except ValueError:
+        return False
+    result = body.get("result") if isinstance(body, dict) else None
+    contents = result.get("contents") if isinstance(result, dict) else None
+    if not isinstance(contents, list):
+        return False
+    print(f"записів: {len(contents)}")
+    for item in contents:
+        if not isinstance(item, dict):
+            print("запис: не об'єкт")
+            continue
+        resource = item.get("text")
+        print(f"uri: {item.get('uri')}")
+        print(f"MIME: {item.get('mimeType')}")
+        if isinstance(resource, str):
+            print(f"довжина: {len(resource)}")
+            print(f"sha256: {hashlib.sha256(resource.encode('utf-8')).hexdigest()}")
+        else:
+            print("текст: немає")
+        print(f"_meta: {json.dumps(item.get('_meta'), ensure_ascii=False)}")
+    return True
 
 
 def _agent_path(profile: str, name: str) -> Path:

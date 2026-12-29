@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect by Interests</title>
+<style>
+body { margin: 0; padding: 12px; font: 16px/1.5 system-ui, sans-serif; color: #0b0c0c; background: #fff; }
+section { border: 2px solid #b1b4b6; border-radius: 4px; padding: 12px; margin: 0 0 12px; }
+h1 { font-size: 19px; margin: 0 0 8px; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
+dt { font-weight: 700; }
+dd { margin: 0; }
+.member-text { white-space: pre-wrap; margin: 0 0 8px; }
+img { max-width: 100%; height: auto; display: block; margin: 8px 0; }
+button { min-height: 44px; padding: 8px 16px; font: 700 16px system-ui, sans-serif; color: #fff; background: #1d4ed8; border: 2px solid #1d4ed8; border-radius: 4px; cursor: pointer; }
+button:focus-visible, a:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 3px; }
+a { color: #1d4ed8; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="cards"></main>
+<template id="card">
+<section>
+<p data-actions hidden><button type="button" data-show>Show with passkey</button></p>
+<p><a data-link href="#" target="_blank" rel="noopener noreferrer">Open the page</a></p>
+<div data-shown hidden>
+<h1 data-kind></h1>
+<p class="member-text" data-member-text dir="auto"></p>
+<dl>
+<dt>Point of interest</dt><dd data-field="card"></dd>
+<dt>Member</dt><dd data-field="member"></dd>
+<dt>Kind</dt><dd data-field="kind"></dd>
+<dt>Written in</dt><dd data-field="written_in"></dd>
+<dt>Speaks</dt><dd data-field="speaks"></dd>
+<dt data-country>Country</dt><dd data-country data-field="country"></dd>
+<dt>Open until</dt><dd data-field="open_until"></dd>
+</dl>
+<h1 data-pictures hidden>Pictures</h1>
+<div data-pictures-list></div>
+</div>
+</section>
+</template>
+<script>
+"use strict";
+(function () {
+  var LINK = /^https?:\/\/[A-Za-z0-9.:\[\]-]+\/v\/[A-Za-z0-9_-]{43}$/;
+  var CARD = /^c-[0-9]{12}$/;
+  var TYPES = { "image/jpeg": 1, "image/png": 1, "image/bmp": 1 };
+  var list = document.getElementById("cards");
+  var template = document.getElementById("card");
+  var next = 1;
+  var waiting = {};
+  var seen = {};
+
+  function post(message) {
+    window.parent.postMessage(message, "*");
+  }
+
+  function ask(method, params) {
+    var id = next++;
+    post({ jsonrpc: "2.0", id: id, method: method, params: params });
+    return new Promise(function (resolve, reject) {
+      waiting[id] = { resolve: resolve, reject: reject };
+    });
+  }
+
+  function tell(method, params) {
+    post({ jsonrpc: "2.0", method: method, params: params });
+  }
+
+  function resize() {
+    tell("ui/notifications/size-changed", {
+      width: document.documentElement.scrollWidth,
+      height: document.documentElement.scrollHeight
+    });
+  }
+
+  function b64url(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var text = "";
+    for (var i = 0; i < bytes.length; i++) {
+      text += String.fromCharCode(bytes[i]);
+    }
+    return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function unb64url(text) {
+    var plain = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+    var bytes = new Uint8Array(plain.length);
+    for (var i = 0; i < plain.length; i++) {
+      bytes[i] = plain.charCodeAt(i);
+    }
+    return bytes.buffer;
+  }
+
+  function credentialJson(credential) {
+    if (typeof credential.toJSON === "function") {
+      return credential.toJSON();
+    }
+    var response = credential.response;
+    return {
+      id: credential.id,
+      rawId: b64url(credential.rawId),
+      type: credential.type,
+      response: {
+        clientDataJSON: b64url(response.clientDataJSON),
+        authenticatorData: b64url(response.authenticatorData),
+        signature: b64url(response.signature),
+        userHandle: response.userHandle ? b64url(response.userHandle) : null
+      },
+      clientExtensionResults: credential.getClientExtensionResults ? credential.getClientExtensionResults() : {},
+      authenticatorAttachment: credential.authenticatorAttachment || null
+    };
+  }
+
+  function form(fields) {
+    return {
+      method: "POST",
+      mode: "cors",
+      credentials: "omit",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields).toString()
+    };
+  }
+
+  function fill(node, data) {
+    var text = data.member_text;
+    var shown = node.querySelector("[data-member-text]");
+    shown.textContent = text && typeof text.text === "string" ? text.text : "";
+    if (text && typeof text.lang === "string") {
+      shown.setAttribute("lang", text.lang);
+    }
+    node.querySelector("[data-kind]").textContent = String(data.kind || "");
+    node.querySelectorAll("[data-field]").forEach(function (field) {
+      var value = data[field.getAttribute("data-field")];
+      field.textContent = Array.isArray(value) ? value.join(", ") : value == null ? "" : String(value);
+    });
+    if (data.country == null) {
+      node.querySelectorAll("[data-country]").forEach(function (part) {
+        part.hidden = true;
+      });
+    }
+    var pictures = Array.isArray(data.pictures) ? data.pictures : [];
+    var holder = node.querySelector("[data-pictures-list]");
+    pictures.forEach(function (picture) {
+      if (!picture || !TYPES[picture.type] || typeof picture.data !== "string") {
+        return;
+      }
+      var image = document.createElement("img");
+      image.alt = "";
+      image.src = "data:" + picture.type + ";base64," + picture.data;
+      image.addEventListener("load", resize);
+      holder.appendChild(image);
+    });
+    node.querySelector("[data-pictures]").hidden = holder.childElementCount === 0;
+    node.querySelector("[data-shown]").hidden = false;
+    node.querySelector("[data-actions]").hidden = true;
+    resize();
+  }
+
+  function add(link) {
+    if (!LINK.test(link) || seen[link]) {
+      return;
+    }
+    seen[link] = true;
+    var node = template.content.firstElementChild.cloneNode(true);
+    var anchor = node.querySelector("[data-link]");
+    anchor.href = link;
+    anchor.addEventListener("click", function (event) {
+      event.preventDefault();
+      ask("ui/open-link", { url: link }).catch(function () {
+        window.open(link, "_blank", "noopener,noreferrer");
+      });
+    });
+    list.appendChild(node);
+    resize();
+    if (!window.PublicKeyCredential || !navigator.credentials || !window.fetch) {
+      return;
+    }
+    var given = null;
+    fetch(link + "/data/options", form({}))
+      .then(function (answer) {
+        return answer.ok ? answer.json() : null;
+      })
+      .then(function (body) {
+        if (!body || !body.options || typeof body.ceremony !== "string") {
+          return;
+        }
+        given = body;
+        node.querySelector("[data-actions]").hidden = false;
+        resize();
+      })
+      .catch(function () {});
+    var button = node.querySelector("[data-show]");
+    button.addEventListener("click", async function () {
+      if (!given) {
+        return;
+      }
+      var options = given.options;
+      button.disabled = true;
+      try {
+        var credential = await navigator.credentials.get({
+          publicKey: {
+            challenge: unb64url(options.challenge),
+            rpId: options.rpId,
+            timeout: options.timeout,
+            userVerification: options.userVerification,
+            allowCredentials: []
+          }
+        });
+        var answer = await fetch(
+          link + "/data",
+          form({ ceremony: given.ceremony, credential: JSON.stringify(credentialJson(credential)) })
+        );
+        if (!answer.ok) {
+          throw new Error("refused");
+        }
+        fill(node, await answer.json());
+      } catch (failed) {
+        node.querySelector("[data-actions]").hidden = true;
+        resize();
+      }
+    });
+  }
+
+  function result(params) {
+    var content = params && params.structuredContent;
+    if (!content || params.isError) {
+      return;
+    }
+    if (typeof content.link === "string") {
+      add(content.link);
+      return;
+    }
+    if (!Array.isArray(content.requests)) {
+      return;
+    }
+    var cards = {};
+    content.requests.forEach(function (item) {
+      if (item && typeof item.other === "string" && CARD.test(item.other)) {
+        cards[item.other] = true;
+      }
+    });
+    Object.keys(cards).forEach(function (card) {
+      ask("tools/call", { name: "view_link", arguments: { card: card } })
+        .then(function (called) {
+          var linked = called && called.structuredContent;
+          if (!called.isError && linked && typeof linked.link === "string") {
+            add(linked.link);
+          }
+        })
+        .catch(function () {});
+    });
+  }
+
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) {
+      return;
+    }
+    var message = event.data;
+    if (!message || message.jsonrpc !== "2.0") {
+      return;
+    }
+    if (message.id !== undefined && waiting[message.id] && !message.method) {
+      var call = waiting[message.id];
+      delete waiting[message.id];
+      if (message.error) {
+        call.reject(message.error);
+      } else {
+        call.resolve(message.result);
+      }
+      return;
+    }
+    if (message.method === "ui/notifications/tool-result") {
+      result(message.params);
+      return;
+    }
+    if (message.id !== undefined && message.method) {
+      post({ jsonrpc: "2.0", id: message.id, result: {} });
+    }
+  });
+
+  ask("ui/initialize", {
+    protocolVersion: "2026-01-26",
+    appInfo: { name: "connectbyinterests-view", version: "1" },
+    appCapabilities: {}
+  })
+    .then(function () {
+      tell("ui/notifications/initialized", {});
+      resize();
+    })
+    .catch(function () {});
+})();
+</script>
+</body>
+</html>

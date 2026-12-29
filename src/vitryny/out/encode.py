@@ -72,9 +72,14 @@ type HeaderValue = Fixed | Link | tuple[Fixed | Link, ...]
 
 _FIELD_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 _HEADER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,63}")
-# Ключі протоколів, які пишуться camelCase (MCP, JSON Schema, WebAuthn); решта ключів — назви наших полів.
+# Ключі протоколів, які пишуться camelCase (MCP, MCP Apps, JSON Schema, WebAuthn); решта ключів — назви наших полів.
 _PROTOCOL_KEYS = frozenset(
     {
+        "_meta",
+        "connectDomains",
+        "mimeType",
+        "resourceDomains",
+        "resourceUri",
         "additionalProperties",
         "inputSchema",
         "isError",
