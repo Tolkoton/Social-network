@@ -135,6 +135,20 @@ def exists(bucket: str, name: str) -> bool:
     return _ok(_client().send("GET", _object(bucket, name)), 200, 404).status_code == 200
 
 
+def names(bucket: str) -> list[str]:
+    """Назви всіх об'єктів у `bucket` (поточні версії), сторінками JSON API `objects.list` (`vn wipe`, deploy/012)."""
+    found: list[str] = []
+    params: dict[str, str] = {"fields": "items(name),nextPageToken"}
+    while True:
+        body = _ok(_client().send("GET", f"/storage/v1/b/{quote(bucket, safe='')}/o", params=params), 200).json()
+        items = body.get("items", []) if isinstance(body, dict) else []
+        found.extend(item["name"] for item in items if isinstance(item, dict) and isinstance(item.get("name"), str))
+        token = body.get("nextPageToken") if isinstance(body, dict) else None
+        if not isinstance(token, str) or not token:
+            return found
+        params = {**params, "pageToken": token}
+
+
 def read(bucket: str, name: str) -> bytes:
     """Вміст об'єкта `name` з `bucket`; немає — StorageFailed HTTP 404."""
     return _ok(_client().send("GET", _object(bucket, name), params={"alt": "media"}), 200).content

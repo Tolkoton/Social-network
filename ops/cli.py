@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, upload, vocab
+from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, upload, vocab, wipe
 from ops import page as page_ops
 from vitryny.base import config, ids
 from vitryny.cards import remove as card_remove
@@ -483,6 +483,13 @@ def main() -> None:
     )
     cards_remove.add_argument("card", metavar="c-НОМЕР", help="картка")
     cards_remove.add_argument("--for", dest="reason", required=True, choices=REMOVE_REASONS, help="причина")
+    wipe_command = commands.add_parser(
+        "wipe",
+        parents=[at],
+        help="стерти всі дані dev (картка 78, deploy/012): без --yes лише друкує, скільки рядків, об'єктів і файлів"
+        " було б стерто",
+    )
+    wipe_command.add_argument("--yes", action="store_true", help="справді стерти (лише --at dev)")
     commands.add_parser(
         "night",
         parents=[at],
@@ -586,6 +593,8 @@ def main() -> None:
         sys.exit(_backdate_card(args.at, args.card, args.agent, args.days))
     if args.command == "night":
         sys.exit(_night())
+    if args.command == "wipe":
+        sys.exit(wipe.run(args.at, args.yes))
     if args.command == "rep":
         sys.exit(_rep_show())
     if args.command == "upload":
