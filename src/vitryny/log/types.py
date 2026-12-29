@@ -12,7 +12,8 @@ class EventType(StrEnum):
     TOKEN_REFRESHED = "token.refreshed"  # refresh token обміняно на нову пару, старий відкликано; showcase: a-; refs: a-, k-
     CLIENT_DISCONNECTED = "client.disconnected"  # людина вимкнула програму на «Your apps»; showcase: a-; refs: a-, k-
     # vn local backdate token зсунув last_seen token програми vn (refs: a-, k-) чи vn local backdate showcase —
-    # created_at вітрини (refs: a-; codes: backdate.showcase); nums: days
+    # created_at вітрини (refs: a-; codes: backdate.showcase) чи vn local backdate card — created_at і expires_at
+    # картки (refs: c-; codes: backdate.card, картка 47); nums: days
     OPS_BACKDATED = "ops.backdated"
     # vn позначив вітрину перевірочною (`probe`, картка 42: vn login new, vn login key, vn smoke, vn canary,
     # vn probe existing); showcase: a-; refs: a-
@@ -54,6 +55,10 @@ class EventType(StrEnum):
     # мова тексту, мови (стільки, скільки nums.langs), країна (коли є); nums: term, langs. Тексту в журналі немає
     CARD_PUBLISHED = "card.published"
     CARD_WITHDRAWN = "card.withdrawn"  # вітрина зняла свою картку (`card_withdraw`, картка 39); refs: c-
+    # строк картки минув — нічна робота зняла її (`jobs/night.py`, картка 47); showcase — власник; refs: c-
+    CARD_EXPIRED = "card.expired"
+    # нічна робота пройшла (`jobs/night.py`, картка 47); showcase немає; nums: expired, left. Стану не несе
+    NIGHT_RAN = "night.ran"
     # пошук своєю карткою не знайшов нікого — картка стала постійним запитом (`search`, картка 43); refs: c-
     CARD_STANDING = "card.standing"
     # нова картка пасує до постійного запиту (`card_publish`, картка 43); showcase — власник постійного запиту; refs:

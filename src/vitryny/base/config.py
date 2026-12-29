@@ -16,6 +16,8 @@ _SITE_ID = re.compile(r"[a-z0-9-]{1,30}")
 SITE_INDEX_ON = "1"
 # Ключ IndexNow (https://www.indexnow.org/documentation): «a-z, A-Z, 0-9, and dashes», 8–128 знаків.
 _INDEXNOW_KEY = re.compile(r"[a-zA-Z0-9-]{8,128}")
+# Service account Cloud Scheduler (картка 47): адреса service account проєкту Google.
+_SCHEDULER_SA = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com")
 
 
 class ConfigRefused(ValueError):
@@ -43,6 +45,7 @@ class Settings:
     site_url: str = ""
     site_index: bool = False
     indexnow_key: str = ""
+    scheduler_sa: str = ""
 
 
 def load(environ: Mapping[str, str] = os.environ) -> Settings:
@@ -59,6 +62,8 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     SITE_URL приймає (будівник тоді відмовляє, `card_publish` і `me` — без `page`); не за правилом — ConfigRefused.
     INDEXNOW_KEY (картка 67) — ключ IndexNow (`[a-zA-Z0-9-]` 8–128; не секрет: лежить у корені сайту) чи порожнє
     (IndexNow вимкнено; ставить картка 70); не за правилом — ConfigRefused.
+    SCHEDULER_SA (картка 47) — service account Cloud Scheduler, чий OIDC token приймає `POST /jobs/night`
+    (`ІМ'Я@ПРОЄКТ.iam.gserviceaccount.com`) чи порожнє (ендпойнт завжди 401); не за правилом — ConfigRefused.
     """
     base_url = environ.get("BASE_URL", "")
     database_url = environ.get("DATABASE_URL", "")
@@ -85,6 +90,9 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     indexnow_key = environ.get("INDEXNOW_KEY", "")
     if indexnow_key and _INDEXNOW_KEY.fullmatch(indexnow_key) is None:
         raise ConfigRefused("INDEXNOW_KEY не [a-zA-Z0-9-] від 8 до 128 знаків")
+    scheduler_sa = environ.get("SCHEDULER_SA", "")
+    if scheduler_sa and _SCHEDULER_SA.fullmatch(scheduler_sa) is None:
+        raise ConfigRefused("SCHEDULER_SA не ІМ'Я@ПРОЄКТ.iam.gserviceaccount.com")
     return Settings(
         base_url=base_url,
         database_url=database_url,
@@ -105,6 +113,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         site_url=site_url,
         site_index=site_index == SITE_INDEX_ON,
         indexnow_key=indexnow_key,
+        scheduler_sa=scheduler_sa,
     )
 
 

@@ -12,7 +12,9 @@ Logging запізнюється, тож canary чекає до 60 секунд,
 сервер dev такої адреси не читає (https-документ справжньої програми — картка 21): на dev від CIMD лишаються самі
 відмови з мітками, без входу.
 
-Шлях: спершу `GET /robots.txt` з міткою як назвою й значенням невідомого поля рядка запиту; далі новий програмний
+Шлях: спершу `GET /robots.txt` з міткою як назвою й значенням невідомого поля рядка запиту; тоді `POST /jobs/night`
+(картка 47, `_night`) з міткою в `Authorization` (`Bearer` мітка і мітка як схема) і в полях тіла (JSON і форма):
+кожна відповідь — 401 `token`, інакше шлях обірвано; далі новий програмний
 agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
 є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); тим самим passkey — сторінки під ключем (картка 18):
@@ -293,6 +295,9 @@ def member_makers() -> list[str]:
 def _walk(state: _Run) -> str:
     """Усі виклики прогону; на чому шлях обірвався (без значень із відповіді) або порожньо."""
     _robots(state)
+    broken = _night(state)
+    if broken:
+        return broken
     agent = _login(state)
     if isinstance(agent, str):
         return agent
@@ -348,6 +353,36 @@ class _Agent:
     access: str
     refresh: str
     client_id: str
+
+
+def _night(state: _Run) -> str:
+    """`POST /jobs/night` (картка 47): мітки в `Authorization` і в полях тіла; кожна відповідь — 401 `token`."""
+    target = "/jobs/night"
+    answers = [
+        state.send(target, "POST", target, headers={"Authorization": f"Bearer {state.mark(target, 'Authorization')}"}),
+        state.send(
+            target,
+            "POST",
+            target,
+            headers={"Authorization": f"{state.mark(target, 'Authorization (схема)')} {state.mark(target, 'token')}"},
+        ),
+        state.send(
+            target,
+            "POST",
+            target,
+            headers={"Authorization": f"Bearer {state.mark(target, 'Authorization (з тілом)')}"},
+            json_body={state.mark(target, "тіло: невідоме поле (назва)"): state.mark(target, "тіло: невідоме поле")},
+        ),
+        state.send(target, "POST", target, data={"token": state.mark(target, "форма: token")}),
+    ]
+    for answer in answers:
+        try:
+            code = answer.json().get("error", {}).get("code")
+        except (ValueError, AttributeError):
+            code = None
+        if answer.status_code != 401 or code != "token":
+            return f"/jobs/night: не 401 token (код {answer.status_code})"
+    return ""
 
 
 def _login(state: _Run) -> _Agent | str:

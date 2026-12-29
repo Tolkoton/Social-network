@@ -17,6 +17,8 @@ EMBEDDING_DIM = "3072"
 # Відкритий сайт (картка 65): сайт Firebase Hosting і його адреса; SITE_INDEX порожній — увесь сайт noindex (картка 70).
 SITE_ID = "connectbyinterests"
 SITE_URL = "https://connectbyinterests.web.app"
+# Нічна робота (картка 47): чий OIDC token приймає POST /jobs/night — service account Cloud Scheduler (deploy/005).
+SCHEDULER_SA = "vitryny-scheduler@vitryny-dev-481925.iam.gserviceaccount.com"
 
 # Змінна середовища → назва секрету в Secret Manager. Значень тут немає.
 [secrets]

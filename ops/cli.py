@@ -30,6 +30,7 @@ from vitryny.human.member import Unreadable, member_text
 from vitryny.human.put import PURPOSES, Put, put_text
 from vitryny.human.put import WORDS as PURPOSE_WORDS
 from vitryny.human.put import object_name as put_object_name
+from vitryny.jobs import night
 from vitryny.log.append import AppendRefused, append
 from vitryny.log.types import EventType
 from vitryny.log.verify import verify
@@ -423,9 +424,15 @@ def main() -> None:
             " налаштувань не міняє; відмова — код і поле",
         )
         decide_parser.add_argument("number", type=_positive, metavar="N", help="номер ідеї")
+    commands.add_parser(
+        "night",
+        parents=[at],
+        help="нічна робота (картка 47, jobs/night.py) у транзакції над базою з .env: знімає картки, чий строк минув;"
+        " друкує числа",
+    )
     local = commands.add_parser("local", help="лише профіль local: backdate")
     local_commands = local.add_subparsers(dest="local_command", required=True)
-    backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token, showcase")
+    backdate = local_commands.add_parser("backdate", help="зсув часу в базі для програм vn: token, showcase, card")
     backdate_commands = backdate.add_subparsers(dest="backdate_command", required=True)
     backdate_token = backdate_commands.add_parser(
         "token",
@@ -441,6 +448,15 @@ def main() -> None:
     )
     backdate_showcase.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
     backdate_showcase.add_argument("--days", required=True, type=_positive, metavar="D", help="на скільки днів назад")
+    backdate_card = backdate_commands.add_parser(
+        "card",
+        parents=[at],
+        help="зсунути created_at і expires_at картки c-НОМЕР вітрини програми vn з .cache/vn/local/agents/ на D днів"
+        " назад; чужа — відмова ownership, код 1; подія ops.backdated",
+    )
+    backdate_card.add_argument("card", metavar="c-НОМЕР", help="картка вітрини програми ІМ'Я")
+    backdate_card.add_argument("--as", dest="agent", required=True, metavar="ІМ'Я", help="програма з vn login new")
+    backdate_card.add_argument("--days", required=True, type=_positive, metavar="D", help="на скільки днів назад")
     args = parser.parse_args()
     try:
         secrets = _apply_profile(args.at)
@@ -495,6 +511,10 @@ def main() -> None:
         sys.exit(_human_put(args.at, args.agent, given, args.lang, args.purpose))
     if args.command == "local" and args.backdate_command == "showcase":
         sys.exit(_backdate_showcase(args.at, args.agent, args.days))
+    if args.command == "local" and args.backdate_command == "card":
+        sys.exit(_backdate_card(args.at, args.card, args.agent, args.days))
+    if args.command == "night":
+        sys.exit(_night())
     if args.command == "retrieval" and args.retrieval_command == "show":
         sys.exit(_retrieval_show(args.card))
     if args.command == "retrieval" and args.retrieval_command == "query":
@@ -2278,6 +2298,88 @@ def _backdate_showcase(profile: str, name: str, days: int) -> int:
         return 0
 
     return _with_db(command, run)
+
+
+BACKDATE_CARD = "backdate.card"  # код ops.backdated, за яким `ops/replay.py` зсуває created_at і expires_at картки
+
+
+def _backdate_card(profile: str, number: str, name: str, days: int) -> int:
+    """Лише local: зсуває created_at і expires_at картки c-НОМЕР вітрини програми vn ІМ'Я на D днів назад; подія
+    ops.backdated (refs c-, codes backdate.card, nums days).
+
+    Вітрина — з живого access token програми з .cache/vn/local/agents/ у базі, як у `backdate showcase`: картка
+    пробного agent, не людини. Картки немає — «відмова — absence card», чужа — «відмова — ownership card»; обидві —
+    код 1, нічого не записано. Зсув лягає в єдину базу мережі, тож тільки для карток перевірок.
+    """
+    command = "vn local backdate card"
+    if profile != "local":
+        print(f"{command}: лише з профілю local", file=sys.stderr)
+        return 2
+    if days > BACKDATE_DAYS_HI:
+        print(f"{command}: D — до {BACKDATE_DAYS_HI}", file=sys.stderr)
+        return 2
+    try:
+        card = Id("c", ids.parse("c", number))
+    except ValueError:
+        print(f"{command}: не номер c-", file=sys.stderr)
+        return 2
+    try:
+        token = _agent_token(profile, name)
+    except AgentMissing as missing:
+        print(f"{command}: {missing}", file=sys.stderr)
+        return 2
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        with db.transaction(conn) as tx:
+            row = tx.execute(
+                "SELECT showcase FROM token WHERE hash = %s AND kind = 'access' AND revoked_at IS NULL",
+                (ids.digest(token),),
+            ).fetchone()
+            if row is None or not isinstance(row[0], str):
+                print(f"{command}: живого token програми {name} у базі немає", file=sys.stderr)
+                return 1
+            showcase = Id("a", row[0])
+            owner = tx.execute("SELECT showcase FROM card WHERE id = %s FOR UPDATE", (card.value,)).fetchone()
+            if owner is None:
+                print(f"картка {card.value}: відмова — {ErrorCode.ABSENCE.value} card")
+                return 1
+            if owner[0] != showcase.value:
+                print(f"картка {card.value}: відмова — {ErrorCode.OWNERSHIP.value} card")
+                return 1
+            moved = tx.execute(
+                "UPDATE card SET created_at = created_at - make_interval(days => %s),"
+                " expires_at = expires_at - make_interval(days => %s) WHERE id = %s RETURNING state",
+                (days, days, card.value),
+            ).fetchone()
+            append(
+                tx,
+                EventType.OPS_BACKDATED,
+                showcase=showcase,
+                refs=(card,),
+                codes=(Code(BACKDATE_CARD),),
+                nums={"days": Num(days, 1, BACKDATE_DAYS_HI)},
+            )
+        print(f"вітрина: {showcase.value}")
+        print(f"картка: {card.value} ({moved[0] if moved is not None else '?'})")
+        print(f"created_at і expires_at зсунуто на {days} дн. назад")
+        print("подія: ops.backdated (backdate.card)")
+        return 0
+
+    return _with_db(command, run)
+
+
+def _night() -> int:
+    """vn night: `jobs/night.py: run` в одній транзакції над єдиною базою з .env (та сама, що в dev); друкує числа."""
+
+    def run(conn: psycopg.Connection[tuple[object, ...]]) -> int:
+        with db.transaction(conn) as tx:
+            counts = night.run(tx)
+        print(f"знято карток, чий строк минув: {counts.expired}")
+        print(f"строк минув, але не знято (збій Agent Retrieval): {counts.left}")
+        print("подія: night.ran")
+        return 1 if counts.left else 0
+
+    return _with_db("vn night", run)
 
 
 # Літери для `vn human put --chars N`: українська абетка по колу, з пробілом після кожних семи.

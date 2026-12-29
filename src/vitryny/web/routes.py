@@ -4,11 +4,21 @@
 Cloud Scheduler. `jobs/site/run.py: run(scheduled=True)` у потоці: `busy`, `unchanged`, `released` — 200 із записом
 `Result`; `needs_full` — 409 із записом (весь сайт складає оператор: `vn site build --full --at dev`); `exposed`,
 збій Hosting і порожні `SITE_*` — 500 `fault`. У вивід сервера — рядок зі станом і числами, без шляхів.
+
+`POST /jobs/night` (картка 47) — нічна робота `jobs/night.py: run` від Cloud Scheduler на відкритому сервісі, тож
+викликача сервер перевіряє сам: лише `Authorization: Bearer` з OIDC token Google
+(`google.oauth2.id_token.verify_oauth2_token`): `aud` — `BASE_URL` + `/jobs/night`, `email` — `SCHEDULER_SA`,
+`email_verified`. Порожні `SCHEDULER_SA` чи `BASE_URL`, немає заголовка, не той token — 401 `token`; ключів Google не
+отримано — 500 `fault`. Тіло запиту не читається. Відповідь — числа ночі (`Counts.record`), той самий рядок — у вивід.
 """
 
 import logging
 import sys
+from collections.abc import Callable, Mapping
 
+from google.auth import exceptions as auth_exceptions
+from google.auth.transport.requests import Request as GoogleRequest
+from google.oauth2 import id_token
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import Response
@@ -19,6 +29,7 @@ from vitryny.auth.authorize import check
 from vitryny.auth.refusal import Refusal
 from vitryny.auth.register import register as register_client
 from vitryny.base import config
+from vitryny.jobs import night
 from vitryny.jobs.site import hosting
 from vitryny.jobs.site import run as site_run
 from vitryny.mcp.server import endpoint as mcp_endpoint
@@ -30,6 +41,7 @@ from vitryny.out.values import Echo, Link, Secret
 from vitryny.pages import agents, frame, login, muse, view
 from vitryny.pages import session as page_session
 from vitryny.retrieval.client import RetrievalFailed
+from vitryny.store import db
 
 
 async def protected_resource(request: Request) -> Response:
@@ -239,6 +251,56 @@ async def site_job(request: Request) -> Response:
     return json_response(result.record(), status)
 
 
+NIGHT_PATH = "/jobs/night"
+_BEARER = "Bearer "
+# verify_oauth2_token у google-auth без анотацій; тут він названий з типом, який має насправді.
+_verify: Callable[[str, GoogleRequest, str], Mapping[str, object]] = id_token.verify_oauth2_token
+
+
+class _KeysUnreached(Exception):
+    """Ключів Google для перевірки OIDC token не отримано (мережа): це не поганий token, а збій."""
+
+
+def _scheduler(authorization: str | None) -> bool:
+    """Чи це OIDC token Google від `SCHEDULER_SA` для `BASE_URL` + `/jobs/night`; ключів не отримано —
+    `_KeysUnreached`."""
+    settings = config.load()
+    if not settings.scheduler_sa or not settings.base_url or authorization is None:
+        return False
+    if not authorization.startswith(_BEARER):
+        return False
+    try:
+        claims = _verify(authorization[len(_BEARER) :], GoogleRequest(), settings.base_url + NIGHT_PATH)
+    except auth_exceptions.TransportError:
+        raise _KeysUnreached() from None
+    except (ValueError, auth_exceptions.GoogleAuthError):
+        return False
+    return claims.get("email") == settings.scheduler_sa and claims.get("email_verified") is True
+
+
+def _night() -> night.Counts:
+    with db.connect() as conn, db.transaction(conn) as tx:
+        return night.run(tx)
+
+
+async def night_job(request: Request) -> Response:
+    """Нічна робота (Cloud Scheduler щоночі): числа ночі, 401 `token` чи 500 `fault`."""
+    try:
+        allowed = await run_in_threadpool(_scheduler, request.headers.get("authorization"))
+    except _KeysUnreached:
+        _log.error("night: ключів Google не отримано")
+        return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
+    except config.ConfigRefused as refused:
+        _log.error("night: %s", type(refused).__name__)
+        return json_response(refusal_record(OutRefusal(ErrorCode.FAULT)), 500)
+    if not allowed:
+        return json_response(refusal_record(OutRefusal(ErrorCode.TOKEN)), 401)
+    counts = await run_in_threadpool(_night)
+    sys.stdout.buffer.write(encode(counts.record()) + b"\n")
+    sys.stdout.flush()
+    return json_response(counts.record())
+
+
 PUB_ROUTES: list[BaseRoute] = [Route("/jobs/site", site_job, methods=["POST"])]
 
 
@@ -268,6 +330,7 @@ ROUTES: list[BaseRoute] = [
     Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),
     Route("/v/{secret}", card_page, methods=["GET"]),
+    Route(NIGHT_PATH, night_job, methods=["POST"]),
     Route("/static/passkey.js", passkey_script, methods=["GET"]),
     Route("/static/signin.js", signin_script, methods=["GET"]),
     Route("/static/apps.js", apps_script, methods=["GET"]),

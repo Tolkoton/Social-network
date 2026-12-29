@@ -21,6 +21,7 @@ TIME_TOLERANCE = timedelta(seconds=1)
 _CREATED_STATE = "active"  # стан нової вітрини й програми: інших подій зміни стану ще немає
 _KINDS = frozenset({"dcr", "cimd", "key"})
 _BACKDATE_SHOWCASE = "backdate.showcase"  # код ops.backdated, що зсуває created_at вітрини (картка 25)
+_BACKDATE_CARD = "backdate.card"  # код ops.backdated, що зсуває created_at і expires_at картки (картка 47)
 _CONNECTING = ("access", "refresh", "key")  # kind token, з яким пара підключена; code і сесії сторінок — ні
 _HUMAN_KINDS = frozenset({"text", "image"})  # вид слів людини в codes text.screened
 _SCREENED_STATES = frozenset({"accepted", "rejected"})  # стан після Model Armor у codes text.screened
@@ -36,6 +37,7 @@ _SIDES = frozenset({"for", "against"})  # codes idea.argued і vote.cast (кар
 _VOTE_BY = frozenset({"human", "agent"})  # codes vote.cast: хто вирішив
 _DECIDED = frozenset({"accepted", "declined"})  # стани ідеї після рішення оператора (картка 35)
 _CARD_ACTIVE, _CARD_WITHDRAWN = "active", "withdrawn"  # стани картки (картка 39)
+_CARD_EXPIRED = "expired"  # строк минув, зняла нічна робота (картка 47)
 
 
 @dataclass(frozen=True)
@@ -204,7 +206,11 @@ def _disconnected(state: State, event: Event) -> None:
 
 
 def _backdated(state: State, event: Event) -> None:
-    """З кодом `backdate.showcase` — зсув created_at вітрини на nums.days назад; без нього (token) — без стану."""
+    """З кодом `backdate.showcase` — зсув created_at вітрини на nums.days назад; з `backdate.card` (картка 47) —
+    created_at і expires_at картки c- з refs; без коду (token) — без стану."""
+    if _BACKDATE_CARD in event.codes:
+        _backdated_card(state, event)
+        return
     if _BACKDATE_SHOWCASE not in event.codes:
         return
     showcase, days = _ref(event, "a"), event.nums.get("days")
@@ -216,6 +222,22 @@ def _backdated(state: State, event: Event) -> None:
         _bad(state, event, "вітрини ще немає")
         return
     found.created_at -= timedelta(days=days)
+
+
+def _backdated_card(state: State, event: Event) -> None:
+    number, days = _ref(event, "c"), event.nums.get("days")
+    if number is None or not isinstance(days, int) or isinstance(days, bool):
+        _bad(state, event, "без c- чи days")
+        return
+    found = state.cards.get(number)
+    if found is None:
+        _bad(state, event, "картки ще немає")
+        return
+    if found.showcase != event.showcase:
+        _bad(state, event, "картка іншої вітрини")
+        return
+    found.created_at -= timedelta(days=days)
+    found.expires_at -= timedelta(days=days)
 
 
 def _probe(state: State, event: Event) -> None:
@@ -478,6 +500,24 @@ def _card_standing(state: State, event: Event) -> None:
     found.standing = True
 
 
+def _card_expired(state: State, event: Event) -> None:
+    """Строк картки минув (картка 47): c- з refs; картка тієї самої вітрини, `active`, і `expires_at` не пізніше за
+    `at` події; стан — `expired`, постійний запит знято."""
+    number = _ref(event, "c")
+    found = state.cards.get(number) if number is not None else None
+    if found is None:
+        _bad(state, event, "картки ще немає")
+        return
+    if found.showcase != event.showcase:
+        _bad(state, event, "картка іншої вітрини")
+        return
+    if found.state != _CARD_ACTIVE or found.expires_at - TIME_TOLERANCE > event.at:
+        _bad(state, event, "зняття не active чи до строку")
+        return
+    found.state = _CARD_EXPIRED
+    found.standing = False
+
+
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.OPS_MIGRATED: _nothing,
     EventType.CLIENT_REGISTERED: _client_registered,
@@ -503,6 +543,8 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.CARD_PUBLISHED: _card_published,
     EventType.CARD_WITHDRAWN: _card_withdrawn,
     EventType.CARD_STANDING: _card_standing,
+    EventType.CARD_EXPIRED: _card_expired,
+    EventType.NIGHT_RAN: _nothing,  # числа ночі стану не несуть
     EventType.MATCH_FOUND: _nothing,  # збіг стану не несе: його рахує `news`
 }
 
