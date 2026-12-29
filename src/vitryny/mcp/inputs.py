@@ -181,7 +181,20 @@ class IntChoiceField:
         return None
 
 
-type Field = IntField | TextField | CodeField | CodeListField | ChoiceField | IntPairField | IntChoiceField
+@dataclass(frozen=True)
+class BoolField:
+    """Так чи ні (картка 54: `confirm.like`). Інше — `type`."""
+
+    def schema(self) -> Value:
+        return {"type": Fixed("schema.type.boolean")}
+
+    def check(self, value: object) -> ErrorCode | None:
+        return None if isinstance(value, bool) else ErrorCode.TYPE
+
+
+type Field = (
+    IntField | TextField | CodeField | CodeListField | ChoiceField | IntPairField | IntChoiceField | BoolField
+)
 
 
 @dataclass(frozen=True)

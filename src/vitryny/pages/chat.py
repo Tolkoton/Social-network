@@ -4,7 +4,7 @@ Docs/page-words.md, «Чат», з канви 2026-12-27): двоє, які по
 
 `GET /chat/r-НОМЕР`: не номер r- — 404 `absence`. Без живої сесії passkey — 302 на `/signin?next=/chat/r-НОМЕР`
 (`pages/session.py: needed`), у тілі жодного слова. Запиту немає — 404 `absence`; вітрина сесії не одна з двох сторін
-— 403 `ownership`; запит не `accepted` — 400 `state` (сторінки відмов `frame.refusal`). Інакше — 200, `frame.HEADERS`
+— 403 `ownership`; запит не `accepted`, `confirmed` чи `closed` (`meet/chat.py: OPEN`, картка 54) — 400 `state` (сторінки відмов `frame.refusal`). Інакше — 200, `frame.HEADERS`
 (`Cache-Control: no-store`; `X-Robots-Tag: noindex` ставить `web/app.py`): заголовок «Chat» (`id="chat-title"`),
 список `role=log` з `aria-labelledby` на нього — повідомлення від старших до новіших: підпис «You» чи «The other
 person» (19 px жирним; свої — на тлі #e8effd, чужі — #f3f2f1), дата й час сервера (UTC), текст через `human.read`

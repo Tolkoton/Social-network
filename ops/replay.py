@@ -46,6 +46,12 @@ _REMOVAL = "removal."  # префікс кодів причини card.removed �
 _REASONS = frozenset({"illegal", "terms", "age"})
 _REQUEST_PENDING = "pending"  # стан нового запиту (картка 51); далі його міняє `reply` (картка 52)
 _REQUEST_ANSWERS = {"yes": "accepted", "no": "declined"}  # відповідь `request.answered` → стан (картка 52)
+# стани запиту з підсумком знайомства (картка 54): обидві `yes` — confirmed (з acquaintance.confirmed), інакше closed
+_REQUEST_CONFIRMED, _REQUEST_CLOSED = "confirmed", "closed"
+# стани запиту з чатом (картка 53; з карткою 54 — і після підсумку): `meet/chat.py: OPEN`
+_CHAT_OPEN = frozenset({"accepted", _REQUEST_CONFIRMED, _REQUEST_CLOSED})
+_MET = frozenset({"yes", "no"})  # codes request.confirmed (картка 54)
+_REASON = "reason"  # призначення тексту підсумку (`meet/confirm.py: PURPOSE`)
 
 
 @dataclass(frozen=True)
@@ -161,6 +167,14 @@ class Request:
 
 
 @dataclass(frozen=True)
+class Confirmation:
+    met: bool
+    words: str | None  # h- підсумку, коли він є
+    liked: bool
+    at: datetime
+
+
+@dataclass(frozen=True)
 class ChatMessage:
     request: str
     showcase: str
@@ -183,6 +197,9 @@ class State:
     cards: dict[str, Card] = field(default_factory=dict)  # c- → вітрина, вид, h-, мова тексту, мови, країна, строк, стан
     requests: dict[str, Request] = field(default_factory=dict)  # r- → картки, вітрини, h-, стан, час
     messages: dict[str, ChatMessage] = field(default_factory=dict)  # h- слів чату → запит, автор, час (картка 53)
+    # (r-, a- сторони) → чи відбулося, h- підсумку, лайк, час (картка 54)
+    confirmations: dict[tuple[str, str], Confirmation] = field(default_factory=dict)
+    likes: set[tuple[str, str]] = field(default_factory=set)  # (r-, a- того, хто вподобав) з acquaintance.liked
     diffs: list[Diff] = field(default_factory=list)  # події, з яких стану не відтворити
 
 
@@ -694,7 +711,8 @@ def _request_answered(state: State, event: Event) -> None:
 
 
 def _chat_posted(state: State, event: Event) -> None:
-    """Повідомлення чату (картка 53): showcase — автор; refs — r-, h-. Запит є й `accepted`, автор — одна з двох
+    """Повідомлення чату (картка 53): showcase — автор; refs — r-, h-. Запит є й з чатом (`accepted`, а з карткою 54
+    ще `confirmed` і `closed`), автор — одна з двох
     сторін; текст — автора, `accepted`, призначення `words`, у чаті ще не був. Новий рядок chat_message."""
     number, words = _ref(event, "r"), _ref(event, "h")
     if event.showcase is None or number is None or words is None:
@@ -707,8 +725,8 @@ def _chat_posted(state: State, event: Event) -> None:
     if event.showcase not in (found.from_showcase, found.to_showcase):
         _bad(state, event, "автор не сторона запиту")
         return
-    if found.state != _REQUEST_ANSWERS["yes"]:
-        _bad(state, event, "запит не accepted")
+    if found.state not in _CHAT_OPEN:
+        _bad(state, event, "запит без чату")
         return
     text = state.texts.get(words)
     if text is None or text.showcase != event.showcase or text.state != "accepted" or text.purpose != _WORDS:
@@ -718,6 +736,93 @@ def _chat_posted(state: State, event: Event) -> None:
         _bad(state, event, "повідомлення вдруге")
         return
     state.messages[words] = ChatMessage(number, event.showcase, event.at)
+
+
+def _request_confirmed(state: State, event: Event) -> None:
+    """Підтвердження знайомства (картка 54): showcase — сторона; refs — r-, h- підсумку (коли є); codes — `yes` чи
+    `no`; nums — liked 0 чи 1 (1 лише з `yes`). Запит є й `accepted`, showcase — одна з двох сторін і ще не
+    підтверджувала; текст — цієї сторони, `accepted`, призначення `reason`. Новий рядок confirmation; коли друга
+    сторона вже підтвердила, а `yes` сказали не обидві — стан `closed` (обидві `yes` — стан дасть
+    acquaintance.confirmed)."""
+    number, words = _ref(event, "r"), _ref(event, "h")
+    if event.showcase is None or number is None:
+        _bad(state, event, "без showcase чи r-")
+        return
+    liked = event.nums.get("liked")
+    if len(event.codes) != 1 or event.codes[0] not in _MET or liked not in (0, 1) or isinstance(liked, bool):
+        _bad(state, event, "codes не yes і не no чи liked не 0 і не 1")
+        return
+    met = event.codes[0] == "yes"
+    if liked and not met:
+        _bad(state, event, "лайк без yes")
+        return
+    found = state.requests.get(number)
+    if found is None:
+        _bad(state, event, "запиту немає")
+        return
+    if event.showcase not in (found.from_showcase, found.to_showcase):
+        _bad(state, event, "showcase не сторона запиту")
+        return
+    if (number, event.showcase) in state.confirmations:
+        _bad(state, event, "підтвердження вдруге")
+        return
+    if found.state != _REQUEST_ANSWERS["yes"]:
+        _bad(state, event, "запит не accepted")
+        return
+    if words is not None:
+        text = state.texts.get(words)
+        if text is None or text.showcase != event.showcase or text.state != "accepted" or text.purpose != _REASON:
+            _bad(state, event, "текст не той")
+            return
+    state.confirmations[(number, event.showcase)] = Confirmation(met, words, bool(liked), event.at)
+    other = found.to_showcase if event.showcase == found.from_showcase else found.from_showcase
+    second = state.confirmations.get((number, other))
+    if second is not None and not (met and second.met):
+        found.state = _REQUEST_CLOSED
+
+
+def _acquaintance_confirmed(state: State, event: Event) -> None:
+    """Знайомство підтвердили обидві (картка 54): showcase немає; refs — a- відправника, a- отримувача, r-. Запит є й
+    `accepted`, обидві сторони підтвердили з `yes`. Стан — `confirmed`."""
+    sides = [ref for ref in event.refs if ref.startswith("a-")]
+    number = _ref(event, "r")
+    if event.showcase is not None or number is None or len(sides) != 2:
+        _bad(state, event, "showcase є чи без r- і двох a-")
+        return
+    found = state.requests.get(number)
+    if found is None:
+        _bad(state, event, "запиту немає")
+        return
+    if sides != [found.from_showcase, found.to_showcase]:
+        _bad(state, event, "вітрини не того запиту")
+        return
+    first, second = state.confirmations.get((number, sides[0])), state.confirmations.get((number, sides[1]))
+    if found.state != _REQUEST_ANSWERS["yes"] or first is None or second is None or not (first.met and second.met):
+        _bad(state, event, "запит не accepted чи не обидві yes")
+        return
+    found.state = _REQUEST_CONFIRMED
+
+
+def _acquaintance_liked(state: State, event: Event) -> None:
+    """Лайк у підтвердженому знайомстві (картка 54): showcase немає; refs — a- того, хто вподобав, a- кого, r-. Запит
+    `confirmed`, обидві a- — його сторони, підтвердження першої — з лайком, лайк ще не записано."""
+    sides = [ref for ref in event.refs if ref.startswith("a-")]
+    number = _ref(event, "r")
+    if event.showcase is not None or number is None or len(sides) != 2:
+        _bad(state, event, "showcase є чи без r- і двох a-")
+        return
+    found = state.requests.get(number)
+    if found is None or found.state != _REQUEST_CONFIRMED:
+        _bad(state, event, "запиту немає чи він не confirmed")
+        return
+    if set(sides) != {found.from_showcase, found.to_showcase} or sides[0] == sides[1]:
+        _bad(state, event, "вітрини не того запиту")
+        return
+    mine = state.confirmations.get((number, sides[0]))
+    if mine is None or not mine.liked or (number, sides[0]) in state.likes:
+        _bad(state, event, "лайку немає чи він вдруге")
+        return
+    state.likes.add((number, sides[0]))
 
 
 HANDLERS: dict[str, Callable[[State, Event], None]] = {
@@ -739,6 +844,9 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.REQUEST_SENT: _request_sent,
     EventType.REQUEST_ANSWERED: _request_answered,
     EventType.CHAT_POSTED: _chat_posted,
+    EventType.REQUEST_CONFIRMED: _request_confirmed,
+    EventType.ACQUAINTANCE_CONFIRMED: _acquaintance_confirmed,
+    EventType.ACQUAINTANCE_LIKED: _acquaintance_liked,
     EventType.IDEA_ADDED: _idea_added,
     EventType.SUBSCRIPTION_CHANGED: _subscription_changed,
     EventType.IDEA_ARGUED: _idea_argued,
@@ -1082,6 +1190,32 @@ def _messages(conn: Connection, state: State) -> list[Diff]:
     return diffs
 
 
+def _confirmations(conn: Connection, state: State) -> list[Diff]:
+    """Підтвердження знайомства (картка 54): за (request, showcase) — met, words, liked, at; ще — кожен лайк сторони
+    запиту `confirmed` має свою подію acquaintance.liked (рядка лайку окремо немає)."""
+    rows = conn.execute("SELECT request, showcase, met, words, liked, at FROM confirmation").fetchall()
+    live = {f"{row[0]} {row[1]}": row[2:] for row in rows}
+    known = {f"{number} {side}": found for (number, side), found in state.confirmations.items()}
+    diffs = _presence("confirmation", set(known), set(live))
+    for key, expected in sorted(known.items()):
+        if key not in live:
+            continue
+        met, words, liked, at = live[key]
+        checks = {
+            "met": met is expected.met,
+            "words": words == expected.words,
+            "liked": liked is expected.liked,
+            "at": _close(at, expected.at),
+        }
+        diffs.extend(Diff("confirmation", key, name) for name, same in checks.items() if not same)
+    for (number, side), found in sorted(state.confirmations.items()):
+        request = state.requests.get(number)
+        confirmed = request is not None and request.state == _REQUEST_CONFIRMED
+        if found.liked and confirmed and (number, side) not in state.likes:
+            diffs.append(Diff("acquaintance.liked", f"{number} {side}", "лайку немає в журналі"))
+    return diffs
+
+
 TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _showcases,
     _clients,
@@ -1096,6 +1230,7 @@ TABLES: tuple[Callable[[Connection, State], list[Diff]], ...] = (
     _cards,
     _requests,
     _messages,
+    _confirmations,
 )
 
 

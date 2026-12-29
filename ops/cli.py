@@ -959,6 +959,7 @@ def _log_replay(conn: psycopg.Connection[tuple[object, ...]]) -> int:
     print(f"ідей: {len(state.ideas)}")
     print(f"запитів: {len(state.requests)}")
     print(f"повідомлень чату: {len(state.messages)}")
+    print(f"підтверджень знайомства: {len(state.confirmations)}")
     return 0
 
 

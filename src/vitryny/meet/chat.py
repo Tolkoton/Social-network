@@ -3,8 +3,9 @@
 (.importlinter), `inbox` дає лише посилання `chat`.
 
 `opened` — номер запиту й сторона: запиту немає — `absence`; вітрина сесії не одна з двох сторін — `ownership`;
-запит не `accepted` — `state`. Стан `accepted` назад не міняється (`meet/reply.py` пише лише з `pending`), тож
-перевірка до Model Armor лишається правдою й після.
+запит не в `OPEN` (`accepted`, а після підсумку знайомства — `confirmed` чи `closed`, картка 54) — `state`. Із
+`OPEN` запит не виходить (`meet/reply.py` пише лише з `pending`, `meet/confirm.py` — з `accepted` у `confirmed` чи
+`closed`), тож перевірка до Model Armor лишається правдою й після.
 
 `post` — слова людини в транзакції `tx`: `human/put.py: put_text` з призначенням `words` (без мови й без `fault`:
 слова людей для людей, `member_text` з них не складається; межа — лише Model Armor, `ARMOR_MAX_CHARS`, інакше
@@ -31,7 +32,8 @@ from vitryny.out.values import Id
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-ACCEPTED = "accepted"  # стан запиту, у якому є чат (`meet/reply.py: STATES`)
+# стани запиту, у яких є чат: `accepted` (`meet/reply.py: STATES`), `confirmed` і `closed` (`meet/confirm.py`)
+OPEN = ("accepted", "confirmed", "closed")
 FIELD = "text"  # поле форми з текстом повідомлення
 
 
@@ -69,7 +71,7 @@ def opened(tx: Connection, showcase: str, request: Id) -> Refusal | None:
         raise Broken("chat: рядок request не того виду")
     if showcase not in (sender, recipient):
         return Refusal(ErrorCode.OWNERSHIP, "request")
-    if state != ACCEPTED:
+    if state not in OPEN:
         return Refusal(ErrorCode.STATE, "request")
     return None
 

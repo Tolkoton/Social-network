@@ -19,7 +19,8 @@ from vitryny.mcp.ideas import idea_add, idea_argue, ideas, lang_codes, vote
 from vitryny.mcp.me import me
 from vitryny.mcp.meet import ANSWERS as REPLY_ANSWERS
 from vitryny.mcp.meet import DIRECTIONS as INBOX_DIRECTIONS
-from vitryny.mcp.meet import inbox, reply, request
+from vitryny.mcp.meet import MET as CONFIRM_MET
+from vitryny.mcp.meet import confirm, inbox, reply, request
 from vitryny.mcp.news import AFTER as NEWS_AFTER
 from vitryny.mcp.news import SEQ_HI as NEWS_SEQ_HI
 from vitryny.mcp.news import news
@@ -164,6 +165,21 @@ TOOLS: dict[str, Tool] = {
                 ("request", "answer"),
             ),
             reply,
+        ),
+        Tool(
+            Fixed("tool.confirm.name"),
+            Fixed("tool.confirm.description"),
+            inputs.Schema(
+                {
+                    "request": inputs.TextField(REQUEST_ID_LENGTH),
+                    "met": inputs.ChoiceField(lambda: CONFIRM_MET),
+                    "like": inputs.BoolField(),
+                    "words": inputs.TextField(ARMOR_MAX_CHARS),
+                    "lang": inputs.ChoiceField(lang_codes),
+                },
+                ("request", "met"),
+            ),
+            confirm,
         ),
         Tool(Fixed("tool.topics.name"), Fixed("tool.topics.description"), inputs.Schema({}), topics),
         Tool(

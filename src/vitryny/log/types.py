@@ -42,6 +42,16 @@ class EventType(StrEnum):
     # людина написала в чаті прийнятого запиту (сторінка `/chat/r-…`, картка 53); showcase — автор; refs — порядок
     # сталий: r-, h- слів (призначення words). Тексту в журналі немає
     CHAT_POSTED = "chat.posted"
+    # сторона прийнятого запиту сказала, чи відбулося знайомство (`confirm`, картка 54); showcase — та, що
+    # підтверджує; refs — порядок сталий: r-, h- підсумку (коли є); codes: yes чи no; nums: liked (0 чи 1). Тексту в
+    # журналі немає
+    REQUEST_CONFIRMED = "request.confirmed"
+    # обидві сторони сказали yes (`confirm`, картка 54) — знайомство відбулося, з нього рахується репутація (картка
+    # 55); showcase немає (подія обох); refs — порядок сталий: a- відправника, a- отримувача, r-
+    ACQUAINTANCE_CONFIRMED = "acquaintance.confirmed"
+    # сторона підтвердженого знайомства вподобала другу (`confirm` з like, картка 54; пишеться поруч з
+    # acquaintance.confirmed); showcase немає; refs — порядок сталий: a- того, хто вподобав, a- кого, r-
+    ACQUAINTANCE_LIKED = "acquaintance.liked"
     # вітрина додала ідею в Майстерню (`idea_add`, картка 28); refs: k-, h- тексту; codes: тема w.…, мова, а в ідеях
     # до картки 73 ще важіль v.… і код вибору x.…; nums: idea, value (лише до картки 73), version_of, combines_1,
     # combines_2 (коли є)
