@@ -46,8 +46,7 @@ SITE=https://connectbyinterests.web.app              # SITE_URL з deploy/dev.to
      redirect URL — `BASE/accounts/instagram/callback`; дозвіл — лише `instagram_business_basic`. Meta з 4 грудня
      2024 відкриває стороннім сайтам лише професійні акаунти Instagram (бізнес чи автор), тож кнопка так і каже;
    - App settings → Basic: Privacy Policy URL — `SITE/privacy` (картка 69); User data deletion — Data deletion
-     instructions URL (Meta просить її): окремої сторінки з інструкцією немає — що ставити, вирішує власник (див.
-     нотатку картки 74);
+     instructions URL — `SITE/privacy#connected-accounts` (картка 79: що зберігаємо, як відключити й як стерти все);
    - звідти: App ID і App Secret (Facebook) і окремо Instagram App ID і Instagram App Secret (вони на сторінці
      Instagram API setup, не ті самі, що App ID).
 

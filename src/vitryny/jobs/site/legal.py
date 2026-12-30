@@ -9,7 +9,9 @@ index=True)` з canonical, крихтами `Home › <h1>` і BreadcrumbList.
 - `/report`: `report.heading`, `report.lead`; є адреса `site.contact` — `report.email` з посиланням `mailto:`, ні —
   `report.closed`; тоді `report.own` і `report.read`.
 - `/terms`: `terms.heading`, `legal.updated` (день `site.legal_updated`), абзаци `terms.*`.
-- `/privacy`: `privacy.heading`, `legal.updated`, абзаци `privacy.*`; є адреса — ще `privacy.questions`.
+- `/privacy`: `privacy.heading`, `legal.updated`, абзаци `PRIVACY`; тоді `<h2 id="connected-accounts">`
+  `privacy.accounts_heading` і абзаци `ACCOUNTS` (картка 79: цю адресу з `#connected-accounts` має програма Meta як
+  «Data deletion instructions», deploy/011-accounts.md); є адреса — ще `privacy.questions`.
 """
 
 from collections.abc import Mapping
@@ -23,6 +25,8 @@ from vitryny.out.values import Day
 
 TERMS = ("operator", "age", "public", "agent", "conduct", "texts", "index", "remove", "leave")
 PRIVACY = ("operator", "ask", "keep", "where", "meaning", "copies", "cookies", "agent")
+ACCOUNTS = ("accounts", "accounts_off", "accounts_erase")
+ACCOUNTS_ANCHOR = "connected-accounts"
 
 
 def updated() -> date:
@@ -63,6 +67,8 @@ def _privacy(lastmod: date) -> Page:
     address = frame.contact()
     lines = [f"<p>{frame.word('legal.updated', date=Day(updated()))}</p>"]
     lines += [f"<p>{frame.word(f'privacy.{name}')}</p>" for name in PRIVACY]
+    lines.append(f'<h2 id="{ACCOUNTS_ANCHOR}">{frame.word("privacy.accounts_heading")}</h2>')
+    lines += [f"<p>{frame.word(f'privacy.{name}')}</p>" for name in ACCOUNTS]
     if address:
         lines.append(f"<p>{_with_email('privacy.questions', address)}</p>")
     return _page(frame.PRIVACY_PATH, "privacy.heading", lines, frame.Word("privacy.operator").text, lastmod)

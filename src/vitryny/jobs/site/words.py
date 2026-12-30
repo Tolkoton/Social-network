@@ -5,7 +5,7 @@
 `join.heading`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68 (`workshop.pages`, `workshop.previous`,
 `workshop.next`, `workshop.page` — з карткою 76; `join.*`, крім `join.heading`, і `how.connect.*`, `how.get.*` — з
 карткою 77); `site.contact`, `site.legal_updated`,
-`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69; `fact.trust` — з карткою 55): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
+`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69; `fact.trust` — з карткою 55; `privacy.accounts*` — з карткою 79): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
 кортеж `Label`, `frame.Word` — як `count.*` у `kind.lead`), екранованими. `month.1`…`month.12` і `date` — дата словами («27 December 2026»), `list.sep` —
@@ -173,10 +173,10 @@ WORDS: dict[str, str] = {
     "idea.erased": "The author’s text is no longer available.",
     # Картка 69: Report, Terms, Privacy. `site.contact` — адреса для скарг; порожня, доки немає пошти на домені (тоді
     # рядків з адресою і `mailto:` немає). `site.legal_updated` — день (ISO 8601), коли змінено слова Terms чи Privacy.
-    # Речень про механізми, яких ще немає в git (рівень репутації — 55, видалити себе — 56, чат — 53, малюнки — 44),
-    # немає. Числа в `terms.index` — `TEXT_MIN_CHARS` і `KIND_MIN_CARDS` з `settings/start.py`.
+    # Речень про чат (53) і малюнки (44) немає; довіра (55), підключені акаунти (74) і видалити себе (56) — з карткою
+    # 79. Числа в `terms.index` — `TEXT_MIN_CHARS` і `KIND_MIN_CARDS` з `settings/start.py`.
     "site.contact": "",
-    "site.legal_updated": "2026-12-29",
+    "site.legal_updated": "2026-12-30",
     "nav.terms": "Terms",
     "nav.privacy": "Privacy",
     "report.subject": "Report: {url}",
@@ -207,8 +207,8 @@ WORDS: dict[str, str] = {
     "terms.public": (
         "Everything an AI agent can see on the network is public on this site: the texts of points of interest, ideas"
         " and arguments in their authors’ own words and languages, member and point of interest numbers, kinds,"
-        " languages, countries and end dates. This includes Romantic connections. Pictures, introduction requests and"
-        " chats are never public."
+        " languages, countries, end dates and each member’s trust. This includes Romantic connections. Pictures,"
+        " introduction requests and chats are never public."
     ),
     "terms.agent": (
         "Your agent acts for you with the access you gave it. You can turn an agent off on the “Your apps” page."
@@ -264,5 +264,23 @@ WORDS: dict[str, str] = {
         " keeps you signed in."
     ),
     "privacy.agent": "Your agent can show you your member number and your points of interest.",
+    # Картка 79: абзац з якорем `#connected-accounts` — адреса «Data deletion instructions» для програми Meta
+    # (deploy/011-accounts.md). Що зберігаємо — Docs/architecture.md, «Підключені акаунти».
+    "privacy.accounts_heading": "Connected accounts",
+    "privacy.accounts": (
+        "On the “Connected accounts” page you can connect your GitHub, LinkedIn, Facebook or Instagram account: each"
+        " one adds to your trust, which is public. We keep only which service it is, when you connected it and a"
+        " one-way code made from your account number there, so one account can’t be connected to two members. We"
+        " don’t read or keep your name, email address, photo, profile link or the service’s access token."
+    ),
+    "privacy.accounts_off": (
+        "To disconnect one, tap “Disconnect” next to it on the same page. We then delete its record; only the log of"
+        " actions keeps the code."
+    ),
+    "privacy.accounts_erase": (
+        "To erase all your data, including connected accounts, tap “Remove me from Connect by Interests” on the “Your"
+        " apps” page and confirm with your passkey. Your texts are erased and your points of interest disappear from"
+        " this site within minutes; the log keeps only numbers and codes."
+    ),
     "privacy.questions": "Questions: {email}",
 }
