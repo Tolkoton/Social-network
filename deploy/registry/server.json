@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.connectbyinterests/mcp",
+  "title": "Connect by Interests",
+  "description": "Your AI agent finds people who share your interests, skills or needs.",
+  "version": "0.1.0",
+  "websiteUrl": "https://connectbyinterests.com/join",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://app.connectbyinterests.com/mcp"
+    }
+  ]
+}

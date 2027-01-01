@@ -7,10 +7,12 @@
 `phrase` у таблиці `code` спільної бази; назви тем `settings/start.py: TOPICS` і `label` у таблиці `topic` бази
 (важелів немає з картки 73: таблиця `lever` — історія, її ніхто не віддає). Відкритий сайт (картка 65): значення
 `WORDS` `jobs/site/words.py`, текст `jobs/site/static/*.css` поза коментарями і `<html lang="en">` у
-`jobs/site/frame.py: document`. Кирилиця — знак, чия назва Unicode починається з CYRILLIC. Нове джерело
+`jobs/site/frame.py: document`. Запис у MCP Registry (картка 71): рядки `deploy/registry/server.json` — ключі й
+значення на будь-якій глибині (його читають люди й програми поза нами). Кирилиця — знак, чия назва Unicode починається з CYRILLIC. Нове джерело
 тексту для сервера — дописати сюди.
 """
 
+import json
 import re
 import unicodedata
 from pathlib import Path
@@ -31,6 +33,7 @@ Connection = psycopg.Connection[tuple[object, ...]]
 _ROOT = Path(__file__).resolve().parent.parent
 _STATIC = _ROOT / "src" / "vitryny" / "pages" / "static"
 _SITE_STATIC = _ROOT / "src" / "vitryny" / "jobs" / "site" / "static"
+_REGISTRY = _ROOT / "deploy" / "registry" / "server.json"
 _BLOCK = re.compile(r"/\*.*?\*/", re.DOTALL)
 _LINE = re.compile(r"//[^\n]*")
 _LANG = '<html lang="en">'
@@ -60,6 +63,21 @@ def _code_lines(path: Path) -> list[tuple[int, str]]:
     return list(enumerate(text.split("\n"), start=1))
 
 
+def _strings(value: object, where: str) -> list[tuple[str, str]]:
+    """Усі рядки JSON (ключі й значення) з місцем: `ключ.ключ[номер]`."""
+    if isinstance(value, str):
+        return [(where, value)]
+    if isinstance(value, dict):
+        found: list[tuple[str, str]] = []
+        for key, item in value.items():
+            place = f"{where}.{key}" if where else str(key)
+            found += [(place, str(key)), *_strings(item, place)]
+        return found
+    if isinstance(value, list):
+        return [pair for number, item in enumerate(value) for pair in _strings(item, f"{where}[{number}]")]
+    return []
+
+
 def files() -> list[str]:
     """Знахідки в коді й файлах словника; порожньо — кирилиці немає."""
     found: list[str] = []
@@ -77,6 +95,10 @@ def files() -> list[str]:
             if cyrillic(line):
                 found.append(_finding(str(path.relative_to(_ROOT)), f"рядок {number}", line))
     found += [_finding("src/vitryny/settings/start.py TOPICS", code, text) for code, text in TOPICS.items() if cyrillic(text)]
+    registry = str(_REGISTRY.relative_to(_ROOT))
+    for key, text in _strings(json.loads(_REGISTRY.read_text(encoding="utf-8")), ""):
+        if cyrillic(text):
+            found.append(_finding(registry, key, text))
     if _LANG not in frame.document(""):
         found.append(f"src/vitryny/pages/frame.py document: немає {_LANG}")
     if _LANG not in site_frame.document("", "", index=False):

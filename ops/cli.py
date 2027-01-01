@@ -23,7 +23,23 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, console, lang, passkey, probe, ready, replay, site, smoke, upload, vocab, wipe
+from ops import (
+    armor,
+    canary,
+    cimd,
+    console,
+    lang,
+    passkey,
+    probe,
+    ready,
+    registry,
+    replay,
+    site,
+    smoke,
+    upload,
+    vocab,
+    wipe,
+)
 from ops import page as page_ops
 from vitryny.base import config, ids
 from vitryny.cards import remove as card_remove
@@ -476,6 +492,22 @@ def main() -> None:
     site_indexnow.add_argument(
         "--dry", action="store_true", help="лише чи сайт віддає /КЛЮЧ.txt з ключем і скільки адрес у sitemap"
     )
+    registry_command = commands.add_parser(
+        "registry", help="запис MCP server у MCP Registry (картка 71, deploy/registry/server.json): check, show"
+    )
+    registry_commands = registry_command.add_subparsers(dest="registry_command", required=True)
+    registry_commands.add_parser(
+        "check",
+        parents=[at],
+        help="звірити server.json з кодом і профілем (title, description, version, websiteUrl, remotes, name) і"
+        " правилами схеми: «збіг» чи кожне поле, код 1",
+    )
+    registry_commands.add_parser(
+        "show",
+        parents=[at],
+        help="запис name з server.json в офіційному реєстрі (без входу): version, status, isLatest, publishedAt,"
+        " remotes; немає — код 1",
+    )
     ideas = commands.add_parser("ideas", help="рішення оператора про ідею Майстерні: accept чи decline")
     ideas_commands = ideas.add_subparsers(dest="ideas_command", required=True)
     for decision, what in (("accept", "прийняти"), ("decline", "відхилити")):
@@ -640,6 +672,8 @@ def main() -> None:
         sys.exit(console.send(args.dry))
     if args.command == "site":
         sys.exit(site.get(args.path, args.find, args.expect, args.wait))
+    if args.command == "registry":
+        sys.exit(registry.check() if args.registry_command == "check" else registry.show())
     if args.command == "ideas" and args.ideas_command == "remove":
         sys.exit(_ideas_remove(args.number, args.argument, args.side, args.reason))
     if args.command == "ideas":
