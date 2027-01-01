@@ -289,11 +289,12 @@ class Sealed:
 
 @dataclass(frozen=True)
 class Host:
-    """Хост `BASE_URL` — rp id WebAuthn. Порожній BASE_URL — LinkRefused."""
+    """rp id WebAuthn: `RP_ID` (картка 22: домен, на якому стоїть хост `BASE_URL`) чи, коли він порожній, хост
+    `BASE_URL`. Порожній BASE_URL — LinkRefused."""
 
     @property
     def name(self) -> str:
         host = urlsplit(Link("").url).hostname
         if not host:
             raise LinkRefused("Host: у BASE_URL немає хоста")
-        return host
+        return config.load().rp_id.lower() or host

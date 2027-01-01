@@ -39,3 +39,5 @@ LINK_KEY = "vitryny-dev-link-key"
 # у базу vn ходить з DATABASE_URL у .env.
 [ops]
 ops_account = "vitryny-ops@vitryny-dev-481925.iam.gserviceaccount.com"
+# Сервіс Cloud Run профілю (картка 22): його вивід vn canary --at dev шукає в Cloud Logging.
+service = "vitryny-dev"

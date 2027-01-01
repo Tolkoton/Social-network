@@ -1,0 +1,46 @@
+# Профіль prod для `vn --at prod` (картка 22): той самий сервіс vitryny-dev, та сама база й ресурси Google, що в
+# deploy/dev.toml, але на постійному домені connectbyinterests.com (Docs/domain.md). Під'єднує домен Сонько
+# за deploy/004-domain.md; доки він не відповів, адреси профілю ще мовчать.
+# DATABASE_URL тут не лежить: vn бере його з .env у корені (кладе Сонько).
+[env]
+GCP_PROJECT = "vitryny-dev-481925"
+REGION = "europe-west3"
+ARMOR_IMAGE_LOCATION = "eu"
+BASE_URL = "https://app.connectbyinterests.com"  # MCP, вхід і сторінки під passkey — сайт Firebase Hosting з rewrite на сервіс
+RP_ID = "connectbyinterests.com"  # passkey на весь домен, хоч би на якому хості стояла сторінка входу
+CLOUDSQL_INSTANCE = "vitryny-dev-481925:europe-west3:vitryny-dev"
+DB_NAME = "vitryny"
+DB_IAM_USER = "vitryny-run@vitryny-dev-481925.iam"  # лише Cloud Run (Connector з IAM); vn у середовище не ставить
+QUARANTINE_BUCKET = "vitryny-dev-481925-vitryny-dev-quarantine"
+ORIGINALS_BUCKET = "vitryny-dev-481925-vitryny-dev-originals"
+ARMOR_TEMPLATE = "vitryny-dev"
+COLLECTION_PREFIX = "vitryny-dev"
+EMBEDDING_MODEL = "gemini-embedding-001"  # Gemini Embedding 2 у europe-west3 ще немає (Docs/answers.md, запит 002)
+EMBEDDING_DIM = "3072"
+# Відкритий сайт (картка 65) на корені домену: той самий сайт Firebase Hosting, власний домен — за deploy/004.
+SITE_ID = "connectbyinterests"
+SITE_URL = "https://connectbyinterests.com"
+# Нічна робота (картка 47): чий OIDC token приймає POST /jobs/night — service account Cloud Scheduler (deploy/005).
+SCHEDULER_SA = "vitryny-scheduler@vitryny-dev-481925.iam.gserviceaccount.com"
+
+# Змінна середовища → назва секрету в Secret Manager. Значень тут немає.
+[secrets]
+SIGNING_KEY = "vitryny-dev-signing-key"
+# Підключені акаунти (картка 74, deploy/011-accounts.md): ID і секрети програм у сервісах і LINK_KEY. ID — не секрет,
+# але значень у git немає, тож і вони — із Secret Manager. Порожнє *_CLIENT_ID / *_APP_ID — «Not available yet».
+GITHUB_CLIENT_ID = "vitryny-dev-github-client-id"
+GITHUB_CLIENT_SECRET = "vitryny-dev-github-client-secret"
+LINKEDIN_CLIENT_ID = "vitryny-dev-linkedin-client-id"
+LINKEDIN_CLIENT_SECRET = "vitryny-dev-linkedin-client-secret"
+META_APP_ID = "vitryny-dev-meta-app-id"
+META_APP_SECRET = "vitryny-dev-meta-app-secret"
+INSTAGRAM_APP_ID = "vitryny-dev-instagram-app-id"
+INSTAGRAM_APP_SECRET = "vitryny-dev-instagram-app-secret"
+LINK_KEY = "vitryny-dev-link-key"
+
+# До Google vn іде як vitryny-ops (impersonation, без ключів). IAM-користувача бази для нього немає:
+# у базу vn ходить з DATABASE_URL у .env.
+[ops]
+ops_account = "vitryny-ops@vitryny-dev-481925.iam.gserviceaccount.com"
+# Сервіс Cloud Run профілю (картка 22): його вивід vn canary --at prod шукає в Cloud Logging.
+service = "vitryny-dev"

@@ -10,8 +10,8 @@
 (Docs/page-words.md, «Сторінки відмов», `token`), cookie знято.
 
 `POST /signin` — та сама перевірка, що в `/passkey/existing` → сесія kind page (строк — `PAGE_SESSION_MINUTES`
-від останньої дії), cookie `__Host-vitryny` на https і `vitryny` на http (local): HttpOnly, Secure на https,
-SameSite=Lax, Path=/, без строку (сесія браузера; строк тримає сервер), і 303 на `next`. Невідомий passkey — та сама
+від останньої дії), cookie `__session` на https і `vitryny` на http (local): HttpOnly, Secure на https,
+SameSite=Lax, Path=/, без Domain, без строку (сесія браузера; строк тримає сервер), і 303 на `next`. Невідомий passkey — та сама
 сторінка 400 з `data-code="absence"` («This passkey no longer works. Try another one.»; скрипт тоді шле
 `signalUnknownCredential`), поганий підпис, печатка чи вітрина не active — 400 з `data-code="rejection"` («You
 weren’t signed in…»). Обидві — з кнопкою, щоб спробувати ще раз (нова печатка на ту саму адресу повернення).
@@ -43,12 +43,14 @@ HOME = "/agents"
 _NEXT = re.compile(r"/(?!/)[A-Za-z0-9._~/-]{0,200}")
 _SCRIPT = (Path(__file__).parent / "static" / "signin.js").read_bytes()
 _STATES = ("cancel", "absence", "expired")
-_SECURE = "__Host-vitryny"
+# Firebase Hosting перед сервісом (картка 22) пропускає до Cloud Run лише cookie з назвою `__session`.
+_SECURE = "__session"
 _PLAIN = "vitryny"
 
 
 def cookie_name() -> str:
-    """Назва cookie сесії: `__Host-vitryny` на https (лише свій хост, Secure, Path=/), `vitryny` на http (local)."""
+    """Назва cookie сесії: `__session` на https (Secure, Path=/, без Domain — лише свій хост; Firebase Hosting
+    пропускає до сервісу лише її, картка 22), `vitryny` на http (local)."""
     return _SECURE if _secure() else _PLAIN
 
 

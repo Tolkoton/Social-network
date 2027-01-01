@@ -4,6 +4,7 @@ import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 REGION = "europe-west3"
 ARMOR_IMAGE_LOCATION = "eu"
@@ -44,6 +45,8 @@ class Settings:
     embedding_model: str
     embedding_dim: int | None
     impersonate_sa: str
+    # rp id WebAuthn (картка 22): порожньо — хост BASE_URL; інакше — сам хост чи його суфікс (passkey на весь домен).
+    rp_id: str = ""
     site_id: str = ""
     site_url: str = ""
     site_index: bool = False
@@ -64,6 +67,10 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     порожніми приймає. Відмовляє (ConfigRefused), коли REGION не europe-west3, ARMOR_IMAGE_LOCATION не eu,
     непорожній BASE_URL — не https://ХОСТ і не http://localhost:ПОРТ чи http://127.0.0.1:ПОРТ (без шляху),
     або непорожній EMBEDDING_DIM — не додатне ціле.
+
+    RP_ID (картка 22) — rp id passkey: порожньо — хост BASE_URL (як до картки 22); інакше — сам хост BASE_URL або
+    його суфікс після крапки, що й сам має крапку всередині (`connectbyinterests.com` для
+    `app.connectbyinterests.com`); ні — ConfigRefused. Origin passkey лишається BASE_URL.
 
     Сайт (картка 65): SITE_ID — назва сайту Firebase Hosting (`[a-z0-9-]` до 30), SITE_URL — його адреса (правило
     BASE_URL), SITE_INDEX — `1` (сайт іде в пошук) чи порожнє (`noindex` на всьому сайті). Порожні SITE_ID і
@@ -86,6 +93,9 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         raise ConfigRefused(f"ARMOR_IMAGE_LOCATION не {ARMOR_IMAGE_LOCATION}")
     if base_url and not _valid_base_url(base_url):
         raise ConfigRefused("BASE_URL не https://ХОСТ і не http://localhost:ПОРТ чи http://127.0.0.1:ПОРТ (без шляху)")
+    rp_id = environ.get("RP_ID", "")
+    if rp_id and not _valid_rp_id(rp_id, base_url):
+        raise ConfigRefused("RP_ID не хост BASE_URL і не його суфікс після крапки з крапкою всередині")
     embedding_dim = environ.get("EMBEDDING_DIM", "")
     if embedding_dim and (not embedding_dim.isascii() or not embedding_dim.isdigit() or int(embedding_dim) < 1):
         raise ConfigRefused("EMBEDDING_DIM не додатне ціле")
@@ -126,6 +136,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         embedding_model=environ.get("EMBEDDING_MODEL", ""),
         embedding_dim=int(embedding_dim) if embedding_dim else None,
         impersonate_sa=environ.get("IMPERSONATE_SA", ""),
+        rp_id=rp_id,
         site_id=site_id,
         site_url=site_url,
         site_index=site_index == SITE_INDEX_ON,
@@ -173,3 +184,12 @@ def _valid_base_url(value: str) -> bool:
     if value.startswith("http://"):
         return 1 <= int(value.rsplit(":", 1)[1]) <= 65535
     return True
+
+
+def _valid_rp_id(value: str, base_url: str) -> bool:
+    """RP_ID — хост BASE_URL чи його суфікс після крапки з крапкою всередині; порожній BASE_URL — ні."""
+    host = urlsplit(base_url).hostname if base_url else None
+    if not host or re.fullmatch(_HOST, value) is None:
+        return False
+    rp_id = value.lower()
+    return rp_id == host or ("." in rp_id and host.endswith("." + rp_id))

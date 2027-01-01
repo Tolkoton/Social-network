@@ -4,7 +4,8 @@
 меж; шукаються так само (без огляду на регістр). Local: сервер — окремий процес
 `sys.executable -m uvicorn vitryny.web.app:create_app --factory --no-access-log` на вільному порту з
 `BASE_URL` = `http://localhost:ПОРТ` (решта середовища — як у `vn`); canary читає весь його stdout і stderr.
-Dev — адреса `BASE_URL` з профілю; вивід сервера — рядки сервісу `vitryny-dev` у Cloud Logging за час прогону
+Dev і prod — адреса `BASE_URL` з профілю; вивід сервера — рядки сервісу `[ops] service` профілю (картка 22) у
+Cloud Logging за час прогону
 (лише журнали `run.googleapis.com/stdout` і `stderr`: журнал запитів Cloud Run сам пише адресу з рядком запиту, це
 не вивід сервера), як `vitryny-ops` (Logs Viewer). Останній виклик прогону — `about` з token canary після паузи;
 Logging запізнюється, тож canary чекає до 60 секунд, поки не з'явиться його рядок (програма canary, час — не раніше
@@ -130,7 +131,6 @@ _TIMEOUT = 60
 _VERIFIER_LENGTH = 43
 _NAME_MAX = 100  # auth/register.py: NAME_MAX — довша назва дає відмову
 _LOCAL_REDIRECT = "http://127.0.0.1:8766/cb/"
-_SERVICE = "vitryny-dev"
 _LOGS = ("run.googleapis.com%2Fstdout", "run.googleapis.com%2Fstderr")
 _LOG_WAIT_SECONDS = 60
 _LOG_POLL_SECONDS = 5
@@ -204,6 +204,7 @@ class _Run:
     echo_states: set[str] = field(default_factory=set)
     faults: list[str] = field(default_factory=list)
     local: bool = True
+    service: str = ""  # сервіс Cloud Run профілю (`[ops] service`, картка 22): його вивід — з Cloud Logging
     agent: "_Agent | None" = None
     notes: list[str] = field(default_factory=list)
     tokens: set[str] = field(default_factory=set)  # token, які видано програмам canary: з них — їхні вітрини
@@ -250,8 +251,9 @@ class _Run:
         return response
 
 
-def run(profile: str, exceptions: bool) -> int:
-    """vn canary: local — свій сервер окремим процесом; dev — адреса BASE_URL і вивід сервера з Cloud Logging."""
+def run(profile: str, exceptions: bool, service: str = "") -> int:
+    """vn canary: local — свій сервер окремим процесом; dev чи prod — адреса BASE_URL і вивід сервера `service`
+    (`[ops] service` профілю, картка 22) з Cloud Logging."""
     command = "vn canary"
     outside = member_makers()
     try:
@@ -278,11 +280,14 @@ def run(profile: str, exceptions: bool) -> int:
         if not settings.base_url:
             print(f"{command}: BASE_URL порожній", file=sys.stderr)
             return 2
+        if not service:
+            print(f"{command}: у профілі {profile} немає [ops] service", file=sys.stderr)
+            return 2
         base_url = transport = settings.base_url
     started = datetime.now(UTC)
     try:
         with httpx.Client(base_url=transport, follow_redirects=False, timeout=_TIMEOUT) as client:
-            state = _Run(client, base_url, local=server is not None)
+            state = _Run(client, base_url, local=server is not None, service=service)
             broken = _walk(state)
             last = None if server is not None else _last_call(state)
     finally:
@@ -1637,7 +1642,7 @@ def _report(
     if output is None:
         print("вивід сервера: не прочитано")
     else:
-        where = "" if state.local else f" (Cloud Logging, {_SERVICE}, stdout і stderr)"
+        where = "" if state.local else f" (Cloud Logging, {state.service}, stdout і stderr)"
         print(f"вивід сервера: {len(output.splitlines())} рядків{where}")
     for note in state.notes:
         print(note)
@@ -1887,7 +1892,7 @@ def _stamp(at: datetime) -> str:
 
 
 def _cloud_output(settings: config.Settings, state: _Run, started: datetime, last: datetime) -> bytes | str:
-    """Рядки stdout і stderr сервісу `vitryny-dev` за час прогону з Cloud Logging, як `vitryny-ops`.
+    """Рядки stdout і stderr сервісу профілю (`state.service`) за час прогону з Cloud Logging, як `vitryny-ops`.
 
     Чекає до 60 секунд рядка останнього виклику (`about`, програма canary, час — не раніше `last`); тоді читає все
     від початку прогону. Не вийшло — причина рядком.
@@ -1898,7 +1903,7 @@ def _cloud_output(settings: config.Settings, state: _Run, started: datetime, las
         return str(refused)
     logs = " OR ".join(f'"projects/{settings.gcp_project}/logs/{name}"' for name in _LOGS)
     where = (
-        f'resource.type="cloud_run_revision" AND resource.labels.service_name="{_SERVICE}"'
+        f'resource.type="cloud_run_revision" AND resource.labels.service_name="{state.service}"'
         f" AND logName=({logs})"
     )
     program = state.agent.client_id if state.agent is not None else None

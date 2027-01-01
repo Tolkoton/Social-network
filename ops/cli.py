@@ -1,4 +1,4 @@
-"""`vn` — команда оператора. Профіль `--at local|dev` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml (local — поверх dev) і .env з кореня йдуть у змінні середовища, [ops] ops_account — у IMPERSONATE_SA."""
+"""`vn` — команда оператора. Профіль `--at local|dev|prod` (до чи після підкоманди): [env] з deploy/ПРОФІЛЬ.toml (local — поверх dev) і .env з кореня йдуть у змінні середовища, [ops] ops_account — у IMPERSONATE_SA, [ops] service — назва сервісу Cloud Run (Cloud Logging для canary)."""
 
 import argparse
 import base64
@@ -56,7 +56,7 @@ from vitryny.workshop import remove as idea_remove
 from vitryny.workshop.topics import seed as seed_topics
 
 ROOT = Path(__file__).resolve().parent.parent
-PROFILES = ("local", "dev")
+PROFILES = ("local", "dev", "prod")
 MCP_VERSION = "2026-07-28"
 DEFAULT_REDIRECT = "http://127.0.0.1:8766/cb"
 SIGNING_KEY_BYTES = 32
@@ -89,9 +89,11 @@ REMOVE_REASONS = card_remove.REASONS  # причини зняття операт
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="vn", description="Команда оператора мережі вітрин.")
-    parser.add_argument("--at", choices=PROFILES, default="local", help="профіль: local (типово) чи dev")
+    parser.add_argument("--at", choices=PROFILES, default="local", help="профіль: local (типово), dev чи prod (домен)")
     at = argparse.ArgumentParser(add_help=False)
-    at.add_argument("--at", choices=PROFILES, default=argparse.SUPPRESS, help="профіль: local (типово) чи dev")
+    at.add_argument(
+        "--at", choices=PROFILES, default=argparse.SUPPRESS, help="профіль: local (типово), dev чи prod (домен)"
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     about = commands.add_parser(
         "about",
@@ -579,7 +581,7 @@ def main() -> None:
     if args.command == "smoke":
         sys.exit(_reach(args.at, "vn smoke", lambda base_url: smoke.run(ROOT, args.at, base_url)))
     if args.command == "canary":
-        sys.exit(canary.run(args.at, not args.no_exceptions))
+        sys.exit(canary.run(args.at, not args.no_exceptions, _service(args.at)))
     if args.command == "probe":
         sys.exit(_probe_existing())
     if args.command == "armor":
@@ -685,6 +687,13 @@ def _cloud_run_only(profile: str) -> str:
     return value
 
 
+def _service(profile: str) -> str:
+    """`[ops] service` профілю — назва сервісу Cloud Run (картка 22); local — порожньо: сервер на цій машині."""
+    if profile == "local":
+        return ""
+    return _strings(profile, _profile_file(profile).get("ops"), "ops").get("service", "")
+
+
 def _apply_profile(profile: str) -> dict[str, str]:
     """[env] з deploy/ПРОФІЛЬ.toml і рядки .env з кореня — у os.environ; DATABASE_URL — лише з .env (немає — порожньо).
 
@@ -776,6 +785,13 @@ def _about(profile: str, secrets: dict[str, str], check_ready: bool) -> int:
         return 1
     print(f"профіль: {profile}")
     print(f"BASE_URL: {settings.base_url or 'порожньо'}")
+    host = urlsplit(settings.base_url).hostname if settings.base_url else None
+    print(f"домен: {host or 'порожньо'}")
+    rp_id = settings.rp_id.lower() or host
+    print(f"RP ID: {rp_id or 'порожньо'}" + ("" if settings.rp_id else " (хост BASE_URL)"))
+    print(f"resource: {settings.base_url + '/mcp' if settings.base_url else 'порожньо'}")
+    service = _service(profile)
+    print(f"сервіс Cloud Run: {service or ('немає (local: сервер на цій машині)' if profile == 'local' else 'порожньо')}")
     print(f"регіон: {settings.region}")
     print(f"ARMOR_IMAGE_LOCATION: {settings.armor_image_location}")
     print(f"база: {_database(settings.database_url)}")
@@ -1420,7 +1436,7 @@ def _page_signin(profile: str, key_name: str, next_path: str) -> int:
     print(f"Path: {flags.get('path', 'немає')}")
     print(f"строк: {'є' if 'max-age' in flags or 'expires' in flags else 'немає (сесія браузера)'}")
     secure = config.load().base_url.startswith("https://")
-    expected = "__Host-vitryny" if secure else "vitryny"
+    expected = "__session" if secure else "vitryny"
     print(f"назва cookie: {'як треба' if name == expected else 'не та'} ({expected})")
     if _SECRET.fullmatch(value) is None:
         print("значення cookie: не 32 байти base64url")

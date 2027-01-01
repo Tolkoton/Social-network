@@ -1,0 +1,7 @@
+{
+  "hosting": {
+    "site": "connectbyinterests-app",
+    "public": "public",
+    "rewrites": [{"source": "**", "run": {"serviceId": "vitryny-dev", "region": "europe-west3"}}]
+  }
+}
