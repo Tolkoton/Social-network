@@ -2,11 +2,12 @@
 Docs/architecture.md, «Підключені акаунти»). Посилання на неї — з «Your apps» (`pages/agents.py`).
 
 `GET /accounts` без живої сесії — 302 на `/signin?next=/accounts`. Із сесією — 200, `frame.HEADERS`: заголовок
-`accounts.title`, рядок стану `#status`, список — рядок на кожен сервіс `auth/accounts.py: PROVIDERS` (назва
-жирним; сервіс не з `TRUST_PROVIDERS` — Google, картка 84 — під нею `accounts.no_trust`: лише для входу; тоді стан): підключений — «Connected» і обведена кнопка «Disconnect» (aria-label «Disconnect {сервіс}»; форма
+`accounts.title`, рядок стану `#status`, список — рядок на кожен сервіс `auth/accounts.py: PROVIDERS`, який
+ввімкнено (`available`) чи вже підключено до вітрини (картка 86: сервісу без ID програми в config і без підключення на
+сторінці немає; підключений лишається з «Disconnect», щоб людина могла від'єднати своє) (назва жирним; сервіс не з `TRUST_PROVIDERS` — Google, картка 84 — під нею `accounts.no_trust`: лише для входу; тоді стан): підключений — «Connected» і обведена кнопка «Disconnect» (aria-label «Disconnect {сервіс}»; форма
 `POST /accounts/СЕРВІС/off`); не підключений — головна кнопка «Connect …» (Instagram — «Connect Instagram
 (professional accounts only)»: Meta відкриває стороннім сайтам лише професійні акаунти; форма `POST
-/accounts/СЕРВІС`); сервіс без ID програми в config — «Not available yet» без кнопки. Обидві форми — поле `form`
+/accounts/СЕРВІС`). Обидві форми — поле `form`
 (печатка `SIGNING_KEY` з номером вітрини сесії, `auth/flow.py: seal_payload`, діє `FORM_LIFETIME`, як у картці 19;
 проти чужих сайтів). Скрипту немає: кожна кнопка — звичайна форма.
 
@@ -227,7 +228,8 @@ def _page(owner: Id, result: str | None) -> HTMLResponse:
         '<ul class="apps">',
     ]
     for provider in accounts.PROVIDERS:
-        lines += _row(provider, provider in connected, sealed)
+        if provider in connected or accounts.available(provider):
+            lines += _row(provider, provider in connected, sealed)
     lines.append("</ul>")
     main = "<main>" if said is None else f'<main data-code="{_attr(str(result))}">'
     code = 200 if said is None else said[1]
@@ -235,8 +237,8 @@ def _page(owner: Id, result: str | None) -> HTMLResponse:
 
 
 def _row(provider: str, connected: bool, sealed: str) -> list[str]:
-    """Рядок сервісу: назва (для Google — ще «For signing in only…»), тоді «Connected» і «Disconnect», «Connect …» чи
-    «Not available yet»."""
+    """Рядок сервісу (ввімкненого чи підключеного): назва (для Google — ще «For signing in only…»), тоді «Connected» і
+    «Disconnect» чи «Connect …»."""
     name = frame.word(f"accounts.name_{provider}")
     lines = [f'<li data-provider="{provider}"><p><strong>{name}</strong></p>']
     if provider not in accounts.TRUST_PROVIDERS:
@@ -250,15 +252,13 @@ def _row(provider: str, connected: bool, sealed: str) -> list[str]:
             f'<p><button type="submit" class="secondary" aria-label="{label}">{frame.word("apps.off")}</button></p>',
             "</form>",
         ]
-    elif accounts.available(provider):
+    else:
         lines += [
             f'<form method="post" action="{PATH}/{provider}">',
             f'<input type="hidden" name="form" value="{sealed}">',
             f'<p><button type="submit" class="primary">{frame.word(f"accounts.connect_{provider}")}</button></p>',
             "</form>",
         ]
-    else:
-        lines.append(f"<p>{frame.word('accounts.unavailable')}</p>")
     lines.append("</li>")
     return lines
 

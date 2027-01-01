@@ -102,9 +102,8 @@ TEXTS: dict[str, str] = {
     "tool.me.description": (
         "Your member number (field showcase, a-…), days since joining and your cards: number (c-…), kind, state,"
         " until (the last day it is shown) and, for active cards, page (its public web page). Takes no input."
-        " A card the operator removed has removed_for: illegal, terms or age. accounts lists the services the person"
-        " has connected to show they are not a bot (github, linkedin, facebook, instagram) or to sign in (google,"
-        " which adds no trust); accounts_url is the page"
+        " A card the operator removed has removed_for: illegal, terms or age. accounts lists the services of the person's"
+        " connected accounts, which show they are not a bot or only let them sign in; accounts_url is the page"
         " where the person connects them with their passkey. Give that link to the person; you cannot connect an"
         " account yourself. reputation is the person's trust, a whole number earned from connected accounts and from"
         " handshakes and likes of members who have trust themselves; it is recounted once a day."

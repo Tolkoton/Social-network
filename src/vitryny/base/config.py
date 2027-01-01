@@ -81,7 +81,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     SCHEDULER_SA (картка 47) — service account Cloud Scheduler, чий OIDC token приймає `POST /jobs/night`
     (`ІМ'Я@ПРОЄКТ.iam.gserviceaccount.com`) чи порожнє (ендпойнт завжди 401); не за правилом — ConfigRefused.
     GITHUB_CLIENT_ID, LINKEDIN_CLIENT_ID, META_APP_ID (Facebook), INSTAGRAM_APP_ID (картка 74) — ID програм у сервісах
-    (`[A-Za-z0-9._-]` до 128) чи порожнє (сторінка `/accounts` каже «Not available yet»); не за правилом —
+    (`[A-Za-z0-9._-]` до 128) чи порожнє (сервісу немає на сторінці `/accounts`, картка 86); не за правилом —
     ConfigRefused. Їхні секрети — `secret`. GOOGLE_CLIENT_ID (картка 84) — те саме правило; порожнє — кнопки
     «Continue with Google» немає.
     """

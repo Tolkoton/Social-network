@@ -56,7 +56,7 @@ Docs/page-words.md (у чернетці — пропозиція): екран п
 `refusal.state.*`, `refusal.fault.*`. `{n}` — число.
 `accounts.*` і `apps.accounts` — сторінка `/accounts` «Connected accounts» (картка 74) і посилання на неї з «Your
 apps»: слова дослівно з картки 74 (власник 2026-12-28 про підключення GitHub, LinkedIn, Facebook і Instagram;
-Docs/answers.md): `accounts.title`, `accounts.connect_*`, `accounts.connected`, `accounts.unavailable`,
+Docs/answers.md): `accounts.title`, `accounts.connect_*`, `accounts.connected`,
 `accounts.taken`, `accounts.refused`; назви сервісів `accounts.name_*` — їхні власні назви. Кнопка відключення —
 `apps.off` з aria-label `apps.off_label`.
 `login.continue_*` і `accounts.last` — дослівно з картки 80 (власник 2027-01-01: «Так, роби входи через GitHub,
@@ -223,7 +223,6 @@ WORDS: dict[str, str] = {
     "accounts.connect_instagram": "Connect Instagram (professional accounts only)",
     "accounts.no_trust": "For signing in only: it doesn’t add to your trust.",
     "accounts.connected": "Connected",
-    "accounts.unavailable": "Not available yet",
     "accounts.taken": "This account is already connected to another member.",
     "accounts.refused": "Not connected.",
     "accounts.last": "This is your only way to sign in. Add a passkey first.",
