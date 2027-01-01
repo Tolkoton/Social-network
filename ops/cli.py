@@ -23,7 +23,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from ops import armor, canary, cimd, lang, passkey, probe, ready, replay, site, smoke, upload, vocab, wipe
+from ops import armor, canary, cimd, console, lang, passkey, probe, ready, replay, site, smoke, upload, vocab, wipe
 from ops import page as page_ops
 from vitryny.base import config, ids
 from vitryny.cards import remove as card_remove
@@ -423,7 +423,9 @@ def main() -> None:
         metavar="N",
         help=f"поріг схожості за змістом (типово {SEARCH_FLOOR})",
     )
-    site_command = commands.add_parser("site", help="відкритий сайт (картка 65): build, show, path, get")
+    site_command = commands.add_parser(
+        "site", help="відкритий сайт (картка 65): build, show, path, get, console, indexnow"
+    )
     site_commands = site_command.add_subparsers(dest="site_command", required=True)
     site_build = site_commands.add_parser(
         "build",
@@ -455,6 +457,25 @@ def main() -> None:
     site_get.add_argument("--find", metavar="Р", help="чи є рядок у тілі: «знайдено» чи «немає»")
     site_get.add_argument("--expect", type=int, metavar="КОД", help="очікуваний код")
     site_get.add_argument("--wait", type=int, default=0, metavar="С", help="скільки секунд чекати --expect")
+    site_console = site_commands.add_parser(
+        "console", help="Google Search Console для домену SITE_URL (картка 70): token, verify, status; як vitryny-ops"
+    )
+    console_commands = site_console.add_subparsers(dest="console_command", required=True)
+    console_commands.add_parser("token", parents=[at], help="значення запису TXT, яким Google підтверджує домен")
+    console_commands.add_parser(
+        "verify",
+        parents=[at],
+        help="підтвердити домен записом TXT, додати ресурс sc-domain: і sitemap; код кожного; повтор безпечний",
+    )
+    console_commands.add_parser(
+        "status", parents=[at], help="лише читає: рівень доступу до ресурсу й поля sitemap; ресурсу немає — код 1"
+    )
+    site_indexnow = site_commands.add_parser(
+        "indexnow", parents=[at], help="адреси з живого sitemap до IndexNow: скільки адрес і код (картка 70)"
+    )
+    site_indexnow.add_argument(
+        "--dry", action="store_true", help="лише чи сайт віддає /КЛЮЧ.txt з ключем і скільки адрес у sitemap"
+    )
     ideas = commands.add_parser("ideas", help="рішення оператора про ідею Майстерні: accept чи decline")
     ideas_commands = ideas.add_subparsers(dest="ideas_command", required=True)
     for decision, what in (("accept", "прийняти"), ("decline", "відхилити")):
@@ -613,6 +634,10 @@ def main() -> None:
         sys.exit(site.show(args.path, args.find))
     if args.command == "site" and args.site_command == "path":
         sys.exit(site.path(args.card))
+    if args.command == "site" and args.site_command == "console":
+        sys.exit({"token": console.token, "verify": console.verify, "status": console.status}[args.console_command]())
+    if args.command == "site" and args.site_command == "indexnow":
+        sys.exit(console.send(args.dry))
     if args.command == "site":
         sys.exit(site.get(args.path, args.find, args.expect, args.wait))
     if args.command == "ideas" and args.ideas_command == "remove":

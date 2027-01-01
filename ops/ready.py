@@ -50,12 +50,12 @@ def reason(error: BaseException) -> str:
     return text if len(text) <= 400 else text[:400] + "…"
 
 
-def ops_credentials(settings: Settings) -> tuple[Credentials, str]:
-    """Облікові дані vitryny-ops і token до них; не вийшло — NotOps. Інших сервісів не кличе."""
+def ops_credentials(settings: Settings, scopes: tuple[str, ...] = base_google.SCOPES) -> tuple[Credentials, str]:
+    """Облікові дані vitryny-ops з областями `scopes` і token до них; не вийшло — NotOps. Інших сервісів не кличе."""
     if not settings.impersonate_sa:
         raise NotOps("у профілі немає [ops] ops_account")
     try:
-        creds = base_google.credentials(settings)
+        creds = base_google.credentials(settings, scopes)
         # refresh у google-auth без анотацій; тип — той, що має насправді.
         refresh: Callable[[Request], None] = creds.refresh
         refresh(Request())

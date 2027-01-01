@@ -20,6 +20,10 @@ EMBEDDING_DIM = "3072"
 # Відкритий сайт (картка 65) на корені домену: той самий сайт Firebase Hosting, власний домен — за deploy/004.
 SITE_ID = "connectbyinterests"
 SITE_URL = "https://connectbyinterests.com"
+# Пошук (картка 70, deploy/014-search-indexing.md): сайт без noindex і ключ IndexNow. dev і prod — той самий сайт
+# і той самий будівник vitryny-pub, тож обидва профілі однакові.
+SITE_INDEX = "1"
+INDEXNOW_KEY = "6eff5b2426c0da442d2a7dd49f914219"  # відкритий: IndexNow читає його з кореня сайту (/КЛЮЧ.txt)
 # Нічна робота (картка 47): чий OIDC token приймає POST /jobs/night — service account Cloud Scheduler (deploy/005).
 SCHEDULER_SA = "vitryny-scheduler@vitryny-dev-481925.iam.gserviceaccount.com"
 

@@ -6,3 +6,6 @@ REGION = "europe-west3"
 ARMOR_IMAGE_LOCATION = "eu"
 # rp id passkey на local — сам хост (localhost), хоч би що стояло в RP_ID профілю dev (картка 22).
 RP_ID = ""
+# Сайт, як його складає local, — поза пошуком і без ключа IndexNow, хоч би що стояло в dev (картка 70).
+SITE_INDEX = ""
+INDEXNOW_KEY = ""
