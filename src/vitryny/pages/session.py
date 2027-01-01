@@ -2,7 +2,7 @@
 
 `GET /signin?next=ШЛЯХ` — сторінка: заголовок «Sign in», рядок «This page is only for you…», порожній рядок стану
 `#status` (`role=status`, `tabindex=-1`), над `#actions` — кнопки «Continue with …» ввімкнених сервісів (картка 80,
-`pages/login.py: services`, форма `POST /signin/СЕРВІС` з полем `next`), схований `#actions` з кнопкою «Sign in with a passkey»
+`pages/login.py: services`, форма `POST /signin/СЕРВІС` з полем `journey` — печатка з `next`, `journey_seal`; картка 82), схований `#actions` з кнопкою «Sign in with a passkey»
 (`login.existing`), сховані рядки станів (`<p hidden data-state>`), `noscript` і форма на `POST /signin` з печаткою
 `ceremony` (`auth/passkey.py: signin_ceremony`), challenge, rp id і timeout — у `data-` форми (скрипт
 `static/signin.js` бере їх при завантаженні, `navigator.credentials.get` — перший await у кліку). `next` — лише наш
@@ -38,7 +38,7 @@ from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from vitryny.auth import passkey
 from vitryny.auth import session as sessions
-from vitryny.auth.flow import LIFETIME
+from vitryny.auth.flow import LIFETIME, seal_payload, unseal_payload
 from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Link
 from vitryny.pages import frame
@@ -51,6 +51,7 @@ _STATES = ("cancel", "absence", "expired")
 # Firebase Hosting перед сервісом (картка 22) пропускає до Cloud Run лише cookie з назвою `__session`.
 _SECURE = "__session"
 _PLAIN = "vitryny"
+_JOURNEY = frozenset({"journey", "issued_at"})
 
 
 def cookie_name() -> str:
@@ -84,6 +85,20 @@ def next_path(value: str | None) -> str:
     if value is not None and _NEXT.fullmatch(value) is not None:
         return value
     return HOME
+
+
+def journey_seal(target: str) -> str:
+    """Печатка поля `journey` кнопок «Continue with …» сторінки входу (картка 82): шлях `target` і час видачі (діє
+    `LIFETIME`); відкритим текстом шлях на сторінку не йде."""
+    return seal_payload({"journey": target}).value
+
+
+def journey_path(value: str) -> str | None:
+    """Шлях з печатки `journey`; підпис не той, вигляд не той чи минуло `LIFETIME` — None."""
+    payload = unseal_payload(value, _JOURNEY)
+    if payload is None or not isinstance(payload["journey"], str):
+        return None
+    return next_path(payload["journey"])
 
 
 def page(request: Request) -> Response:
@@ -129,7 +144,7 @@ def _page(target: str, code: str | None, status: int) -> HTMLResponse:
         f"<h1>{frame.word('signin.title')}</h1>",
         f"<p>{frame.word('signin.line')}</p>",
         '<p id="status" role="status" tabindex="-1"></p>',
-        *services("next", target),
+        *services("journey", journey_seal(target)),
         '<div id="actions" hidden>',
         f'<p><button type="button" id="signin" class="primary">{frame.word("login.existing")}</button></p>',
         "</div>",

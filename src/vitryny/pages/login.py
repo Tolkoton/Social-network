@@ -17,7 +17,7 @@ data-state>`, серед них «Getting ready…»: скрипт бере те
 Вхід через сервіс (картка 80; `services`): над `#actions` (видно й без скрипта) — на кожен сервіс
 `auth/accounts.py: SIGNIN_PROVIDERS`, для якого є ID програми в config, звичайна форма `POST /signin/СЕРВІС` з
 прихованим полем (тут — `flow`, та сама печатка) і обведеною кнопкою «Continue with …»; жодного сервісу — сторінка
-як була. Instagram входу не має. `/signin` (`pages/session.py`) ставить ті самі кнопки з полем `next`. Після входу
+як була. Instagram входу не має. `/signin` (`pages/session.py`) ставить ті самі кнопки з полем `journey` (печатка з `next`, картка 82). Після входу
 через сервіс — 303 на адресу програми з кодом (`issued`), як після passkey.
 
 Назва — чужий текст (`client_name`): лише тут, очищена й екранована. Інших слів, крім `pages/words.py`, немає.
@@ -166,7 +166,7 @@ def actions(sealed: str, base: str) -> list[str]:
 
 def services(field: str, value: str) -> list[str]:
     """Кнопки «Continue with …» (картка 80): на кожен ввімкнений сервіс входу — форма `POST /signin/СЕРВІС` з
-    прихованим полем `field` = `value` (`flow` — печатка запиту authorize, `next` — шлях сторінок); немає — []."""
+    прихованим полем `field` = `value` (`flow` — печатка запиту authorize, `journey` — печатка шляху сторінок); немає — []."""
     lines: list[str] = []
     for provider in accounts.SIGNIN_PROVIDERS:
         if not accounts.available(provider):

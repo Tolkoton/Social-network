@@ -24,10 +24,11 @@ authorize сервісу, а сервіс не ввімкнено чи вже п
 `data-code="rejection"`. Без живої сесії разовий рядок браузера після входу agent чи невдачі знято (`forget`).
 
 `POST /signin/СЕРВІС` (картка 80, `begin`) — кнопка «Continue with …» сторінки входу: форма рівно `flow` (печатка
-запиту authorize, `/authorize`) чи рівно `next` (шлях сторінок, `/signin`). Сервіс не для входу чи не ввімкнено — 404
+запиту authorize, `/authorize`) чи рівно `journey` (печатка з шляхом сторінок, `/signin`, діє `LIFETIME`; картка 82:
+шлях від браузера не йде на сторінку відкритим текстом). Сервіс не для входу чи не ввімкнено — 404
 `absence`. Заголовок `Origin` мусить бути адресою сервера (`BASE_URL`): форму з чужого сайту, що сама веде людину до
 сервісу й назад із кодом для чужої програми, не прийнято. Форма, `Origin` чи печатка не годяться — «Sign-in failed»
-(`flow`) чи сторінка входу 400 `rejection` (`next`). Інакше `auth/accounts.py: signin_start` з рядком cookie браузера:
+(`flow`) чи сторінка входу 400 `rejection` (`journey`). Інакше `auth/accounts.py: signin_start` з рядком cookie браузера:
 cookie сесії вже є — її рядок (жива сесія лишається), немає — новий разовий рядок (`ids.secret()`) у тій самій cookie
 (`pages/session.py: keep`; Firebase Hosting пропускає лише її), — і 303 на authorize сервісу.
 
@@ -51,7 +52,7 @@ from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Id, Link
 from vitryny.pages import frame, login
 from vitryny.pages.agents import FORM_LIFETIME
-from vitryny.pages.session import HOME, cookie_name, forget, keep, needed, next_path, session, signed, stale
+from vitryny.pages.session import HOME, cookie_name, forget, journey_path, keep, needed, session, signed, stale
 from vitryny.pages.words import WORDS
 from vitryny.store import db
 
@@ -91,19 +92,20 @@ def begin(request: Request, provider: str, body: bytes) -> Response:
     if provider not in accounts.SIGNIN_PROVIDERS or not accounts.available(provider):
         return frame.refusal(ErrorCode.ABSENCE.value, "absence", 404)
     for_agent = passkey.form_fields(body, ("flow",))
-    for_pages = None if for_agent is not None else passkey.form_fields(body, ("next",))
-    target = next_path(for_pages["next"]) if for_pages is not None else HOME
+    for_pages = None if for_agent is not None else passkey.form_fields(body, ("journey",))
+    opened = journey_path(for_pages["journey"]) if for_pages is not None else None
+    target = opened or HOME
     binding = request.cookies.get(cookie_name(), "")
     fresh = _BINDING.fullmatch(binding) is None
     if fresh:
         binding = ids.secret()
     url = None
-    if (for_agent is not None or for_pages is not None) and _same_origin(request):
+    if (for_agent is not None or opened is not None) and _same_origin(request):
         url = accounts.signin_start(
             provider,
             binding,
             for_agent["flow"] if for_agent is not None else None,
-            target if for_pages is not None else None,
+            opened,
         )
     if url is None:
         return signed(passkey.Unsigned(target, False)) if for_pages is not None else login.rejected()

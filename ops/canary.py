@@ -19,7 +19,7 @@ Logging запізнюється, тож canary чекає до 60 секунд,
 agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
 є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); вхід через сервіс (картка 80, `_services`:
-`POST /signin/github` з мітками у `flow`, `next`, невідомому полі, cookie, `Origin` і назві сервісу, і повернення
+`POST /signin/github` з мітками у `flow`, `journey`, `next`, невідомому полі, cookie, `Origin` і назві сервісу, і повернення
 `/accounts/github/callback` без сесії з мітками в `code`, `state`, `error` і cookie; доброго входу немає); тим самим passkey — сторінки під ключем (картка 18):
 `/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
 сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
@@ -160,6 +160,7 @@ _LOGIN_NAMES = {
 }
 _SIGNIN_FORM = re.compile(r'<form id="signin-form"[^>]* data-challenge="([A-Za-z0-9_-]+)" data-rp-id="([^"]+)"')
 _CEREMONY_FIELD = re.compile(r'name="ceremony" value="([A-Za-z0-9_.-]+)"')
+_JOURNEY_FIELD = re.compile(r'name="journey" value="([A-Za-z0-9_.-]+)"')
 _DATA = re.compile(r'data-([a-z-]+)="([^"]*)"')
 _DATA_KEY = re.compile(r'data-key="([A-Za-z0-9_-]{43})"')
 _OFF_FIELD = re.compile(r'<input type="hidden" name="(client|form)" value="([^"]*)">')
@@ -675,24 +676,29 @@ def _enter(state: _Run, base: str, flow: str, path: Path) -> httpx.Response | No
 
 
 def _services(state: _Run, flow: str) -> None:
-    """Вхід через сервіс (картка 80): `POST /signin/github` з міткою в `flow`, `next`, невідомому полі, cookie й
-    `Origin`, з `Origin` сервера й без, і з міткою замість сервісу; тоді `GET /accounts/github/callback` без сесії з
-    міткою в `code` і `state` і з cookie-міткою. Доброго входу немає: без програм у сервісах (deploy/011) кнопок немає
-    (404 `absence`), а з ними — потрібна людина в сервісі. Cookie, яку поставив сервер, — знято (кошик httpx)."""
+    """Вхід через сервіс (картка 80): `POST /signin/github` з міткою в `flow`, `journey` (картка 82: печатка шляху
+    замість `next`), невідомому полі, cookie й `Origin`, з `Origin` сервера й без, і з міткою замість сервісу; тоді
+    `GET /accounts/github/callback` без сесії з міткою в `code` і `state` і з cookie-міткою. Добра печатка `journey` —
+    з кнопки `GET /signin?next=/agents`, коли сервіс увімкнено. Доброго входу немає: без програм у сервісах
+    (deploy/011) кнопок немає (404 `absence`), а з ними — потрібна людина в сервісі. Cookie, яку поставив сервер, —
+    знято (кошик httpx)."""
     address = urlsplit(state.base_url)
     origin = {"Origin": f"{address.scheme}://{address.netloc}"}
     name = "__session" if address.scheme == "https" else "vitryny"
+    found = _JOURNEY_FIELD.search(state.send("/signin", "GET", "/signin", params={"next": "/agents"}).text)
     target = path = "/signin/github"
+    journey = found.group(1) if found is not None else state.mark(target, "journey (кнопок немає)")
     state.send(target, "POST", path, data={"flow": state.mark(target, "flow")}, headers=origin)
+    state.send(target, "POST", path, data={"journey": state.mark(target, "journey")}, headers=origin)
     state.send(target, "POST", path, data={"next": "/" + state.mark(target, "next")}, headers=origin)
     unknown = state.mark(target, "невідоме поле (назва)")
     state.send(target, "POST", path, data={"flow": flow, unknown: state.mark(target, "невідоме поле")}, headers=origin)
     state.send(target, "POST", path, data={"flow": flow}, headers={"Origin": "https://" + state.mark(target, "Origin") + ".invalid"})
-    state.send(target, "POST", path, data={"next": "/agents"}, headers={**origin, "Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    state.send(target, "POST", path, data={"journey": journey}, headers={**origin, "Cookie": f"{name}={state.mark(target, 'cookie')}"})
     state.send(target, "POST", path, data={"flow": flow})
     state.send(target, "POST", path, data={"flow": flow}, headers=origin)
     target = "/signin/СЕРВІС"
-    state.send(target, "POST", "/signin/" + state.mark(target, "сервіс"), data={"next": "/agents"}, headers=origin)
+    state.send(target, "POST", "/signin/" + state.mark(target, "сервіс"), data={"journey": journey}, headers=origin)
     target = callback = "/accounts/github/callback"
     params = {"code": state.mark(target, "code (вхід)"), "state": state.mark(target, "state (вхід)")}
     state.send(target, "GET", callback, params=params, headers={"Cookie": f"{name}={state.mark(target, 'cookie (вхід)')}"})
