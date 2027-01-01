@@ -6,7 +6,8 @@
 //   Якщо сервер повернув сторінку з кодом (<main data-code>), у рядок стану — його рядок, фокус на рядку:
 //   absence — «This passkey no longer works…» і signalUnknownCredential для ключа, яким щойно входили (id ключа
 //   скрипт сам кладе в sessionStorage перед відправкою: сервер чужого рядка на сторінку не повертає); rejection —
-//   «You weren’t signed in…»; token — «Time’s up. Sign in again.».
+//   «You weren’t signed in…» (крім data-provider: вхід через сервіс не вдався, речення про сервіс уже в #said від
+//   сервера, картка 85); token — «Time’s up. Sign in again.».
 //   Печатка живе data-lifetime секунд: за timeout до кінця сторінка тихо оновлюється (нова печатка), якщо вікно
 //   ключа не відкрите.
 // Клік «Sign in with a passkey»: navigator.credentials.get — перший await у кліку (Safari відкриває Face ID лише в
@@ -84,7 +85,7 @@
       PublicKeyCredential.signalUnknownCredential({ rpId: rpId, credentialId: used }).catch(function () {});
     }
     say("absence");
-  } else if (code === "rejection") {
+  } else if (code === "rejection" && !main.dataset.provider) {
     say("cancel");
   } else if (code === "token") {
     say("expired");

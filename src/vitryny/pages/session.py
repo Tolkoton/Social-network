@@ -18,7 +18,10 @@ SameSite=Lax, Path=/, без Domain, без строку (сесія брауз�
 weren’t signed in…»). Обидві — з кнопкою, щоб спробувати ще раз (нова печатка на ту саму адресу повернення).
 
 Вхід через сервіс (картка 80, `pages/accounts.py: begin` і `callback`): добре — `signed` з `passkey.Session` (cookie
-сесії й 303 на `next`), ні — та сама сторінка 400 з `data-code="rejection"`.
+сесії й 303 на `next`), ні — `declined` (картка 85): та сама сторінка 400 з `<main data-code="rejection"
+data-provider="СЕРВІС">` і реченням про сервіс над кнопками (`pages/login.py: said`: «Sign-in with … was
+cancelled.» чи «… didn’t work. Try again, or use another way below.»); кнопки всіх способів входу лишаються, скрипт
+речення про passkey на неї не ставить.
 
 `stale(path)` — та сама сторінка 400 з `data-code="token"` для дії без живої сесії (картка 19, `POST /agents/off`).
 
@@ -42,7 +45,7 @@ from vitryny.auth.flow import LIFETIME, seal_payload, unseal_payload
 from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Link
 from vitryny.pages import frame
-from vitryny.pages.login import services
+from vitryny.pages.login import said, services
 
 HOME = "/agents"
 _NEXT = re.compile(r"/(?!/)[A-Za-z0-9._~/-]{0,200}")
@@ -119,6 +122,12 @@ def signed(entered: passkey.Session | passkey.Unsigned) -> Response:
     return _page(next_path(entered.next or None), code.value, 400)
 
 
+def declined(target: str, provider: str, cancelled: bool) -> Response:
+    """400: сторінка входу після невдалого входу через сервіс `provider` (картка 85) з реченням про нього і новою
+    печаткою на `target`."""
+    return _page(next_path(target or None), ErrorCode.REJECTION.value, 400, (provider, cancelled))
+
+
 def keep(response: Response, value: str) -> Response:
     """Поставити cookie сесії `value` на відповідь (HttpOnly, Secure на https, SameSite=Lax, Path=/, без строку):
     рядок сесії після входу чи, для входу через сервіс (картка 80), разовий рядок браузера до повернення."""
@@ -137,13 +146,17 @@ def script() -> Response:
     return Response(_SCRIPT, media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
-def _page(target: str, code: str | None, status: int) -> HTMLResponse:
-    """Сторінка входу з новою печаткою на `target`; `code` — у `data-code` (скрипт скаже свій рядок)."""
+def _page(
+    target: str, code: str | None, status: int, service: tuple[str, bool] | None = None
+) -> HTMLResponse:
+    """Сторінка входу з новою печаткою на `target`; `code` — у `data-code` (скрипт скаже свій рядок); `service` —
+    сервіс і чи людина скасувала (картка 85): речення `said` над кнопками й `data-provider`, рядка скрипта немає."""
     ceremony = passkey.signin_ceremony(target)
     lines = [
         f"<h1>{frame.word('signin.title')}</h1>",
         f"<p>{frame.word('signin.line')}</p>",
         '<p id="status" role="status" tabindex="-1"></p>',
+        *([said(*service)] if service is not None else []),
         *services("journey", journey_seal(target)),
         '<div id="actions" hidden>',
         f'<p><button type="button" id="signin" class="primary">{frame.word("login.existing")}</button></p>',
@@ -161,8 +174,14 @@ def _page(target: str, code: str | None, status: int) -> HTMLResponse:
         "</form>",
         '<script src="/static/signin.js"></script>',
     ]
-    main = "<main>" if code is None else f'<main data-code="{escape(code, quote=True)}">'
+    main = "<main>" if code is None else f'<main data-code="{escape(code, quote=True)}"{_provider(service)}>'
     return HTMLResponse(frame.document("\n".join(lines) + "\n", main), status_code=status, headers=frame.HEADERS)
+
+
+def _provider(service: tuple[str, bool] | None) -> str:
+    """Атрибут `data-provider` для `<main>` після невдалого входу через сервіс; інакше порожньо."""
+    return "" if service is None else f' data-provider="{escape(service[0], quote=True)}"'
+
 
 
 def _secure() -> bool:

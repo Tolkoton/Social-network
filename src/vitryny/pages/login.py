@@ -18,7 +18,11 @@ data-state>`, серед них «Getting ready…»: скрипт бере те
 `auth/accounts.py: SIGNIN_PROVIDERS`, для якого є ID програми в config, звичайна форма `POST /signin/СЕРВІС` з
 прихованим полем (тут — `flow`, та сама печатка) і обведеною кнопкою «Continue with …» (першою — «Continue with
 Google», картка 84); жодного сервісу — сторінка як була. Instagram входу не має. `/signin` (`pages/session.py`) ставить ті самі кнопки з полем `journey` (печатка з `next`, картка 82). Після входу
-через сервіс — 303 на адресу програми з кодом (`issued`), як після passkey.
+через сервіс — 303 на адресу програми з кодом (`issued`), як після passkey. Не вдалося, а запит ще чекає (картка 85,
+`declined`) — та сама сторінка 400 з `<main data-code="rejection" data-provider="СЕРВІС">` і реченням `said` над
+кнопками сервісів (`role=alert`, поза `#status`, тож скрипт його не стирає): «Sign-in with {сервіс} was cancelled.»
+(людина скасувала, `auth/accounts.py: CANCELLED`) чи «Sign-in with {сервіс} didn’t work. Try again, or use another
+way below.»; запиту вже немає — «Sign-in failed» (`rejected`).
 
 Назва — чужий текст (`client_name`): лише тут, очищена й екранована. Інших слів, крім `pages/words.py`, немає.
 Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`); `data-lifetime` форми — скільки секунд діє
@@ -114,8 +118,9 @@ def shown_host(uri: str) -> str | None:
     return None if host in _LOOPBACK else host
 
 
-def page(flow: Flow) -> HTMLResponse:
-    """200: сторінка входу для доброго запиту."""
+def page(flow: Flow, service: tuple[str, bool] | None = None) -> HTMLResponse:
+    """200: сторінка входу для доброго запиту; `service` — сервіс, вхід через який щойно не вдався, і чи людина
+    скасувала (картка 85): тоді 400 з реченням `said`."""
     name = shown_name(flow.client_name)
     title = frame.word("login.title_nameless") if name is None else frame.word("login.title", name=name)
     redirect_uri = str(flow.redirect_uri.value)
@@ -130,13 +135,24 @@ def page(flow: Flow) -> HTMLResponse:
     if adult is not None:
         block.insert(block.index("</div>") + 1, adult)
     at = block.index('<div id="actions" hidden>')
-    block[at:at] = services("flow", sealed)
+    block[at:at] = ([said(*service)] if service is not None else []) + services("flow", sealed)
     lines += [
         f"<p>{frame.word('login.stranger' if back is not None else 'login.stranger_local')}</p>",
         f"<p>{frame.word('login.sentence')}</p>",
         *block,
     ]
-    return HTMLResponse(frame.document("\n".join(lines) + "\n"), headers=frame.HEADERS)
+    if service is None:
+        return HTMLResponse(frame.document("\n".join(lines) + "\n"), headers=frame.HEADERS)
+    main = f'<main data-code="{ErrorCode.REJECTION.value}" data-provider="{html.escape(service[0], quote=True)}">'
+    return HTMLResponse(frame.document("\n".join(lines) + "\n", main), status_code=400, headers=frame.HEADERS)
+
+
+def said(provider: str, cancelled: bool) -> str:
+    """Речення після невдалого входу через сервіс (картка 85): скасовано людиною — `login.service_cancelled`, інакше
+    `login.service_failed`; `{name}` — назва сервісу."""
+    key = "login.service_cancelled" if cancelled else "login.service_failed"
+    name = WORDS[f"accounts.name_{provider}"]
+    return f'<p id="said" role="alert" tabindex="-1">{frame.word(key, name=name)}</p>'
 
 
 def actions(sealed: str, base: str) -> list[str]:

@@ -21,7 +21,7 @@ OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює
 
 `back(вітрина сесії | None, cookie, сервіс, code, state, error)` — повернення від сервісу. `state` витрачається
 першим (`revoked_at`); не той сервіс чи cookie, минув строк, уже витрачений — відмова. Далі `error` від сервісу
-(людина скасувала чи відмовила) чи без `code` — відмова. Тоді поза транзакцією — обмін коду на token і запит номера
+(людина скасувала — `CANCELLED` — чи відмовила) чи без `code` — відмова. Тоді поза транзакцією — обмін коду на token і запит номера
 (`_number`): номер — лише постійний номер акаунта в сервісі; ім'я, пошта, фото, посилання на профіль і сам token не
 зберігаються, token відкидається одразу після запиту номера. Збій мережі, відповідь не 200 чи без номера — відмова.
 `key` — HMAC-SHA256 hex від `сервіс:номер` секретом `LINK_KEY`.
@@ -40,7 +40,27 @@ be confident that the token you receive really comes from Google and is valid»)
   вітрина a-… (active, `user_handle` — новий `ids.secret()`, щоб потім додати passkey), подія `showcase.created`,
   рядок `account_link` і `account.linked`. Далі рівно те саме, що після passkey: для agent — одноразовий код
   (`auth/passkey.py: write_code`) → `passkey.Created`; для сторінок — сесія (`auth/session.py: issue`) →
-  `passkey.Session`. Відмова — `FAILED` (agent) чи `passkey.Unsigned` з `next` (сторінки); нічого не записано.
+  `passkey.Session`. Відмова — `Declined` (картка 85: сервіс, чи людина скасувала, запит `/authorize`, що ще чекає,
+  чи `next` сторінок); нічого не записано.
+
+Причина відмови (картка 85). Кожна невдача підключення чи входу через сервіс — один рядок JSON у stdout (`failed`,
+як рядок MCP картки 08: `encode`, лише наші `Code` і `Num`): `account` — сервіс, `stage` — крок, `reason` — сталий
+код, `status` — код HTTP відповіді сервісу (чи null), `error` — поле `error` сервісу з `OAUTH_ERRORS` (інше — `other`;
+немає — null). Коду, `state`, token, секрету, cookie й номера акаунта рядок не має. Кроки й причини:
+- `start` (`pages/accounts.py: begin`): `form` — форма не того вигляду, `seal` — печатка не годиться, `origin` —
+  форма з чужого сайту;
+- `return`: `state_unknown` (немає такого `state` чи він іншого сервісу), `state_spent`, `state_expired`,
+  `cookie_mismatch` (інший браузер чи сесія), `provider_error` (сервіс повернув `error`), `code_missing`,
+  `signed_out` (підключення без сесії), `other_showcase` (підключення з іншої сесії), `flow_gone` (запит agent уже
+  не чекає);
+- `config`: `secret_missing` (секрету сервісу чи `LINK_KEY` немає);
+- `token` (обмін коду): `network`, `token_status` (не 200 чи поле `error`), `token_shape` (не JSON-об'єкт, немає
+  token);
+- `user` (запит номера, не Google): `network`, `user_status`, `user_shape`, `number_missing`;
+- `id_token` (Google): `token_shape`, `id_token_iss`, `id_token_aud`, `id_token_nonce`, `number_missing`;
+- `link`: `taken`, `other_account` (у вітрини вже інший акаунт сервісу), `showcase_inactive`;
+- `enter`: `showcase_inactive`, `account_race` (той самий акаунт паралельно створив вітрину).
+Cloud Logging: `jsonPayload.account:*` (див. Docs/architecture.md, «Підключені акаунти»).
 
 `unlink(вітрина, сервіс)` — рядок стерто й подія `account.unlinked` → `UNLINKED`; рядка немає — `ABSENT`; це
 останній спосіб входу (сервіс із `SIGNIN_PROVIDERS`, Google теж, інших таких акаунтів і passkey у вітрини немає) —
@@ -54,6 +74,7 @@ import binascii
 import hashlib
 import hmac
 import json
+import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlencode
@@ -69,7 +90,8 @@ from vitryny.auth.token import CODE_LIFETIME
 from vitryny.base import config, ids
 from vitryny.log.append import append
 from vitryny.log.types import EventType
-from vitryny.out.values import Code, Id, Link, Secret
+from vitryny.out.encode import Value, encode
+from vitryny.out.values import Code, Id, Link, Num, Secret
 from vitryny.store import db
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -83,11 +105,49 @@ SIGNIN_KIND = "signin"  # kind token разового `state` входу (кар
 STATE_LIFETIME = CODE_LIFETIME  # як код входу (RFC 6749, розділ 4.1.2: до 10 хвилин)
 LINKED, TAKEN, REFUSED = "linked", "taken", "refused"
 SIGNED_OUT = "signed_out"  # підключення без живої сесії (чи `state` невідомий): сторінка входу
-FAILED = "failed"  # вхід agent через сервіс не вдався: сторінка «Sign-in failed»
 UNLINKED, ABSENT, LAST = "unlinked", "absent", "last"  # підсумки `unlink`
-# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`, `FAILED`) чи вхід через сервіс.
-Back = str | passkey.Created | passkey.Session | passkey.Unsigned
+# Коди поля `error`, які рядок журналу пише як є (картка 85): RFC 6749, 4.1.2.1 і 5.2; LinkedIn — скасування
+# (https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow); Google і GitHub —
+# `redirect_uri_mismatch`, GitHub — ще `bad_verification_code` та `incorrect_client_credentials`
+# (https://docs.github.com/en/apps/oauth-apps/maintaining-oauth-apps/troubleshooting-oauth-app-access-token-request-errors).
+OAUTH_ERRORS = frozenset(
+    {
+        "invalid_request",
+        "unauthorized_client",
+        "access_denied",
+        "unsupported_response_type",
+        "invalid_scope",
+        "server_error",
+        "temporarily_unavailable",
+        "invalid_client",
+        "invalid_grant",
+        "unsupported_grant_type",
+        "redirect_uri_mismatch",
+        "bad_verification_code",
+        "incorrect_client_credentials",
+        "user_cancelled_login",
+        "user_cancelled_authorize",
+    }
+)
+CANCELLED = frozenset({"access_denied", "user_cancelled_login", "user_cancelled_authorize"})  # людина скасувала
+_OTHER = "other"  # поле `error` не з `OAUTH_ERRORS`
 _ACTIVE = "active"
+
+
+@dataclass(frozen=True)
+class Declined:
+    """Вхід через сервіс не вдався (картка 85): сервіс, чи людина скасувала, для кого вхід (`for_agent`), запит
+    `/authorize`, що ще чекає (agent; None — уже ні), і шлях сторінок `next` (для agent — порожньо)."""
+
+    provider: str
+    cancelled: bool
+    for_agent: bool
+    flow: Flow | None
+    next: str
+
+
+# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`) чи вхід через сервіс.
+Back = str | passkey.Created | passkey.Session | Declined
 # Graph API Meta: поточна версія — v27.0 (https://developers.facebook.com/docs/graph-api/changelog, 2026-11-04).
 GRAPH_VERSION = "v27.0"
 
@@ -140,7 +200,29 @@ _INSTAGRAM_TOKEN = "https://api.instagram.com/oauth/access_token"
 
 
 class _Failed(Exception):
-    """Обмін коду чи запит номера не вдався: мережа, відповідь не 200 чи без потрібного поля."""
+    """Крок через сервіс не вдався: `stage` і `reason` — сталі коди (див. опис модуля), `status` — код HTTP
+    відповіді сервісу, `error` — її поле `error` (як прийшло; `failed` звіряє з `OAUTH_ERRORS`)."""
+
+    def __init__(self, stage: str, reason: str, status: int | None = None, error: object = None) -> None:
+        super().__init__(stage, reason)
+        self.stage, self.reason, self.status, self.error = stage, reason, status, error
+
+
+def failed(provider: str, stage: str, reason: str, status: int | None = None, error: object = None) -> None:
+    """Рядок журналу про невдачу через сервіс (картка 85): один рядок JSON у stdout, лише сталі коди й число.
+    `provider` — з `PROVIDERS`, `stage` і `reason` — наші коди; `error` не з `OAUTH_ERRORS` — `other`."""
+    shown: Value = None
+    if error is not None:
+        shown = Code(error if isinstance(error, str) and error in OAUTH_ERRORS else _OTHER)
+    line: Value = {
+        "account": Code(provider),
+        "stage": Code(stage),
+        "reason": Code(reason),
+        "status": Num(status, 100, 599) if status is not None and 100 <= status <= 599 else None,
+        "error": shown,
+    }
+    sys.stdout.buffer.write(encode(line) + b"\n")
+    sys.stdout.flush()
 
 
 def client_id(provider: str) -> str:
@@ -216,30 +298,49 @@ def signin_start(provider: str, binding: str, flow: str | None, next_path: str |
 
 
 def back(
-    owner: Id | None, binding: str, provider: str, code: str | None, state: str | None, error: bool
+    owner: Id | None, binding: str, provider: str, code: str | None, state: str | None, error: str | None
 ) -> Back:
     """Повернення від сервісу (див. опис модуля): підключення — `LINKED`, `TAKEN`, `REFUSED` чи `SIGNED_OUT`; вхід —
-    `passkey.Created` (agent), `passkey.Session` (сторінки), `FAILED` чи `passkey.Unsigned`."""
+    `passkey.Created` (agent), `passkey.Session` (сторінки) чи `Declined`. `error` — поле `error` повернення (None —
+    його немає). Кожна невдача — рядок `failed`."""
     spent = _spend(state, provider, binding) if state is not None else None
     if spent is None or state is None:
+        failed(provider, "return", "state_unknown")
         return REFUSED if owner is not None else SIGNED_OUT
+    reason = spent.reason
+    if reason is None and error is not None:
+        reason = "provider_error"
+    elif reason is None and not code:
+        reason = "code_missing"
     if spent.kind == LINK_KIND:
         if owner is None:
+            failed(provider, "return", reason or "signed_out", error=error)
             return SIGNED_OUT
-        if spent.showcase != owner.value or error or not code:
+        if reason is None and spent.showcase != owner.value:
+            reason = "other_showcase"
+        if reason is not None or not code:
+            failed(provider, "return", reason or "code_missing", error=error)
             return REFUSED
-        key = _key(provider, code, state)
-        return REFUSED if key is None else _link(owner, provider, key)
-    flow = _pending_flow(spent)
-    next_path = "" if spent.client is not None else spent.pending
-    refused: Back = FAILED if spent.client is not None else passkey.Unsigned(next_path, False)
-    if (spent.client is not None and flow is None) or error or not code:
+        try:
+            return _link(owner, provider, _key(provider, code, state))
+        except _Failed as stopped:
+            failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
+            return REFUSED
+    # Запит agent — лише з `state`, що годиться цьому браузеру: чужий чи вже витрачений свіжої печатки не дає.
+    flow = _pending_flow(spent) if spent.reason is None else None
+    for_agent = spent.client is not None
+    next_path = "" if for_agent else spent.pending
+    if reason is None and for_agent and flow is None:
+        reason = "flow_gone"
+    refused = Declined(provider, reason == "provider_error" and error in CANCELLED, for_agent, flow, next_path)
+    if reason is not None or not code:
+        failed(provider, "return", reason or "code_missing", error=error)
         return refused
-    key = _key(provider, code, state)
-    if key is None:
+    try:
+        return _enter(provider, _key(provider, code, state), flow, next_path)
+    except _Failed as stopped:
+        failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
         return refused
-    entered = _enter(provider, key, flow, next_path)
-    return refused if entered is None else entered
 
 
 def _authorize_url(provider: str, identifier: str, state: str) -> str:
@@ -259,15 +360,15 @@ def _nonce(state: str) -> str:
     return ids.digest("nonce:" + state)
 
 
-def _key(provider: str, code: str, state: str) -> str | None:
-    """`key` акаунта за кодом сервісу: HMAC-SHA256 hex від `сервіс:номер` секретом `LINK_KEY`; не вдалося — None."""
+def _key(provider: str, code: str, state: str) -> str:
+    """`key` акаунта за кодом сервісу: HMAC-SHA256 hex від `сервіс:номер` секретом `LINK_KEY`; не вдалося —
+    `_Failed`."""
     try:
-        number = _number(provider, code, _nonce(state))
-        return hmac.new(
-            config.secret("LINK_KEY").encode("utf-8"), f"{provider}:{number}".encode(), hashlib.sha256
-        ).hexdigest()
-    except (_Failed, config.ConfigRefused):
-        return None
+        link_key = config.secret("LINK_KEY")
+    except config.ConfigRefused:
+        raise _Failed("config", "secret_missing") from None
+    number = _number(provider, code, _nonce(state))
+    return hmac.new(link_key.encode("utf-8"), f"{provider}:{number}".encode(), hashlib.sha256).hexdigest()
 
 
 def _pending_flow(spent: "_Spent") -> Flow | None:
@@ -279,11 +380,9 @@ def _pending_flow(spent: "_Spent") -> Flow | None:
     return flow if flow is not None and flow.client_id == spent.client else None
 
 
-def _enter(
-    provider: str, key: str, flow: Flow | None, next_path: str
-) -> passkey.Created | passkey.Session | None:
+def _enter(provider: str, key: str, flow: Flow | None, next_path: str) -> passkey.Created | passkey.Session:
     """Вхід через сервіс в одній транзакції: вітрина акаунта `key` чи нова (з `account_link` і подіями), тоді код для
-    agent чи сесія сторінок. Вітрина не active чи той самий акаунт паралельно — None, нічого не записано."""
+    agent чи сесія сторінок. Вітрина не active чи той самий акаунт паралельно — `_Failed`, нічого не записано."""
     code = ids.secret()
     secret = ""
     inactive = False
@@ -318,21 +417,23 @@ def _enter(
             else:
                 secret = session.issue(tx, owner, now)
     except psycopg.errors.UniqueViolation:
-        return None  # той самий акаунт щойно створив вітрину іншим входом
+        raise _Failed("enter", "account_race") from None  # той самий акаунт щойно створив вітрину іншим входом
     if inactive:
-        return None
+        raise _Failed("enter", "showcase_inactive")
     if flow is not None:
         return passkey.Created(flow.redirect_uri, Secret(code), flow.state, owner)
     return passkey.Session(secret, next_path, owner)
 
 
 def _link(owner: Id, provider: str, key: str) -> str:
-    """Рядок `account_link` і `account.linked` для вітрини сесії: `LINKED`, `TAKEN` чи `REFUSED`."""
+    """Рядок `account_link` і `account.linked` для вітрини сесії: `LINKED`, `TAKEN` чи `REFUSED` (ці два — з рядком
+    `failed`)."""
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
         # Вітрина ще active: FOR SHARE чекає транзакцію видалення (`auth/delete.py` бере FOR UPDATE).
         alive = tx.execute("SELECT state FROM showcase WHERE id = %s FOR SHARE", (owner.value,)).fetchone()
         if alive is None or alive[0] != _ACTIVE:
+            failed(provider, "link", "showcase_inactive")
             return REFUSED
         row = tx.execute(
             "INSERT INTO account_link (showcase, provider, key, at) VALUES (%s, %s, %s, %s)"
@@ -346,8 +447,12 @@ def _link(owner: Id, provider: str, key: str) -> str:
             "SELECT showcase FROM account_link WHERE provider = %s AND key = %s", (provider, key)
         ).fetchone()
     if holder is None:
-        return REFUSED  # у вітрини вже є інший акаунт цього сервісу
-    return LINKED if holder[0] == owner.value else TAKEN
+        failed(provider, "link", "other_account")  # у вітрини вже є інший акаунт цього сервісу
+        return REFUSED
+    if holder[0] == owner.value:
+        return LINKED
+    failed(provider, "link", "taken")
+    return TAKEN
 
 
 def unlink(owner: Id, provider: str) -> str:
@@ -390,56 +495,64 @@ def _redirect(provider: str) -> str:
 
 @dataclass(frozen=True)
 class _Spent:
-    """Витрачений рядок `state`: kind, вітрина (для `link`), програма й `pending` (для `signin`)."""
+    """Рядок `state` (kind, вітрина для `link`, програма й `pending` для `signin`) і чому він не годиться (`reason`:
+    `state_spent`, `cookie_mismatch`, `state_expired`; None — годиться)."""
 
     kind: str
     showcase: str | None
     client: str | None
     pending: str
+    reason: str | None
 
 
 def _spend(state: str, provider: str, binding: str) -> _Spent | None:
-    """Витратити `state` kind `link` чи `signin`: виданий цьому сервісу й цьому cookie браузера (для `link` — рядку
-    сесії), не старший за `STATE_LIFETIME`; інакше None."""
+    """Витратити `state` kind `link` чи `signin`: годиться, коли ще не витрачений, виданий цьому cookie браузера (для
+    `link` — рядку сесії) і не старший за `STATE_LIFETIME`; інакше — з причиною. Немає такого чи він іншого сервісу
+    (чи `signin` без `pending`) — None."""
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
         row = tx.execute(
-            "UPDATE token SET revoked_at = %s WHERE hash = %s AND kind = ANY(%s) AND revoked_at IS NULL"
-            " RETURNING kind, showcase, client, resource, challenge, created_at, pending",
-            (now, ids.digest(state), [LINK_KIND, SIGNIN_KIND]),
+            "SELECT kind, showcase, client, resource, challenge, created_at, pending, revoked_at FROM token"
+            " WHERE hash = %s AND kind = ANY(%s) FOR UPDATE",
+            (ids.digest(state), [LINK_KIND, SIGNIN_KIND]),
         ).fetchone()
-    if row is None:
+        if row is None:
+            return None
+        kind, showcase, client, resource, challenge, created_at, pending, revoked_at = row
+        if revoked_at is None:
+            tx.execute("UPDATE token SET revoked_at = %s WHERE hash = %s", (now, ids.digest(state)))
+    if resource != provider or (kind == SIGNIN_KIND and not isinstance(pending, str)):
         return None
-    kind, showcase, client, resource, challenge, created_at, pending = row
-    fits = (
-        resource == provider
-        and isinstance(challenge, str)
-        and hmac.compare_digest(challenge, ids.digest(binding))
-        and isinstance(created_at, datetime)
-        and created_at > now - STATE_LIFETIME
-    )
-    if not fits:
-        return None
-    if kind == SIGNIN_KIND and not isinstance(pending, str):
-        return None
+    reason = None
+    if revoked_at is not None:
+        reason = "state_spent"
+    elif not isinstance(challenge, str) or not hmac.compare_digest(challenge, ids.digest(binding)):
+        reason = "cookie_mismatch"
+    elif not isinstance(created_at, datetime) or created_at <= now - STATE_LIFETIME:
+        reason = "state_expired"
     return _Spent(
         str(kind),
         showcase if isinstance(showcase, str) else None,
         client if isinstance(client, str) else None,
         pending if isinstance(pending, str) else "",
+        reason,
     )
 
 
 def _number(provider: str, code: str, nonce: str) -> str:
     """Постійний номер акаунта в сервісі за кодом; token живе лише тут. `nonce` — лише для Google. Не вдалося —
-    `_Failed`."""
+    `_Failed` з кроком `token` (обмін коду), `user` (запит номера) чи `id_token` (Google) і причиною."""
     identifier = client_id(provider)
-    secret = config.secret(_SERVICES[provider].secret)
+    try:
+        secret = config.secret(_SERVICES[provider].secret)
+    except config.ConfigRefused:
+        raise _Failed("config", "secret_missing") from None
     redirect = _redirect(provider)
+    stage = "token"
     try:
         with httpx.Client(follow_redirects=False, trust_env=False, timeout=FETCH_SECONDS) as http:
             if provider == GOOGLE:
-                answer = _json(
+                answer = _token(
                     http.post(
                         _GOOGLE_TOKEN,
                         data={
@@ -451,27 +564,26 @@ def _number(provider: str, code: str, nonce: str) -> str:
                         },
                     )
                 )
-                return _google_sub(_field(answer, "id_token"), identifier, nonce)
+                return _google_sub(_field(answer, "id_token", "token", "token_shape"), identifier, nonce)
             if provider == GITHUB:
-                answer = _json(
+                answer = _token(
                     http.post(
                         _GITHUB_TOKEN,
                         data={"client_id": identifier, "client_secret": secret, "code": code, "redirect_uri": redirect},
                         headers={"Accept": "application/json"},
                     )
                 )
-                user = _json(
+                access = _field(answer, "access_token", "token", "token_shape")
+                stage = "user"
+                user = _user(
                     http.get(
                         _GITHUB_USER,
-                        headers={
-                            "Authorization": "Bearer " + _field(answer, "access_token"),
-                            "Accept": "application/vnd.github+json",
-                        },
+                        headers={"Authorization": "Bearer " + access, "Accept": "application/vnd.github+json"},
                     )
                 )
-                return _field(user, "id")
+                return _field(user, "id", "user", "number_missing")
             if provider == LINKEDIN:
-                answer = _json(
+                answer = _token(
                     http.post(
                         _LINKEDIN_TOKEN,
                         data={
@@ -483,12 +595,12 @@ def _number(provider: str, code: str, nonce: str) -> str:
                         },
                     )
                 )
-                user = _json(
-                    http.get(_LINKEDIN_USERINFO, headers={"Authorization": "Bearer " + _field(answer, "access_token")})
-                )
-                return _field(user, "sub")
+                access = _field(answer, "access_token", "token", "token_shape")
+                stage = "user"
+                user = _user(http.get(_LINKEDIN_USERINFO, headers={"Authorization": "Bearer " + access}))
+                return _field(user, "sub", "user", "number_missing")
             if provider == FACEBOOK:
-                answer = _json(
+                answer = _token(
                     http.get(
                         _FACEBOOK_TOKEN,
                         params={
@@ -499,11 +611,11 @@ def _number(provider: str, code: str, nonce: str) -> str:
                         },
                     )
                 )
-                user = _json(
-                    http.get(_FACEBOOK_ME, params={"fields": "id", "access_token": _field(answer, "access_token")})
-                )
-                return _field(user, "id")
-            answer = _json(
+                access = _field(answer, "access_token", "token", "token_shape")
+                stage = "user"
+                user = _user(http.get(_FACEBOOK_ME, params={"fields": "id", "access_token": access}))
+                return _field(user, "id", "user", "number_missing")
+            answer = _token(
                 http.post(
                     _INSTAGRAM_TOKEN,
                     data={
@@ -519,45 +631,72 @@ def _number(provider: str, code: str, nonce: str) -> str:
             data = answer.get("data")
             if isinstance(data, list) and data and isinstance(data[0], dict):
                 answer = data[0]
-            return _field(answer, "user_id")
-    except (httpx.HTTPError, OSError, ValueError):
-        raise _Failed() from None
+            return _field(answer, "user_id", "token", "number_missing")
+    except (httpx.HTTPError, OSError):
+        raise _Failed(stage, "network") from None
+    except ValueError:
+        raise _Failed(stage, f"{stage}_shape") from None
 
 
 def _google_sub(id_token: str, identifier: str, nonce: str) -> str:
     """`sub` з ID token Google (JWT: три частини base64url через крапку; див. опис модуля — підпис не перевіряється).
-    `iss` не Google, `aud` не ця програма, `nonce` не той чи token не того виду — `_Failed`."""
+    Token не того виду — `token_shape`, `iss` не Google — `id_token_iss`, `aud` не ця програма — `id_token_aud`,
+    `nonce` не той — `id_token_nonce`, без `sub` — `number_missing` (усі — `_Failed` з кроком `id_token`)."""
     parts = id_token.split(".")
     if len(parts) != 3:
-        raise _Failed()
+        raise _Failed("id_token", "token_shape")
     try:
         claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
     except (binascii.Error, ValueError):
-        raise _Failed() from None
+        raise _Failed("id_token", "token_shape") from None
     if not isinstance(claims, dict):
-        raise _Failed()
-    if claims.get("iss") not in _GOOGLE_ISSUERS or claims.get("aud") != identifier:
-        raise _Failed()
+        raise _Failed("id_token", "token_shape")
+    if claims.get("iss") not in _GOOGLE_ISSUERS:
+        raise _Failed("id_token", "id_token_iss")
+    if claims.get("aud") != identifier:
+        raise _Failed("id_token", "id_token_aud")
     if not isinstance(claims.get("nonce"), str) or not hmac.compare_digest(claims["nonce"], nonce):
-        raise _Failed()
-    return _field(claims, "sub")
+        raise _Failed("id_token", "id_token_nonce")
+    return _field(claims, "sub", "id_token", "number_missing")
 
 
-def _json(response: httpx.Response) -> dict[str, object]:
-    if response.status_code != 200:
-        raise _Failed()
-    body = response.json()
+def _body(response: httpx.Response) -> object:
+    """Тіло JSON відповіді; не JSON — None."""
+    try:
+        return response.json()
+    except ValueError:
+        return None
+
+
+def _token(response: httpx.Response) -> dict[str, object]:
+    """Відповідь token endpoint: не 200 чи з полем `error` (GitHub відмовляє з 200) — `token_status` з кодом HTTP і
+    `error`; не JSON-об'єкт — `token_shape`."""
+    body = _body(response)
+    error = body.get("error") if isinstance(body, dict) else None
+    if response.status_code != 200 or error is not None:
+        raise _Failed("token", "token_status", response.status_code, error)
     if not isinstance(body, dict):
-        raise _Failed()
+        raise _Failed("token", "token_shape")
     return body
 
 
-def _field(body: dict[str, object], name: str) -> str:
-    """Рядок поля `name` (число — його цифри); немає, порожнє чи не з видимих знаків ASCII — `_Failed`."""
+def _user(response: httpx.Response) -> dict[str, object]:
+    """Відповідь запиту номера: не 200 — `user_status` з кодом HTTP; не JSON-об'єкт — `user_shape`."""
+    if response.status_code != 200:
+        raise _Failed("user", "user_status", response.status_code)
+    body = _body(response)
+    if not isinstance(body, dict):
+        raise _Failed("user", "user_shape")
+    return body
+
+
+def _field(body: dict[str, object], name: str, stage: str, reason: str) -> str:
+    """Рядок поля `name` (число — його цифри); немає, порожнє чи не з видимих знаків ASCII — `_Failed(stage,
+    reason)`."""
     value = body.get(name)
     if isinstance(value, bool) or not isinstance(value, str | int):
-        raise _Failed()
+        raise _Failed(stage, reason)
     text = str(value)
     if not text or not text.isascii() or not text.isprintable():
-        raise _Failed()
+        raise _Failed(stage, reason)
     return text

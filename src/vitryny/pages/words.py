@@ -65,6 +65,9 @@ LinkedIn і Facebook»): кнопки входу через сервіс на `/
 `login.continue_google`, `accounts.name_google`, `accounts.connect_google` і `accounts.no_trust` — картка 84 (власник
 2027-01-01: «Вхід Google аккаунтом додай.»; про довіру — «Залишаю поки що так, як є.»): кнопка входу через Google
 (перша серед кнопок сервісів), рядок Google на `/accounts` і примітка під його назвою, що до довіри він не рахується.
+`login.service_cancelled` і `login.service_failed` — дослівно з картки 85 (власник 2027-01-01: «Так, ось я
+попробував зайти гуглом.»): речення над кнопками сторінки входу `/signin` і сторінки входу agent після невдалого входу
+через сервіс (`pages/login.py: said`); `{name}` — назва сервісу `accounts.name_*`.
 """
 
 WORDS: dict[str, str] = {
@@ -114,6 +117,8 @@ WORDS: dict[str, str] = {
     "login.continue_github": "Continue with GitHub",
     "login.continue_linkedin": "Continue with LinkedIn",
     "login.continue_facebook": "Continue with Facebook",
+    "login.service_cancelled": "Sign-in with {name} was cancelled.",
+    "login.service_failed": "Sign-in with {name} didn’t work. Try again, or use another way below.",
     "refusal.client.title": "App not recognized",
     "refusal.client.line": "Go back to the chat the link came from and ask to connect again.",
     "refusal.request.title": "The app sent an invalid request",

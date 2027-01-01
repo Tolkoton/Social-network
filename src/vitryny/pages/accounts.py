@@ -21,14 +21,18 @@ authorize сервісу, а сервіс не ввімкнено чи вже п
 `#status`; відмова, скасування чи збій — 400 `data-code="refused"` і `accounts.refused`. Вхід: agent — 303 на адресу
 програми з `code`, `state` і `iss` (`pages/login.py: issued`), не вдалося — «Sign-in failed» (`login.rejected`, 400);
 сторінки — cookie сесії й 303 на `next` (`pages/session.py: signed`), не вдалося — сторінка входу 400
-`data-code="rejection"`. Без живої сесії разовий рядок браузера після входу agent чи невдачі знято (`forget`).
+`data-code="rejection"` з реченням про сервіс (картка 85, `pages/session.py: declined`). Agent, не вдалося (картка
+85): запит `/authorize` ще чекає — сторінка входу того самого запиту 400 з реченням про сервіс (`login.page` з
+`service`), уже ні — «Sign-in failed». Без живої сесії разовий рядок браузера після входу agent чи невдачі знято
+(`forget`). Кожна невдача — рядок журналу `auth/accounts.py: failed`.
 
 `POST /signin/СЕРВІС` (картка 80, `begin`) — кнопка «Continue with …» сторінки входу: форма рівно `flow` (печатка
 запиту authorize, `/authorize`) чи рівно `journey` (печатка з шляхом сторінок, `/signin`, діє `LIFETIME`; картка 82:
 шлях від браузера не йде на сторінку відкритим текстом). Сервіс не для входу чи не ввімкнено — 404
 `absence`. Заголовок `Origin` мусить бути адресою сервера (`BASE_URL`): форму з чужого сайту, що сама веде людину до
-сервісу й назад із кодом для чужої програми, не прийнято. Форма, `Origin` чи печатка не годяться — «Sign-in failed»
-(`flow`) чи сторінка входу 400 `rejection` (`journey`). Інакше `auth/accounts.py: signin_start` з рядком cookie браузера:
+сервісу й назад із кодом для чужої програми, не прийнято. Форма, `Origin` чи печатка не годяться — рядок журналу
+(`failed`, крок `start`: `form`, `seal`, `origin`) і «Sign-in failed» (`flow`) чи сторінка входу 400 `rejection` з
+реченням про сервіс (`journey`, картка 85). Інакше `auth/accounts.py: signin_start` з рядком cookie браузера:
 cookie сесії вже є — її рядок (жива сесія лишається), немає — новий разовий рядок (`ids.secret()`) у тій самій cookie
 (`pages/session.py: keep`; Firebase Hosting пропускає лише її), — і 303 на authorize сервісу.
 
@@ -52,7 +56,18 @@ from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Id, Link
 from vitryny.pages import frame, login
 from vitryny.pages.agents import FORM_LIFETIME
-from vitryny.pages.session import HOME, cookie_name, forget, journey_path, keep, needed, session, signed, stale
+from vitryny.pages.session import (
+    HOME,
+    cookie_name,
+    declined,
+    forget,
+    journey_path,
+    keep,
+    needed,
+    session,
+    signed,
+    stale,
+)
 from vitryny.pages.words import WORDS
 from vitryny.store import db
 
@@ -100,15 +115,23 @@ def begin(request: Request, provider: str, body: bytes) -> Response:
     if fresh:
         binding = ids.secret()
     url = None
-    if (for_agent is not None or opened is not None) and _same_origin(request):
+    if for_agent is None and for_pages is None:
+        accounts.failed(provider, "start", "form")
+    elif for_agent is None and opened is None:
+        accounts.failed(provider, "start", "seal")
+    elif not _same_origin(request):
+        accounts.failed(provider, "start", "origin")
+    else:
         url = accounts.signin_start(
             provider,
             binding,
             for_agent["flow"] if for_agent is not None else None,
             opened,
         )
+        if url is None:
+            accounts.failed(provider, "start", "seal")
     if url is None:
-        return signed(passkey.Unsigned(target, False)) if for_pages is not None else login.rejected()
+        return declined(target, provider, False) if for_pages is not None else login.rejected()
     response = RedirectResponse(url, status_code=303, headers=frame.HEADERS)
     return keep(response, binding) if fresh else response
 
@@ -127,16 +150,14 @@ def callback(request: Request, provider: str) -> Response:
         provider,
         query.get("code"),
         query.get("state"),
-        "error" in query,
+        query.get("error"),
     )
     if isinstance(result, passkey.Created):
         return _unbound(login.issued(result), number)
     if isinstance(result, passkey.Session):
         return signed(result)
-    if isinstance(result, passkey.Unsigned):
-        return _unbound(signed(result), number)
-    if result == accounts.FAILED:
-        return _unbound(login.rejected(), number)
+    if isinstance(result, accounts.Declined):
+        return _unbound(_declined(result), number)
     if result == accounts.SIGNED_OUT or number is None:
         return needed(PATH)
     if result == accounts.LINKED:
@@ -157,6 +178,15 @@ def off(request: Request, provider: str, body: bytes) -> Response:
     if result == accounts.LAST:
         return _page(owner, result)
     return RedirectResponse(Link(PATH).url, status_code=303, headers=frame.HEADERS)
+
+
+def _declined(result: accounts.Declined) -> Response:
+    """Вхід через сервіс не вдався (картка 85): сторінки — `/signin` з реченням про сервіс; agent — сторінка входу
+    того самого запиту з реченням, а запиту вже немає — «Sign-in failed»."""
+    service = (result.provider, result.cancelled)
+    if not result.for_agent:
+        return declined(result.next, *service)
+    return login.page(result.flow, service) if result.flow is not None else login.rejected()
 
 
 def _same_origin(request: Request) -> bool:
