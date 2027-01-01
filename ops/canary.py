@@ -29,7 +29,10 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 сервісу й невідомому полі, з сесією й без; доброго підключення немає) і
 `/showcase/delete/options` та `/showcase/delete` (картка 56, `_delete`: мітки в полях підписаної форми `form` і
 позначці `confirm`, у `ceremony`, `credential` і його полях, у cookie й невідомому полі, зі свіжим підписом і без
-сесії — кожен виклик відмова, доброго видалення немає); далі вхід через
+сесії — кожен виклик відмова, доброго видалення немає; картка 87, `_delete_services`: `POST /showcase/delete/СЕРВІС`
+з мітками в `form`, `confirm`, невідомому полі й назві сервісу, з сесією й без, і повернення
+`/accounts/google/callback` із сесією з мітками в `code`, `state` і `error`; у вітрини canary є passkey, тож добра
+форма веде назад на `/showcase/delete`, а не до сервісу); далі вхід через
 CIMD: canary сам віддає документи (`ops/cimd.py`), мітка — у шляху адреси документа, у його `client_name`,
 `redirect_uris` і невідомому полі; програма проходить `/authorize`, passkey і `/token` (і refresh) з адресою як
 `client_id`, а відмови — документ з іншим `client_id`, задовгою назвою, не JSON, адреса без документа, адреса
@@ -924,6 +927,9 @@ def _delete(state: _Run, session: dict[str, str], path: Path) -> str:
     if page.status_code != 200 or set(fields) != {"form", "confirm"}:
         return "сторінки /showcase/delete немає"
     form, confirm = fields["form"], fields["confirm"]
+    stopped = _delete_services(state, session, form, confirm)
+    if stopped:
+        return stopped
     options = target + "/options"
     state.send(options, "POST", options, data={"form": state.mark(options, "form")}, headers=session)
     unknown = state.mark(options, "невідоме поле (назва)")
@@ -972,6 +978,32 @@ def _delete(state: _Run, session: dict[str, str], path: Path) -> str:
     post({}, None)
     if any(seen.target == target and seen.response.status_code == 200 for seen in state.seen if seen.response.request.method == "POST"):
         return "/showcase/delete видалив вітрину canary"
+    return ""
+
+
+def _delete_services(state: _Run, session: dict[str, str], form: str, confirm: str) -> str:
+    """Видалення через сервіс входу (картка 87): `POST /showcase/delete/google` і `/github` з міткою в `form`,
+    `confirm` і невідомому полі, з сесією й без, і з міткою замість сервісу; тоді `GET /accounts/google/callback` із
+    сесією з міткою в `code`, `state` і `error` (повернення kind `delete`). У вітрини canary є passkey: добра форма із
+    сесією — 303 назад на `/showcase/delete`, до сервісу — ні. На чому обірвався — рядок, інакше порожньо."""
+    target = "/showcase/delete/СЕРВІС"
+    good = {"form": form, "confirm": confirm}
+    for provider in ("google", "github"):
+        path = f"/showcase/delete/{provider}"
+        state.send(target, "POST", path, data={**good, "form": state.mark(target, "form")}, headers=session)
+        state.send(target, "POST", path, data={**good, "confirm": state.mark(target, "confirm")}, headers=session)
+        unknown = state.mark(target, "невідоме поле (назва)")
+        state.send(target, "POST", path, data={**good, unknown: state.mark(target, "невідоме поле")}, headers=session)
+        state.send(target, "POST", path, data={**good, "form": state.mark(target, "form (без сесії)")})
+        state.send(target, "POST", path, data=good)
+        sent = state.send(target, "POST", path, data=good, headers=session)
+        if sent.status_code != 303 or urlsplit(sent.headers.get("location", "")).path != "/showcase/delete":
+            return f"{path}: вітрину з passkey повело не назад на сторінку"
+    state.send(target, "POST", "/showcase/delete/" + state.mark(target, "сервіс"), data=good, headers=session)
+    target = callback = "/accounts/google/callback"
+    for key in ("code", "state", "error"):
+        params = {"code": "x", "state": "x", key: state.mark(target, f"{key} (видалення)")}
+        state.send(target, "GET", callback, params=params, headers=session)
     return ""
 
 

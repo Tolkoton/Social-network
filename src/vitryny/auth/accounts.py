@@ -2,7 +2,8 @@
 GitHub, LinkedIn, Facebook чи Instagram і так показує, що вона не бот; через GitHub, LinkedIn і Facebook можна й
 увійти (картка 80), а через Google (картка 84) — лише увійти: довіри Google не дає (власник 2027-01-01: «Залишаю поки
 що так, як є.»), тож його немає в `TRUST_PROVIDERS`, а `rep/trust.py` рахує лише їх. Кличе лише
-`pages/accounts.py` (сторінка `/accounts` під сесією сторінок, вхід і повернення від сервісу), `pages/login.py` (кнопки входу), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), а `enabled` —
+`pages/accounts.py` (сторінка `/accounts` під сесією сторінок, вхід і повернення від сервісу), `pages/login.py` (кнопки входу), `pages/delete.py`
+(`confirmable`, `delete_start` — картка 87), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), а `enabled` —
 `mcp/topics.py` і `jobs/site/workshop.py` (сервіси в питанні довіри, картка 83; лише `TRUST_PROVIDERS`).
 
 OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює сервер. Адреса повернення одна на сервіс —
@@ -52,15 +53,27 @@ be confident that the token you receive really comes from Google and is valid»)
 - `return`: `state_unknown` (немає такого `state` чи він іншого сервісу), `state_spent`, `state_expired`,
   `cookie_mismatch` (інший браузер чи сесія), `provider_error` (сервіс повернув `error`), `code_missing`,
   `signed_out` (підключення без сесії), `other_showcase` (підключення з іншої сесії), `flow_gone` (запит agent уже
-  не чекає);
+  не чекає), `other_showcase` теж для видалення (картка 87: `state` іншої вітрини);
 - `config`: `secret_missing` (секрету сервісу чи `LINK_KEY` немає);
 - `token` (обмін коду): `network`, `token_status` (не 200 чи поле `error`), `token_shape` (не JSON-об'єкт, немає
   token);
 - `user` (запит номера, не Google): `network`, `user_status`, `user_shape`, `number_missing`;
 - `id_token` (Google): `token_shape`, `id_token_iss`, `id_token_aud`, `id_token_nonce`, `number_missing`;
 - `link`: `taken`, `other_account` (у вітрини вже інший акаунт сервісу), `showcase_inactive`;
-- `enter`: `showcase_inactive`, `account_race` (той самий акаунт паралельно створив вітрину).
+- `enter`: `showcase_inactive`, `account_race` (той самий акаунт паралельно створив вітрину);
+- `delete` (картка 87): `other_account` (номер не той, що підключено до вітрини), `passkey` (у вітрини вже є passkey).
 Cloud Logging: `jsonPayload.account:*` (див. Docs/architecture.md, «Підключені акаунти»).
+
+Підтвердження видалення (картка 87; власник 2027-01-01: «Вхід Google аккаунтом додай.»): вітрину без жодного passkey
+(вхід через сервіс, картки 80 і 84) видаляє свіжий вхід через один з її сервісів входу. `confirmable(вітрина)` —
+сервіси з `SIGNIN_PROVIDERS`, підключені до неї й ввімкнені (`available`), у тому самому порядку; у вітрини є passkey —
+порожньо (тоді лише passkey, картка 56). `delete_start(вітрина, сесія, сервіс)` — kind `delete`, вітрина,
+`challenge` — sha256 рядка сесії сторінок (як `link`), діє `STATE_LIFETIME`; сервіс не з `confirmable` чи вітрина не
+active — None. У `back` kind `delete`: без сесії — `SIGNED_OUT`; вітрина сесії не та, що в рядку (`other_showcase`),
+`state` не годиться, `error` чи без `code` — `Unconfirmed`; тоді номер акаунта, як для входу, і `key` мусить бути
+тим самим, що в `account_link` цієї вітрини для цього сервісу (інакше `delete`/`other_account`), а passkey у вітрини
+досі немає (інакше `delete`/`passkey`) → `Confirmed(вітрина)`: далі `pages/delete.py` кличе
+`auth/delete.py: delete_showcase`. Будь-яка відмова — `Unconfirmed` з рядком `failed`, нічого не стерто.
 
 `unlink(вітрина, сервіс)` — рядок стерто й подія `account.unlinked` → `UNLINKED`; рядка немає — `ABSENT`; це
 останній спосіб входу (сервіс із `SIGNIN_PROVIDERS`, Google теж, інших таких акаунтів і passkey у вітрини немає) —
@@ -102,6 +115,7 @@ TRUST_PROVIDERS = (GITHUB, LINKEDIN, FACEBOOK, INSTAGRAM)  # ті, що дают
 SIGNIN_PROVIDERS = (GOOGLE, GITHUB, LINKEDIN, FACEBOOK)  # порядок кнопок входу (картка 80; Google перший — картка 84)
 LINK_KIND = "link"  # kind token разового `state` підключення
 SIGNIN_KIND = "signin"  # kind token разового `state` входу (картка 80)
+DELETE_KIND = "delete"  # kind token разового `state` підтвердження видалення вітрини без passkey (картка 87)
 STATE_LIFETIME = CODE_LIFETIME  # як код входу (RFC 6749, розділ 4.1.2: до 10 хвилин)
 LINKED, TAKEN, REFUSED = "linked", "taken", "refused"
 SIGNED_OUT = "signed_out"  # підключення без живої сесії (чи `state` невідомий): сторінка входу
@@ -146,8 +160,23 @@ class Declined:
     next: str
 
 
-# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`) чи вхід через сервіс.
-Back = str | passkey.Created | passkey.Session | Declined
+@dataclass(frozen=True)
+class Confirmed:
+    """Видалення вітрини `owner` підтверджено свіжим входом через її сервіс (картка 87)."""
+
+    owner: Id
+
+
+@dataclass(frozen=True)
+class Unconfirmed:
+    """Підтвердження видалення через сервіс не вдалося (картка 87): сервіс і чи людина скасувала."""
+
+    provider: str
+    cancelled: bool
+
+
+# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`), вхід через сервіс чи підтвердження видалення.
+Back = str | passkey.Created | passkey.Session | Declined | Confirmed | Unconfirmed
 # Graph API Meta: поточна версія — v27.0 (https://developers.facebook.com/docs/graph-api/changelog, 2026-11-04).
 GRAPH_VERSION = "v27.0"
 
@@ -270,6 +299,37 @@ def start(owner: Id, session: str, provider: str) -> str | None:
     return _authorize_url(provider, identifier, state)
 
 
+def confirmable(owner: Id) -> list[str]:
+    """Сервіси, якими можна підтвердити видалення вітрини (картка 87): з `SIGNIN_PROVIDERS`, підключені й ввімкнені,
+    у їхньому порядку; у вітрини є passkey — порожньо."""
+    with db.connect() as conn:
+        keys = conn.execute("SELECT 1 FROM passkey WHERE showcase = %s LIMIT 1", (owner.value,)).fetchone()
+        found = linked(conn, owner)
+    if keys is not None:
+        return []
+    return [provider for provider in SIGNIN_PROVIDERS if provider in found and available(provider)]
+
+
+def delete_start(owner: Id, session: str, provider: str) -> str | None:
+    """Адреса authorize сервісу з новим `state` підтвердження видалення (картка 87); сервіс не з `confirmable`,
+    вітрина не active чи немає рядка сесії — None."""
+    identifier = client_id(provider) if provider in SIGNIN_PROVIDERS else ""
+    if not identifier or not session:
+        return None
+    state = ids.secret()
+    with db.connect() as conn, db.transaction(conn) as tx:
+        alive = tx.execute("SELECT state FROM showcase WHERE id = %s FOR SHARE", (owner.value,)).fetchone()
+        keys = tx.execute("SELECT 1 FROM passkey WHERE showcase = %s LIMIT 1", (owner.value,)).fetchone()
+        if alive is None or alive[0] != _ACTIVE or keys is not None or provider not in linked(tx, owner):
+            return None
+        tx.execute(
+            "INSERT INTO token (hash, kind, showcase, client, resource, challenge, redirect_uri, created_at,"
+            " last_seen, calls, revoked_at) VALUES (%s, %s, %s, NULL, %s, %s, NULL, %s, NULL, 0, NULL)",
+            (ids.digest(state), DELETE_KIND, owner.value, provider, ids.digest(session), datetime.now(UTC)),
+        )
+    return _authorize_url(provider, identifier, state)
+
+
 def signin_start(provider: str, binding: str, flow: str | None, next_path: str | None) -> str | None:
     """Адреса authorize сервісу з новим `state` входу (картка 80): чекає запит `/authorize` (`flow` — печатка з
     форми сторінки входу) чи сторінка `next_path`. `binding` — рядок cookie браузера. Сервіс не для входу, не
@@ -301,8 +361,9 @@ def back(
     owner: Id | None, binding: str, provider: str, code: str | None, state: str | None, error: str | None
 ) -> Back:
     """Повернення від сервісу (див. опис модуля): підключення — `LINKED`, `TAKEN`, `REFUSED` чи `SIGNED_OUT`; вхід —
-    `passkey.Created` (agent), `passkey.Session` (сторінки) чи `Declined`. `error` — поле `error` повернення (None —
-    його немає). Кожна невдача — рядок `failed`."""
+    `passkey.Created` (agent), `passkey.Session` (сторінки) чи `Declined`; підтвердження видалення (картка 87) —
+    `Confirmed`, `Unconfirmed` чи `SIGNED_OUT`. `error` — поле `error` повернення (None — його немає). Кожна невдача —
+    рядок `failed`."""
     spent = _spend(state, provider, binding) if state is not None else None
     if spent is None or state is None:
         failed(provider, "return", "state_unknown")
@@ -326,6 +387,8 @@ def back(
         except _Failed as stopped:
             failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
             return REFUSED
+    if spent.kind == DELETE_KIND:
+        return _confirm(owner, provider, spent, reason, code, state, error)
     # Запит agent — лише з `state`, що годиться цьому браузеру: чужий чи вже витрачений свіжої печатки не дає.
     flow = _pending_flow(spent) if spent.reason is None else None
     for_agent = spent.client is not None
@@ -341,6 +404,39 @@ def back(
     except _Failed as stopped:
         failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
         return refused
+
+
+def _confirm(
+    owner: Id | None, provider: str, spent: "_Spent", reason: str | None, code: str | None, state: str, error: str | None
+) -> Back:
+    """Повернення kind `delete` (картка 87): `Confirmed`, коли сесія тієї самої вітрини, `state` годиться, а номер
+    акаунта — той, що підключено до неї, і passkey у неї досі немає; без сесії — `SIGNED_OUT`; інакше `Unconfirmed`."""
+    if owner is None:
+        failed(provider, "return", reason or "signed_out", error=error)
+        return SIGNED_OUT
+    if reason is None and spent.showcase != owner.value:
+        reason = "other_showcase"
+    refused = Unconfirmed(provider, reason == "provider_error" and error in CANCELLED)
+    if reason is not None or not code:
+        failed(provider, "return", reason or "code_missing", error=error)
+        return refused
+    try:
+        key = _key(provider, code, state)
+    except _Failed as stopped:
+        failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
+        return refused
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT key FROM account_link WHERE showcase = %s AND provider = %s", (owner.value, provider)
+        ).fetchone()
+        keys = conn.execute("SELECT 1 FROM passkey WHERE showcase = %s LIMIT 1", (owner.value,)).fetchone()
+    if row is None or not hmac.compare_digest(str(row[0]), key):
+        failed(provider, "delete", "other_account")
+        return refused
+    if keys is not None:
+        failed(provider, "delete", "passkey")
+        return refused
+    return Confirmed(owner)
 
 
 def _authorize_url(provider: str, identifier: str, state: str) -> str:
@@ -495,7 +591,7 @@ def _redirect(provider: str) -> str:
 
 @dataclass(frozen=True)
 class _Spent:
-    """Рядок `state` (kind, вітрина для `link`, програма й `pending` для `signin`) і чому він не годиться (`reason`:
+    """Рядок `state` (kind, вітрина для `link` і `delete`, програма й `pending` для `signin`) і чому він не годиться (`reason`:
     `state_spent`, `cookie_mismatch`, `state_expired`; None — годиться)."""
 
     kind: str
@@ -506,15 +602,15 @@ class _Spent:
 
 
 def _spend(state: str, provider: str, binding: str) -> _Spent | None:
-    """Витратити `state` kind `link` чи `signin`: годиться, коли ще не витрачений, виданий цьому cookie браузера (для
-    `link` — рядку сесії) і не старший за `STATE_LIFETIME`; інакше — з причиною. Немає такого чи він іншого сервісу
+    """Витратити `state` kind `link`, `signin` чи `delete`: годиться, коли ще не витрачений, виданий цьому cookie
+    браузера (для `link` і `delete` — рядку сесії) і не старший за `STATE_LIFETIME`; інакше — з причиною. Немає такого чи він іншого сервісу
     (чи `signin` без `pending`) — None."""
     now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
         row = tx.execute(
             "SELECT kind, showcase, client, resource, challenge, created_at, pending, revoked_at FROM token"
             " WHERE hash = %s AND kind = ANY(%s) FOR UPDATE",
-            (ids.digest(state), [LINK_KIND, SIGNIN_KIND]),
+            (ids.digest(state), [LINK_KIND, SIGNIN_KIND, DELETE_KIND]),
         ).fetchone()
         if row is None:
             return None

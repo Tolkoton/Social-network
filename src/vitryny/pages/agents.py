@@ -7,7 +7,8 @@ kind access, refresh чи key), рядок — два рядки: назва (з
 code)», картка 20) і «Last active: 27 December 2026»
 (останній `last_seen` її token, UTC, дата словами); порожній — «No apps connected.». Колонки «вид» немає (уточнення
 10a). Далі рядок «Your passkey is saved on one device only…», коли ключі є, але жоден не синхронізується
-(`passkey.backed_up`; вітрина, що ввійшла лише через сервіс, картка 80, ключів не має — рядка немає), рядок стану `#status` і обведена кнопка «Add a passkey on another device» (`static/apps.js`):
+(`passkey.backed_up`; вітрина, що ввійшла лише через сервіс, картка 80, ключів не має — рядка немає), рядок стану `#status` і обведена кнопка «Add a passkey on another device» (`static/apps.js`;
+ключів ще немає — «Add a passkey», картка 87):
 `navigator.credentials.create` з `user.id` — `showcase.user_handle` і `excludeCredentials` — ключі вітрини
 (`auth/passkey.py: add_ceremony`; параметри — у `data-` форми), форма на `POST /passkey/add`. Вітрина без
 `user_handle` (створена до картки 10a) кнопки не має.
@@ -139,9 +140,10 @@ def _page(owner: Id, code: str | None, status: int) -> HTMLResponse:
     adding = passkey.add_ceremony(owner, keys.ids)
     if adding is not None:
         ceremony = adding.ceremony
+        added = "apps.add_passkey" if keys.ids else "apps.add_first_passkey"  # картка 87: перший ключ — не «another»
         lines += [
             '<div id="actions" hidden>',
-            f'<p><button type="button" id="add" class="secondary">{frame.word("apps.add_passkey")}</button></p>',
+            f'<p><button type="button" id="add" class="secondary">{frame.word(added)}</button></p>',
             "</div>",
             f'<p hidden data-state="cancel">{frame.word("login.cancel_create")}</p>',
             f'<p hidden data-state="unsupported">{frame.word("login.noscript")}</p>',

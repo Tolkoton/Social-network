@@ -68,6 +68,10 @@ LinkedIn і Facebook»): кнопки входу через сервіс на `/
 `login.service_cancelled` і `login.service_failed` — дослівно з картки 85 (власник 2027-01-01: «Так, ось я
 попробував зайти гуглом.»): речення над кнопками сторінки входу `/signin` і сторінки входу agent після невдалого входу
 через сервіс (`pages/login.py: said`); `{name}` — назва сервісу `accounts.name_*`.
+`delete.confirm_*` і `apps.add_first_passkey` — дослівно з картки 87 (власник 2027-01-01: «Вхід Google аккаунтом
+додай.»): червоні кнопки «Confirm with …» на `/showcase/delete` у вітрини без passkey (лише сервіси входу, підключені до
+неї; після невдачі — ті самі `login.service_*`) і кнопка «Add a passkey» на «Your apps», коли ключа ще немає
+(«on another device» — лише коли він уже є).
 """
 
 WORDS: dict[str, str] = {
@@ -147,6 +151,7 @@ WORDS: dict[str, str] = {
     "apps.empty": "No apps connected.",
     "apps.one_device": "Your passkey is saved on one device only. Add another so you don’t lose access.",
     "apps.add_passkey": "Add a passkey on another device",
+    "apps.add_first_passkey": "Add a passkey",
     "apps.delete": "Remove me from Connect by Interests",
     "apps.muse": "Muse (via code)",
     "refusal.ownership.title": "This page is for a different passkey",
@@ -202,6 +207,10 @@ WORDS: dict[str, str] = {
         " while, and we can’t erase copies made by others."
     ),
     "delete.button": "Delete forever",
+    "delete.confirm_google": "Confirm with Google",
+    "delete.confirm_github": "Confirm with GitHub",
+    "delete.confirm_linkedin": "Confirm with LinkedIn",
+    "delete.confirm_facebook": "Confirm with Facebook",
     "delete.back": "Back",
     "delete.done": "You’ve been removed from Connect by Interests.",
     "delete.done_line": "You can now delete the passkey on your device in your password settings.",

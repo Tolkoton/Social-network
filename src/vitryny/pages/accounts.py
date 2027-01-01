@@ -25,7 +25,9 @@ authorize сервісу, а сервіс не ввімкнено чи вже п
 `data-code="rejection"` з реченням про сервіс (картка 85, `pages/session.py: declined`). Agent, не вдалося (картка
 85): запит `/authorize` ще чекає — сторінка входу того самого запиту 400 з реченням про сервіс (`login.page` з
 `service`), уже ні — «Sign-in failed». Без живої сесії разовий рядок браузера після входу agent чи невдачі знято
-(`forget`). Кожна невдача — рядок журналу `auth/accounts.py: failed`.
+(`forget`). Підтвердження видалення вітрини без passkey (картка 87, `pages/delete.py`): `Confirmed` — видалення й
+екран «You’ve been removed…» (`delete.confirmed`), `Unconfirmed` — сторінка видалення 400 з реченням про сервіс
+(`delete.unconfirmed`), без сесії — 302 на вхід. Кожна невдача — рядок журналу `auth/accounts.py: failed`.
 
 `POST /signin/СЕРВІС` (картка 80, `begin`) — кнопка «Continue with …» сторінки входу: форма рівно `flow` (печатка
 запиту authorize, `/authorize`) чи рівно `journey` (печатка з шляхом сторінок, `/signin`, діє `LIFETIME`; картка 82:
@@ -40,7 +42,7 @@ cookie сесії вже є — її рядок (жива сесія лишає�
 `POST /accounts/СЕРВІС/off` — форма рівно `form`; ті самі 404 і `token`; `auth/accounts.py: unlink` — 303 на
 `/accounts`; сервіс не підключено — сторінка відмови 400 `absence`; це останній спосіб входу (картка 80: акаунт
 сервісу входу, інших таких і passkey немає) — сторінка 409 `data-code="last"`, у `#status` — `accounts.last` і під ним
-посилання «Your apps» (`apps.title`) на `/agents`, де є «Add a passkey on another device».
+посилання «Your apps» (`apps.title`) на `/agents`, де є «Add a passkey» (картка 87: у вітрини ще немає ключа).
 """
 
 import re
@@ -55,7 +57,7 @@ from vitryny.auth.flow import seal_payload, unseal_payload
 from vitryny.base import ids
 from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Id, Link
-from vitryny.pages import frame, login
+from vitryny.pages import delete, frame, login
 from vitryny.pages.agents import FORM_LIFETIME
 from vitryny.pages.session import (
     HOME,
@@ -159,6 +161,10 @@ def callback(request: Request, provider: str) -> Response:
         return signed(result)
     if isinstance(result, accounts.Declined):
         return _unbound(_declined(result), number)
+    if isinstance(result, accounts.Confirmed):
+        return delete.confirmed(result)
+    if isinstance(result, accounts.Unconfirmed):
+        return delete.unconfirmed(number, result) if number is not None else needed(delete.PATH)
     if result == accounts.SIGNED_OUT or number is None:
         return needed(PATH)
     if result == accounts.LINKED:

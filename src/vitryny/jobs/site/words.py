@@ -283,8 +283,9 @@ WORDS: dict[str, str] = {
     ),
     "privacy.accounts_erase": (
         "To erase all your data, including connected accounts, tap “Remove me from Connect by Interests” on the “Your"
-        " apps” page and confirm with your passkey. Your texts are erased and your points of interest disappear from"
-        " this site within minutes; the log keeps only numbers and codes."
+        " apps” page and confirm with your passkey or, if you have none, with the account you sign in with. Your"
+        " texts are erased and your points of interest disappear from this site within minutes; the log keeps only"
+        " numbers and codes."
     ),
     "privacy.questions": "Questions: {email}",
 }

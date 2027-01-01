@@ -1,5 +1,6 @@
 """Видалити вітрину (картка 56; Docs/architecture.md, «Що відкриває token, а що passkey»: «Видалити вітрину —
-Passkey»). Кличе лише `pages/delete.py` після свіжого passkey цієї самої вітрини.
+Passkey»). Кличе лише `pages/delete.py` після свіжого passkey цієї самої вітрини чи, у вітрини без passkey, після
+свіжого входу через її сервіс входу (картка 87, `auth/accounts.py: Confirmed`).
 
 `delete_showcase(conn, showcase) -> Counts | Refusal`. Спершу зовнішнє, повторюване й поза транзакцією:
 `human/erase.py: erase_objects` для кожного рядка `human_text` вітрини (тексти карток, ідей, аргументів, запитів,

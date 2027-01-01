@@ -227,6 +227,12 @@ async def delete_options(request: Request) -> Response:
     return await run_in_threadpool(delete.options, request, body)
 
 
+async def delete_confirm(request: Request) -> Response:
+    """Видалити вітрину без passkey (картка 87): 303 на сервіс входу чи назад на сторінку, вхід `token` чи 404."""
+    body = await request.body()
+    return await run_in_threadpool(delete.confirm, request, str(request.path_params["provider"]), body)
+
+
 async def delete_showcase(request: Request) -> Response:
     """Видалення свіжим passkey: екран «видалено», сторінка з кодом, вхід `token` чи відмова (`state`, `fault`)."""
     body = await request.body()
@@ -446,6 +452,7 @@ ROUTES: list[BaseRoute] = [
     Route("/accounts/{provider}/off", accounts_off, methods=["POST"]),
     Route("/showcase/delete", delete_page, methods=["GET"]),
     Route("/showcase/delete/options", delete_options, methods=["POST"]),
+    Route("/showcase/delete/{provider}", delete_confirm, methods=["POST"]),
     Route("/showcase/delete", delete_showcase, methods=["POST"]),
     Route("/v/{secret}", card_page, methods=["GET"]),
     Route(NIGHT_PATH, night_job, methods=["POST"]),
