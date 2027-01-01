@@ -24,6 +24,7 @@ import psycopg
 import uvicorn
 
 from ops import (
+    agents,
     armor,
     canary,
     cimd,
@@ -346,6 +347,12 @@ def main() -> None:
         help="увесь вхід agent на сервері профілю, по рядку на крок: about, initialize, метадані, /register, passkey,"
         " /token, me, refresh, me; програма й passkey — smoke-… у .cache/vn/ПРОФІЛЬ/; розбіжність — код 1",
     )
+    commands.add_parser(
+        "agents",
+        parents=[at],
+        help="програми з token на BASE_URL профілю + /mcp: k-…, вид, вітрини a-…, останній візит, викликів;"
+        " «vn» — програми з .cache/vn/ПРОФІЛЬ/agents/ і canary-clients; назв не друкує",
+    )
     canary_command = commands.add_parser(
         "canary",
         parents=[at],
@@ -633,6 +640,8 @@ def main() -> None:
         sys.exit(_lang())
     if args.command == "smoke":
         sys.exit(_reach(args.at, "vn smoke", lambda base_url: smoke.run(ROOT, args.at, base_url)))
+    if args.command == "agents":
+        sys.exit(_with_db("vn agents", lambda conn: agents.run(conn, ROOT, args.at, config.load().base_url)))
     if args.command == "canary":
         sys.exit(canary.run(args.at, not args.no_exceptions, _service(args.at)))
     if args.command == "probe":
