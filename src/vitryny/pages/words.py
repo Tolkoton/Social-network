@@ -59,6 +59,9 @@ apps»: слова дослівно з картки 74 (власник 2026-12-2
 Docs/answers.md): `accounts.title`, `accounts.connect_*`, `accounts.connected`, `accounts.unavailable`,
 `accounts.taken`, `accounts.refused`; назви сервісів `accounts.name_*` — їхні власні назви. Кнопка відключення —
 `apps.off` з aria-label `apps.off_label`.
+`login.continue_*` і `accounts.last` — дослівно з картки 80 (власник 2027-01-01: «Так, роби входи через GitHub,
+LinkedIn і Facebook»): кнопки входу через сервіс на `/authorize` і `/signin` (`pages/login.py: services`) і відмова
+відключити останній спосіб входу на `/accounts` (під нею — посилання `apps.title` на «Your apps»).
 """
 
 WORDS: dict[str, str] = {
@@ -104,6 +107,9 @@ WORDS: dict[str, str] = {
     "login.adult": "You must be 18 or older. By creating a passkey you accept the {terms}. How we handle data: {privacy}.",
     "login.terms_link": "Terms",
     "login.privacy_link": "Privacy",
+    "login.continue_github": "Continue with GitHub",
+    "login.continue_linkedin": "Continue with LinkedIn",
+    "login.continue_facebook": "Continue with Facebook",
     "refusal.client.title": "App not recognized",
     "refusal.client.line": "Go back to the chat the link came from and ask to connect again.",
     "refusal.request.title": "The app sent an invalid request",
@@ -208,4 +214,5 @@ WORDS: dict[str, str] = {
     "accounts.unavailable": "Not available yet",
     "accounts.taken": "This account is already connected to another member.",
     "accounts.refused": "Not connected.",
+    "accounts.last": "This is your only way to sign in. Add a passkey first.",
 }

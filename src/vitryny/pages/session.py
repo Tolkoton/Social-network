@@ -1,7 +1,8 @@
 """Вхід на сторінки під ключем (`/signin`; картка 18; слова — Docs/page-words.md, «Вхід на сторінки під ключем»).
 
 `GET /signin?next=ШЛЯХ` — сторінка: заголовок «Sign in», рядок «This page is only for you…», порожній рядок стану
-`#status` (`role=status`, `tabindex=-1`), схований `#actions` з єдиною кнопкою «Sign in with a passkey»
+`#status` (`role=status`, `tabindex=-1`), над `#actions` — кнопки «Continue with …» ввімкнених сервісів (картка 80,
+`pages/login.py: services`, форма `POST /signin/СЕРВІС` з полем `next`), схований `#actions` з кнопкою «Sign in with a passkey»
 (`login.existing`), сховані рядки станів (`<p hidden data-state>`), `noscript` і форма на `POST /signin` з печаткою
 `ceremony` (`auth/passkey.py: signin_ceremony`), challenge, rp id і timeout — у `data-` форми (скрипт
 `static/signin.js` бере їх при завантаженні, `navigator.credentials.get` — перший await у кліку). `next` — лише наш
@@ -15,6 +16,9 @@ SameSite=Lax, Path=/, без Domain, без строку (сесія брауз�
 сторінка 400 з `data-code="absence"` («This passkey no longer works. Try another one.»; скрипт тоді шле
 `signalUnknownCredential`), поганий підпис, печатка чи вітрина не active — 400 з `data-code="rejection"` («You
 weren’t signed in…»). Обидві — з кнопкою, щоб спробувати ще раз (нова печатка на ту саму адресу повернення).
+
+Вхід через сервіс (картка 80, `pages/accounts.py: begin` і `callback`): добре — `signed` з `passkey.Session` (cookie
+сесії й 303 на `next`), ні — та сама сторінка 400 з `data-code="rejection"`.
 
 `stale(path)` — та сама сторінка 400 з `data-code="token"` для дії без живої сесії (картка 19, `POST /agents/off`).
 
@@ -38,6 +42,7 @@ from vitryny.auth.flow import LIFETIME
 from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Link
 from vitryny.pages import frame
+from vitryny.pages.login import services
 
 HOME = "/agents"
 _NEXT = re.compile(r"/(?!/)[A-Za-z0-9._~/-]{0,200}")
@@ -94,12 +99,16 @@ def signed(entered: passkey.Session | passkey.Unsigned) -> Response:
     ту саму адресу повернення (друга спроба веде туди само)."""
     if isinstance(entered, passkey.Session):
         response = RedirectResponse(Link(next_path(entered.next)).url, status_code=303, headers=frame.HEADERS)
-        response.set_cookie(
-            cookie_name(), entered.secret, path="/", secure=_secure(), httponly=True, samesite="lax"
-        )
-        return response
+        return keep(response, entered.secret)
     code = ErrorCode.ABSENCE if entered.missing else ErrorCode.REJECTION
     return _page(next_path(entered.next or None), code.value, 400)
+
+
+def keep(response: Response, value: str) -> Response:
+    """Поставити cookie сесії `value` на відповідь (HttpOnly, Secure на https, SameSite=Lax, Path=/, без строку):
+    рядок сесії після входу чи, для входу через сервіс (картка 80), разовий рядок браузера до повернення."""
+    response.set_cookie(cookie_name(), value, path="/", secure=_secure(), httponly=True, samesite="lax")
+    return response
 
 
 def forget(response: Response) -> Response:
@@ -120,6 +129,7 @@ def _page(target: str, code: str | None, status: int) -> HTMLResponse:
         f"<h1>{frame.word('signin.title')}</h1>",
         f"<p>{frame.word('signin.line')}</p>",
         '<p id="status" role="status" tabindex="-1"></p>',
+        *services("next", target),
         '<div id="actions" hidden>',
         f'<p><button type="button" id="signin" class="primary">{frame.word("login.existing")}</button></p>',
         "</div>",

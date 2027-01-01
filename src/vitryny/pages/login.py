@@ -14,6 +14,12 @@ data-state>`, серед них «Getting ready…»: скрипт бере те
 `#actions` (видно й без скрипта) — `login.adult` з посиланнями на Terms і Privacy відкритого сайту (картка 69,
 `_legal`); `SITE_URL` порожнє — рядка немає.
 
+Вхід через сервіс (картка 80; `services`): над `#actions` (видно й без скрипта) — на кожен сервіс
+`auth/accounts.py: SIGNIN_PROVIDERS`, для якого є ID програми в config, звичайна форма `POST /signin/СЕРВІС` з
+прихованим полем (тут — `flow`, та сама печатка) і обведеною кнопкою «Continue with …»; жодного сервісу — сторінка
+як була. Instagram входу не має. `/signin` (`pages/session.py`) ставить ті самі кнопки з полем `next`. Після входу
+через сервіс — 303 на адресу програми з кодом (`issued`), як після passkey.
+
 Назва — чужий текст (`client_name`): лише тут, очищена й екранована. Інших слів, крім `pages/words.py`, немає.
 Параметри запиту — у прихованому полі `flow` (`auth/flow.py: seal`); `data-lifetime` форми — скільки секунд діє
 печатка, `data-base` — звідки скрипт бере параметри й куди шле форму (`/passkey`; сторінка коду для Muse — `/connect`,
@@ -28,11 +34,15 @@ from urllib.parse import urlsplit
 
 from starlette.responses import HTMLResponse, Response
 
+from vitryny.auth import accounts
 from vitryny.auth.authorize import Flow
 from vitryny.auth.flow import LIFETIME, seal
+from vitryny.auth.passkey import Created
 from vitryny.base import config
+from vitryny.out.encode import redirect_response
 from vitryny.out.errors import ErrorCode
 from vitryny.out.texts import Fixed
+from vitryny.out.values import Echo, Link, Secret
 from vitryny.pages import frame
 from vitryny.pages.words import WORDS
 
@@ -114,10 +124,13 @@ def page(flow: Flow) -> HTMLResponse:
     lines = [f"<h1>{title}</h1>", f"<p>{_host('login.address', program)}</p>"]
     if program != back:
         lines.append(f"<p>{_host('login.returns', back)}</p>")
-    block = actions(seal(flow), "/passkey")
+    sealed = seal(flow)
+    block = actions(sealed, "/passkey")
     adult = _legal()
     if adult is not None:
         block.insert(block.index("</div>") + 1, adult)
+    at = block.index('<div id="actions" hidden>')
+    block[at:at] = services("flow", sealed)
     lines += [
         f"<p>{frame.word('login.stranger' if back is not None else 'login.stranger_local')}</p>",
         f"<p>{frame.word('login.sentence')}</p>",
@@ -149,6 +162,32 @@ def actions(sealed: str, base: str) -> list[str]:
         "</form>",
         '<script src="/static/passkey.js"></script>',
     ]
+
+
+def services(field: str, value: str) -> list[str]:
+    """Кнопки «Continue with …» (картка 80): на кожен ввімкнений сервіс входу — форма `POST /signin/СЕРВІС` з
+    прихованим полем `field` = `value` (`flow` — печатка запиту authorize, `next` — шлях сторінок); немає — []."""
+    lines: list[str] = []
+    for provider in accounts.SIGNIN_PROVIDERS:
+        if not accounts.available(provider):
+            continue
+        lines += [
+            f'<form method="post" action="/signin/{provider}">',
+            f'<input type="hidden" name="{field}" value="{html.escape(value, quote=True)}">',
+            f'<p><button type="submit" class="secondary">{frame.word(f"login.continue_{provider}")}</button></p>',
+            "</form>",
+        ]
+    return lines
+
+
+def issued(created: Created) -> Response:
+    """303 на адресу програми: `code`, `state` (якщо був) і `iss` — адреса сервера (RFC 9207); після passkey і після
+    входу через сервіс."""
+    query: dict[str, Fixed | Echo | Secret | Link] = {"code": created.code}
+    if created.state is not None:
+        query["state"] = created.state
+    query["iss"] = Link("")
+    return redirect_response(created.redirect, query, 303)
 
 
 def refused(error: Fixed) -> HTMLResponse:

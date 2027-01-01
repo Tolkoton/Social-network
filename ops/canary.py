@@ -18,7 +18,9 @@ Logging запізнюється, тож canary чекає до 60 секунд,
 кожна відповідь — 401 `token`, інакше шлях обірвано; далі новий програмний
 agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `/token`) з мітками в полях, які сервер приймає, і окремі виклики з міткою в полі, яке він відкидає; тим самим passkey — вхід «У мене вже
 є вітрина» (`/passkey/existing/options`, `/passkey/existing/known` — мітки у `flow`, `credential` і невідомому полі,
-`/passkey/existing`; ключ — у тимчасовій теці, видаляється); тим самим passkey — сторінки під ключем (картка 18):
+`/passkey/existing`; ключ — у тимчасовій теці, видаляється); вхід через сервіс (картка 80, `_services`:
+`POST /signin/github` з мітками у `flow`, `next`, невідомому полі, cookie, `Origin` і назві сервісу, і повернення
+`/accounts/github/callback` без сесії з мітками в `code`, `state`, `error` і cookie; доброго входу немає); тим самим passkey — сторінки під ключем (картка 18):
 `/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
 сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
 `/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає),
@@ -97,7 +99,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import IO, Protocol
-from urllib.parse import parse_qsl, quote, urlencode
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
 import psycopg
@@ -444,6 +446,7 @@ def _login(state: _Run) -> _Agent | str:
         passkey.save(path, key, rp_id)
         if not _existing(state, again, again_state, path):
             return "вхід наявним passkey не дав коду"
+        _services(state, again)
         broken = _signin(state, path)
         state.passkey_record = path.read_text(encoding="utf-8")
     return broken or agent
@@ -669,6 +672,32 @@ def _enter(state: _Run, base: str, flow: str, path: Path) -> httpx.Response | No
     if entered is None:
         entered = post(flow, ceremony, good)
     return entered if entered.status_code == done else None
+
+
+def _services(state: _Run, flow: str) -> None:
+    """Вхід через сервіс (картка 80): `POST /signin/github` з міткою в `flow`, `next`, невідомому полі, cookie й
+    `Origin`, з `Origin` сервера й без, і з міткою замість сервісу; тоді `GET /accounts/github/callback` без сесії з
+    міткою в `code` і `state` і з cookie-міткою. Доброго входу немає: без програм у сервісах (deploy/011) кнопок немає
+    (404 `absence`), а з ними — потрібна людина в сервісі. Cookie, яку поставив сервер, — знято (кошик httpx)."""
+    address = urlsplit(state.base_url)
+    origin = {"Origin": f"{address.scheme}://{address.netloc}"}
+    name = "__session" if address.scheme == "https" else "vitryny"
+    target = path = "/signin/github"
+    state.send(target, "POST", path, data={"flow": state.mark(target, "flow")}, headers=origin)
+    state.send(target, "POST", path, data={"next": "/" + state.mark(target, "next")}, headers=origin)
+    unknown = state.mark(target, "невідоме поле (назва)")
+    state.send(target, "POST", path, data={"flow": flow, unknown: state.mark(target, "невідоме поле")}, headers=origin)
+    state.send(target, "POST", path, data={"flow": flow}, headers={"Origin": "https://" + state.mark(target, "Origin") + ".invalid"})
+    state.send(target, "POST", path, data={"next": "/agents"}, headers={**origin, "Cookie": f"{name}={state.mark(target, 'cookie')}"})
+    state.send(target, "POST", path, data={"flow": flow})
+    state.send(target, "POST", path, data={"flow": flow}, headers=origin)
+    target = "/signin/СЕРВІС"
+    state.send(target, "POST", "/signin/" + state.mark(target, "сервіс"), data={"next": "/agents"}, headers=origin)
+    target = callback = "/accounts/github/callback"
+    params = {"code": state.mark(target, "code (вхід)"), "state": state.mark(target, "state (вхід)")}
+    state.send(target, "GET", callback, params=params, headers={"Cookie": f"{name}={state.mark(target, 'cookie (вхід)')}"})
+    state.send(target, "GET", callback, params={"error": state.mark(target, "error (вхід)"), "state": state.mark(target, "state (вхід, error)")})
+    state.client.cookies.clear()
 
 
 def _connect(state: _Run) -> str:

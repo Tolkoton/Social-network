@@ -34,11 +34,11 @@ from vitryny.jobs import night
 from vitryny.jobs.site import hosting
 from vitryny.jobs.site import run as site_run
 from vitryny.mcp.server import endpoint as mcp_endpoint
-from vitryny.out.encode import Value, encode, json_response, redirect_response
+from vitryny.out.encode import Value, encode, json_response
 from vitryny.out.errors import ErrorCode, refusal_record
 from vitryny.out.errors import Refusal as OutRefusal
 from vitryny.out.texts import Fixed
-from vitryny.out.values import Echo, Link, Secret
+from vitryny.out.values import Link
 from vitryny.pages import accounts, agents, chat, delete, frame, login, muse, view
 from vitryny.pages import session as page_session
 from vitryny.retrieval.client import RetrievalFailed
@@ -94,7 +94,7 @@ async def passkey_new(request: Request) -> Response:
     created = await run_in_threadpool(passkey.new, await request.body())
     if created is None:
         return login.rejected()
-    return _issued(created)
+    return login.issued(created)
 
 
 async def passkey_existing_options(request: Request) -> Response:
@@ -119,16 +119,7 @@ async def passkey_existing(request: Request) -> Response:
     entered = await run_in_threadpool(passkey.existing, await request.body())
     if entered is None or isinstance(entered, passkey.Missing | passkey.Inactive):
         return login.rejected()
-    return _issued(entered)
-
-
-def _issued(created: passkey.Created) -> Response:
-    """303 на адресу програми: `code`, `state` (якщо був) і `iss` — адреса сервера (RFC 9207)."""
-    query: dict[str, Fixed | Echo | Secret | Link] = {"code": created.code}
-    if created.state is not None:
-        query["state"] = created.state
-    query["iss"] = Link("")
-    return redirect_response(created.redirect, query, 303)
+    return login.issued(entered)
 
 
 async def connect_page(request: Request) -> Response:
@@ -200,6 +191,12 @@ async def apps_off(request: Request) -> Response:
 async def accounts_page(request: Request) -> Response:
     """«Connected accounts» (картка 74): без сесії — 302 на `/signin?next=/accounts`."""
     return await run_in_threadpool(accounts.page, request)
+
+
+async def signin_service(request: Request) -> Response:
+    """Вхід через сервіс (картка 80): 303 на authorize сервісу, 404 `absence` чи сторінка відмови входу."""
+    body = await read_capped(request, passkey.FORM_MAX)
+    return await run_in_threadpool(accounts.begin, request, str(request.path_params["provider"]), body)
 
 
 async def accounts_connect(request: Request) -> Response:
@@ -439,6 +436,7 @@ ROUTES: list[BaseRoute] = [
     Route("/connect/existing", connect_existing, methods=["POST"]),
     Route("/signin", signin_page, methods=["GET"]),
     Route("/signin", signin, methods=["POST"]),
+    Route("/signin/{provider}", signin_service, methods=["POST"]),
     Route("/agents", apps_page, methods=["GET"]),
     Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),

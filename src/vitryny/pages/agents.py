@@ -6,8 +6,8 @@ kind access, refresh чи key), рядок — два рядки: назва (з
 `pages/login.py: shown_name`, і екранована; назви немає — хост адреси програми; код для Muse, kind key, — «Muse (via
 code)», картка 20) і «Last active: 27 December 2026»
 (останній `last_seen` її token, UTC, дата словами); порожній — «No apps connected.». Колонки «вид» немає (уточнення
-10a). Далі рядок «Your passkey is saved on one device only…», коли жоден ключ вітрини не синхронізується
-(`passkey.backed_up`), рядок стану `#status` і обведена кнопка «Add a passkey on another device» (`static/apps.js`):
+10a). Далі рядок «Your passkey is saved on one device only…», коли ключі є, але жоден не синхронізується
+(`passkey.backed_up`; вітрина, що ввійшла лише через сервіс, картка 80, ключів не має — рядка немає), рядок стану `#status` і обведена кнопка «Add a passkey on another device» (`static/apps.js`):
 `navigator.credentials.create` з `user.id` — `showcase.user_handle` і `excludeCredentials` — ключі вітрини
 (`auth/passkey.py: add_ceremony`; параметри — у `data-` форми), форма на `POST /passkey/add`. Вітрина без
 `user_handle` (створена до картки 10a) кнопки не має.
@@ -134,7 +134,7 @@ def _page(owner: Id, code: str | None, status: int) -> HTMLResponse:
     else:
         lines.append(f"<p>{frame.word('apps.empty')}</p>")
     keys = sessions.keys(owner)
-    if not keys.backed_up:
+    if keys.ids and not keys.backed_up:
         lines.append(f"<p>{frame.word('apps.one_device')}</p>")
     adding = passkey.add_ceremony(owner, keys.ids)
     if adding is not None:

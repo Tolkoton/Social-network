@@ -14,34 +14,56 @@ Docs/architecture.md, «Підключені акаунти»). Посиланн
 що не годиться, — сторінка входу `data-code="token"` (`session.stale`); інакше `auth/accounts.py: start` — 303 на
 authorize сервісу, а сервіс не ввімкнено чи вже підключено — 303 на `/accounts`.
 
-`GET /accounts/СЕРВІС/callback` — повернення від сервісу (`code`, `state` або `error`). Сервіс не з переліку — 404
-`absence`; без живої сесії — 302 на вхід (`state` тоді минає сам). Інакше `auth/accounts.py: finish` з рядком сесії
-cookie: підключено — 303 на `/accounts`; акаунт уже в іншої людини — сторінка 409 `data-code="taken"` і
-`accounts.taken` у `#status`; відмова, скасування чи збій — 400 `data-code="refused"` і `accounts.refused`.
+`GET /accounts/СЕРВІС/callback` — повернення від сервісу (`code`, `state` або `error`) і для підключення, і для входу
+(картка 80: одна адреса на сервіс). Сервіс не з переліку — 404 `absence`. Інакше `auth/accounts.py: back` з вітриною
+живої сесії (чи None) і рядком cookie. Підключення: без живої сесії чи `state` невідомий без сесії — 302 на вхід;
+підключено — 303 на `/accounts`; акаунт уже в іншої людини — сторінка 409 `data-code="taken"` і `accounts.taken` у
+`#status`; відмова, скасування чи збій — 400 `data-code="refused"` і `accounts.refused`. Вхід: agent — 303 на адресу
+програми з `code`, `state` і `iss` (`pages/login.py: issued`), не вдалося — «Sign-in failed» (`login.rejected`, 400);
+сторінки — cookie сесії й 303 на `next` (`pages/session.py: signed`), не вдалося — сторінка входу 400
+`data-code="rejection"`. Без живої сесії разовий рядок браузера після входу agent чи невдачі знято (`forget`).
+
+`POST /signin/СЕРВІС` (картка 80, `begin`) — кнопка «Continue with …» сторінки входу: форма рівно `flow` (печатка
+запиту authorize, `/authorize`) чи рівно `next` (шлях сторінок, `/signin`). Сервіс не для входу чи не ввімкнено — 404
+`absence`. Заголовок `Origin` мусить бути адресою сервера (`BASE_URL`): форму з чужого сайту, що сама веде людину до
+сервісу й назад із кодом для чужої програми, не прийнято. Форма, `Origin` чи печатка не годяться — «Sign-in failed»
+(`flow`) чи сторінка входу 400 `rejection` (`next`). Інакше `auth/accounts.py: signin_start` з рядком cookie браузера:
+cookie сесії вже є — її рядок (жива сесія лишається), немає — новий разовий рядок (`ids.secret()`) у тій самій cookie
+(`pages/session.py: keep`; Firebase Hosting пропускає лише її), — і 303 на authorize сервісу.
 
 `POST /accounts/СЕРВІС/off` — форма рівно `form`; ті самі 404 і `token`; `auth/accounts.py: unlink` — 303 на
-`/accounts`, а сервіс не підключено — сторінка відмови 400 `absence`.
+`/accounts`; сервіс не підключено — сторінка відмови 400 `absence`; це останній спосіб входу (картка 80: акаунт
+сервісу входу, інших таких і passkey немає) — сторінка 409 `data-code="last"`, у `#status` — `accounts.last` і під ним
+посилання «Your apps» (`apps.title`) на `/agents`, де є «Add a passkey on another device».
 """
 
+import re
 from html import escape
+from urllib.parse import urlsplit
 
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
 from vitryny.auth import accounts, passkey
 from vitryny.auth.flow import seal_payload, unseal_payload
+from vitryny.base import ids
 from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Id, Link
-from vitryny.pages import frame
+from vitryny.pages import frame, login
 from vitryny.pages.agents import FORM_LIFETIME
-from vitryny.pages.session import cookie_name, needed, session, stale
+from vitryny.pages.session import HOME, cookie_name, forget, keep, needed, next_path, session, signed, stale
 from vitryny.pages.words import WORDS
 from vitryny.store import db
 
 PATH = "/accounts"
 _FORM = frozenset({"owner", "issued_at"})
-# Підсумок повернення від сервісу → слово в `#status` і код відповіді.
-_SAID = {accounts.TAKEN: ("accounts.taken", 409), accounts.REFUSED: ("accounts.refused", 400)}
+_BINDING = re.compile(r"[A-Za-z0-9_-]{43}")  # рядок cookie, придатний прив'язати `state` входу: як `ids.secret()`
+# Підсумок повернення від сервісу чи відключення → слово в `#status` і код відповіді.
+_SAID = {
+    accounts.TAKEN: ("accounts.taken", 409),
+    accounts.REFUSED: ("accounts.refused", 400),
+    accounts.LAST: ("accounts.last", 409),
+}
 
 
 def page(request: Request) -> Response:
@@ -64,16 +86,40 @@ def connect(request: Request, provider: str, body: bytes) -> Response:
     return RedirectResponse(target or Link(PATH).url, status_code=303, headers=frame.HEADERS)
 
 
+def begin(request: Request, provider: str, body: bytes) -> Response:
+    """`POST /signin/СЕРВІС` (картка 80): 303 на authorize сервісу, 404 `absence` чи сторінка відмови входу."""
+    if provider not in accounts.SIGNIN_PROVIDERS or not accounts.available(provider):
+        return frame.refusal(ErrorCode.ABSENCE.value, "absence", 404)
+    for_agent = passkey.form_fields(body, ("flow",))
+    for_pages = None if for_agent is not None else passkey.form_fields(body, ("next",))
+    target = next_path(for_pages["next"]) if for_pages is not None else HOME
+    binding = request.cookies.get(cookie_name(), "")
+    fresh = _BINDING.fullmatch(binding) is None
+    if fresh:
+        binding = ids.secret()
+    url = None
+    if (for_agent is not None or for_pages is not None) and _same_origin(request):
+        url = accounts.signin_start(
+            provider,
+            binding,
+            for_agent["flow"] if for_agent is not None else None,
+            target if for_pages is not None else None,
+        )
+    if url is None:
+        return signed(passkey.Unsigned(target, False)) if for_pages is not None else login.rejected()
+    response = RedirectResponse(url, status_code=303, headers=frame.HEADERS)
+    return keep(response, binding) if fresh else response
+
+
 def callback(request: Request, provider: str) -> Response:
-    """`GET /accounts/СЕРВІС/callback`: 303 на `/accounts` чи сторінка з підсумком `taken` / `refused`."""
+    """`GET /accounts/СЕРВІС/callback`: підключення — 303 на `/accounts`, вхід чи сторінка з підсумком; вхід через
+    сервіс — 303 на адресу програми чи на `next` з cookie сесії, або сторінка відмови входу."""
     if provider not in accounts.PROVIDERS:
         return frame.refusal(ErrorCode.ABSENCE.value, "absence", 404)
     owner = session(request)
-    if owner is None:
-        return needed(PATH)
+    number = None if owner is None else Id("a", owner)
     query = request.query_params
-    number = Id("a", owner)
-    result = accounts.finish(
+    result = accounts.back(
         number,
         request.cookies.get(cookie_name(), ""),
         provider,
@@ -81,6 +127,16 @@ def callback(request: Request, provider: str) -> Response:
         query.get("state"),
         "error" in query,
     )
+    if isinstance(result, passkey.Created):
+        return _unbound(login.issued(result), number)
+    if isinstance(result, passkey.Session):
+        return signed(result)
+    if isinstance(result, passkey.Unsigned):
+        return _unbound(signed(result), number)
+    if result == accounts.FAILED:
+        return _unbound(login.rejected(), number)
+    if result == accounts.SIGNED_OUT or number is None:
+        return needed(PATH)
     if result == accounts.LINKED:
         return RedirectResponse(Link(PATH).url, status_code=303, headers=frame.HEADERS)
     return _page(number, result)
@@ -93,9 +149,23 @@ def off(request: Request, provider: str, body: bytes) -> Response:
     owner = _owner(request, body)
     if owner is None:
         return stale(PATH)
-    if not accounts.unlink(owner, provider):
+    result = accounts.unlink(owner, provider)
+    if result == accounts.ABSENT:
         return frame.refusal(ErrorCode.ABSENCE.value, "absence")
+    if result == accounts.LAST:
+        return _page(owner, result)
     return RedirectResponse(Link(PATH).url, status_code=303, headers=frame.HEADERS)
+
+
+def _same_origin(request: Request) -> bool:
+    """Заголовок `Origin` — адреса сервера (схема й хост `BASE_URL`): форму надіслала наша сторінка."""
+    base = urlsplit(Link("").url)
+    return request.headers.get("origin") == f"{base.scheme}://{base.netloc}"
+
+
+def _unbound(response: Response, owner: Id | None) -> Response:
+    """Без живої сесії — зняти разовий рядок браузера, що прив'язував `state` входу."""
+    return forget(response) if owner is None else response
 
 
 def _owner(request: Request, body: bytes) -> Id | None:
@@ -117,6 +187,8 @@ def _page(owner: Id, result: str | None) -> HTMLResponse:
     sealed = _attr(seal_payload({"owner": owner.value}).value)
     said = _SAID.get(result) if result is not None else None
     status = f"<p>{frame.word(said[0])}</p>" if said is not None else ""
+    if result == accounts.LAST:
+        status += f'<p class="alone"><a href="/agents">{frame.word("apps.title")}</a></p>'
     lines = [
         f"<h1>{frame.word('accounts.title')}</h1>",
         f'<div id="status" role="status" tabindex="-1">{status}</div>',

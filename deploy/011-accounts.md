@@ -2,7 +2,10 @@
 
 Картка 74 (`src/vitryny/auth/accounts.py`, `src/vitryny/pages/accounts.py`). Людина на сторінці `/accounts`
 підключає до свого номера `a-` GitHub, LinkedIn, Facebook чи Instagram — так довіра (картка 55) має з чого
-початися. Код уже є; поки в Cloud Run немає ID програм, кожен рядок сторінки каже «Not available yet».
+початися. Картка 80: через GitHub, LinkedIn і Facebook можна ще й увійти — кнопки «Continue with GitHub»,
+«Continue with LinkedIn», «Continue with Facebook» на сторінці входу agent (`/authorize`) і вході сторінок
+(`/signin`), над кнопками passkey; Instagram входу не має (Meta пускає лише професійні акаунти). Код уже є; поки в
+Cloud Run немає ID програм, кожен рядок `/accounts` каже «Not available yet», а кнопок входу через сервіси немає.
 
 Цей файл написано, але не виконано: частина (а) — для власника (реєстрація програм у сервісах під його акаунтами),
 частина (б) — для Сонька, після того як власник дасть ID і секрети.
@@ -10,11 +13,12 @@
 ```
 P=vitryny-dev-481925
 R=europe-west3
-BASE=https://vitryny-dev-gsusfflfya-ey.a.run.app     # BASE_URL з deploy/dev.toml на момент виконання
-SITE=https://connectbyinterests.web.app              # SITE_URL з deploy/dev.toml
+BASE=https://app.connectbyinterests.com     # BASE_URL: постійний домен (деплой 004, картка 22)
+SITE=https://connectbyinterests.com         # SITE_URL: відкритий сайт на тому самому домені
 ```
 
-Адреса повернення кожного сервісу — `BASE/accounts/<provider>/callback` dev-копії, рівно так (без `/` у кінці):
+Адреса повернення кожного сервісу — `BASE/accounts/<provider>/callback`, рівно так (без `/` у кінці). Вона **одна на
+сервіс** і служить і входу, і підключенню (картка 80): окремої адреси для входу немає, реєструвати треба лише цю.
 
 | Сервіс | Адреса повернення |
 | --- | --- |
@@ -31,13 +35,17 @@ SITE=https://connectbyinterests.web.app              # SITE_URL з deploy/dev.to
 
 1. **GitHub — OAuth App** (https://github.com/settings/developers → OAuth Apps → New OAuth App; документація:
    https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app). Application name —
-   Connect by Interests; Homepage URL — `SITE`; Authorization callback URL — `BASE/accounts/github/callback`.
-   Device Flow не вмикати. Після створення — Client ID і «Generate a new client secret».
+   Connect by Interests; Homepage URL — `SITE` (`https://connectbyinterests.com`); Authorization callback URL —
+   `BASE/accounts/github/callback`. Device Flow не вмикати. Після створення — Client ID і «Generate a new client
+   secret». Програму, зареєстровану раніше на адресу `run.app`, не створювати заново: у її Settings замінити Homepage
+   URL і Authorization callback URL на ці.
 2. **LinkedIn** (https://www.linkedin.com/developers/apps → Create app; документація:
    https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2). LinkedIn
    вимагає сторінку компанії: програму прив'язати до сторінки компанії **Connect by Interests** (якої немає —
    спершу створити її). Прив'язку потім не змінити. Products → **Sign In with LinkedIn using OpenID Connect**.
    Auth → Authorized redirect URLs — `BASE/accounts/linkedin/callback`. Звідти ж — Client ID і Primary Client Secret.
+   Settings → **Verify**: LinkedIn дає посилання, яке відкриває адміністратор сторінки компанії (тобто власник) і
+   підтверджує, що програма належить цій сторінці; без перевірки продукти програми можуть не ввімкнутися.
 3. **Meta — одна програма для Facebook і Instagram** (https://developers.facebook.com/apps → Create app):
    - продукт **Facebook Login** (https://developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow):
      Valid OAuth Redirect URIs — `BASE/accounts/facebook/callback`; дозвіл — лише `public_profile`;
@@ -45,8 +53,12 @@ SITE=https://connectbyinterests.web.app              # SITE_URL з deploy/dev.to
      https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/business-login):
      redirect URL — `BASE/accounts/instagram/callback`; дозвіл — лише `instagram_business_basic`. Meta з 4 грудня
      2024 відкриває стороннім сайтам лише професійні акаунти Instagram (бізнес чи автор), тож кнопка так і каже;
-   - App settings → Basic: Privacy Policy URL — `SITE/privacy` (картка 69); User data deletion — Data deletion
-     instructions URL — `SITE/privacy#connected-accounts` (картка 79: що зберігаємо, як відключити й як стерти все);
+   - App settings → Basic: **App Domains** — `connectbyinterests.com`; Privacy Policy URL — `SITE/privacy` (картка
+     69); User data deletion — Data deletion instructions URL — `SITE/privacy#connected-accounts` (картка 79: що
+     зберігаємо, що через акаунт можна увійти, як відключити й як стерти все);
+   - програму перевести з Development у **Live** (перемикач App Mode угорі; Meta просить для цього Privacy Policy URL
+     і Data deletion URL з попереднього пункту). У Development увійти й підключитися можуть лише люди з ролями в самій
+     програмі;
    - звідти: App ID і App Secret (Facebook) і окремо Instagram App ID і Instagram App Secret (вони на сторінці
      Instagram API setup, не ті самі, що App ID).
 
@@ -104,6 +116,7 @@ available yet»); `LINK_KEY` ставиться завжди.
 
 **Успіх.** `uv run vn about --at dev --ready` з клону — «є» для кожного секрету з таблиці; на dev
 `BASE/accounts` під сесією passkey має чотири кнопки «Connect GitHub», «Connect LinkedIn», «Connect Facebook»,
-«Connect Instagram (professional accounts only)». Повернути: які секрети створено (назви, без значень), рядок
+«Connect Instagram (professional accounts only)», а `BASE/signin` — три кнопки «Continue with GitHub», «Continue with
+LinkedIn», «Continue with Facebook» над «Sign in with a passkey» (картка 80). Повернути: які секрети створено (назви, без значень), рядок
 `gcloud run services describe vitryny-dev --region $R --project $P --format 'value(status.latestReadyRevisionName)'`
 і вивід `vn about --at dev --ready` (рядки секретів).

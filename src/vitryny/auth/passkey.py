@@ -219,7 +219,7 @@ def new(body: bytes) -> Created | None:
             # Час — уже в транзакції: created_at вітрини й `at` її події розходяться менш ніж на секунду (replay).
             now = datetime.now(UTC)
             _store(tx, checked, now)
-            _code(tx, code, checked.showcase, flow, now)
+            write_code(tx, code, checked.showcase, flow, now)
     except psycopg.errors.UniqueViolation:
         return None
     return Created(flow.redirect_uri, Secret(code), flow.state, checked.showcase)
@@ -360,7 +360,7 @@ def existing(body: bytes) -> Created | Missing | Inactive | None:
     with db.connect() as conn, db.transaction(conn) as tx:
         moved = _counted(tx, verified)
         if moved:
-            _code(tx, code, verified.showcase, flow, now)
+            write_code(tx, code, verified.showcase, flow, now)
     if not moved:
         return None
     return Created(flow.redirect_uri, Secret(code), flow.state, verified.showcase)
@@ -710,7 +710,7 @@ def _counted(tx: psycopg.Connection[tuple[object, ...]], verified: _Verified) ->
     return moved == 1
 
 
-def _code(tx: psycopg.Connection[tuple[object, ...]], code: str, showcase: Id, flow: Flow, now: datetime) -> None:
+def write_code(tx: psycopg.Connection[tuple[object, ...]], code: str, showcase: Id, flow: Flow, now: datetime) -> None:
     """Рядок одноразового коду в `token`: sha256, kind code, вітрина, програма, адреса, `resource`, PKCE challenge."""
     tx.execute(
         "INSERT INTO token (hash, kind, showcase, client, resource, challenge, redirect_uri, created_at,"
@@ -740,9 +740,9 @@ class _Connect:
 
 def _opened(sealed: str, connect: bool) -> Flow | _Connect | None:
     """Печатка поля `flow`: для `/connect` — позначка `connect`, не старша за 10 хвилин (`_Connect`); для OAuth —
-    `_flow` (програма ще активна). Не годиться — None."""
+    `flow_of` (програма ще активна). Не годиться — None."""
     if not connect:
-        return _flow(sealed)
+        return flow_of(sealed)
     payload = unseal_payload(sealed, _CONNECT)
     return _Connect() if payload is not None and payload[_CONNECT_KEY] is True else None
 
@@ -751,7 +751,7 @@ def _begun(sealed: str, connect: bool) -> bool:
     return _opened(sealed, connect) is not None
 
 
-def _flow(sealed: str) -> Flow | None:
+def flow_of(sealed: str) -> Flow | None:
     """`Flow` з печатки, якщо програма ще активна й адреса ще з реєстрації; інакше None."""
     flow = unseal(sealed)
     if isinstance(flow, Refusal) or not still_valid(flow):
