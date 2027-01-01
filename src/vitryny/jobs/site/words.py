@@ -174,7 +174,7 @@ WORDS: dict[str, str] = {
     # Картка 69: Report, Terms, Privacy. `site.contact` — адреса для скарг; порожня, доки немає пошти на домені (тоді
     # рядків з адресою і `mailto:` немає). `site.legal_updated` — день (ISO 8601), коли змінено слова Terms чи Privacy.
     # Речень про чат (53) і малюнки (44) немає; довіра (55), підключені акаунти (74) і видалити себе (56) — з карткою
-    # 79; вхід через GitHub, LinkedIn і Facebook — з карткою 80 (тоді ж і день). Числа в `terms.index` —
+    # 79; вхід через GitHub, LinkedIn і Facebook — з карткою 80, через Google — з карткою 84 (тоді ж і день). Числа в `terms.index` —
     # `TEXT_MIN_CHARS` і `KIND_MIN_CARDS` з `settings/start.py`.
     "site.contact": "",
     "site.legal_updated": "2027-01-01",
@@ -270,10 +270,12 @@ WORDS: dict[str, str] = {
     "privacy.accounts_heading": "Connected accounts",
     "privacy.accounts": (
         "On the “Connected accounts” page you can connect your GitHub, LinkedIn, Facebook or Instagram account: each"
-        " one adds to your trust, which is public. You can also sign in with GitHub, LinkedIn or Facebook instead of"
-        " a passkey; that connects the account too. Either way, we keep only which service it is, when you connected"
-        " it and a one-way code made from your account number there, so one account can’t be connected to two"
-        " members. We don’t read or keep your name, email address, photo, profile link or the service’s access token."
+        " one adds to your trust, which is public. You can also sign in with Google, GitHub, LinkedIn or Facebook"
+        " instead of a passkey; that connects the account too. A Google account is for signing in only and doesn’t"
+        " add to your trust; from Google we get only your account number there. Either way, we keep only which"
+        " service it is, when you connected it and a one-way code made from your account number there, so one"
+        " account can’t be connected to two members. We don’t read or keep your name, email address, photo, profile"
+        " link or the service’s access token."
     ),
     "privacy.accounts_off": (
         "To disconnect one, tap “Disconnect” next to it on the same page. We then delete its record; only the log of"

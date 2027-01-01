@@ -108,7 +108,7 @@ class EventType(StrEnum):
     # вже не active)
     UPLOAD_USED = "upload.used"
     # людина підключила зовнішній акаунт на сторінці `/accounts` (картка 74); showcase: a-; codes — порядок сталий:
-    # сервіс (github, linkedin, facebook, instagram), key (HMAC-SHA256 hex від `сервіс:номер` секретом LINK_KEY).
+    # сервіс (google — з карткою 84, github, linkedin, facebook, instagram), key (HMAC-SHA256 hex від `сервіс:номер` секретом LINK_KEY).
     # Номера акаунта в сервісі, імені й token у журналі немає
     ACCOUNT_LINKED = "account.linked"
     # людина відключила акаунт на `/accounts` чи видалила себе (`showcase.deleted` поруч, картка 56); showcase: a-;

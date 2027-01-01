@@ -32,6 +32,9 @@ SCHEDULER_SA = "vitryny-scheduler@vitryny-dev-481925.iam.gserviceaccount.com"
 SIGNING_KEY = "vitryny-dev-signing-key"
 # Підключені акаунти (картка 74, deploy/011-accounts.md): ID і секрети програм у сервісах і LINK_KEY. ID — не секрет,
 # але значень у git немає, тож і вони — із Secret Manager. Порожнє *_CLIENT_ID / *_APP_ID — «Not available yet».
+# Google (картка 84): лише вхід, довіри не дає. Порожнє GOOGLE_CLIENT_ID — кнопки «Continue with Google» немає.
+GOOGLE_CLIENT_ID = "vitryny-dev-google-client-id"
+GOOGLE_CLIENT_SECRET = "vitryny-dev-google-client-secret"
 GITHUB_CLIENT_ID = "vitryny-dev-github-client-id"
 GITHUB_CLIENT_SECRET = "vitryny-dev-github-client-secret"
 LINKEDIN_CLIENT_ID = "vitryny-dev-linkedin-client-id"

@@ -1,8 +1,9 @@
 """Підключені акаунти (картка 74; Docs/architecture.md, «Підключені акаунти»): людина (вітрина a-…) підключає
 GitHub, LinkedIn, Facebook чи Instagram і так показує, що вона не бот; через GitHub, LinkedIn і Facebook можна й
-увійти (картка 80). Кличе лише `pages/accounts.py` (сторінка `/accounts` під сесією сторінок, вхід і повернення від
-сервісу), `pages/login.py` (кнопки входу), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), а `enabled` —
-`mcp/topics.py` і `jobs/site/workshop.py` (сервіси в питанні довіри, картка 83).
+увійти (картка 80), а через Google (картка 84) — лише увійти: довіри Google не дає (власник 2027-01-01: «Залишаю поки
+що так, як є.»), тож його немає в `TRUST_PROVIDERS`, а `rep/trust.py` рахує лише їх. Кличе лише
+`pages/accounts.py` (сторінка `/accounts` під сесією сторінок, вхід і повернення від сервісу), `pages/login.py` (кнопки входу), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), а `enabled` —
+`mcp/topics.py` і `jobs/site/workshop.py` (сервіси в питанні довіри, картка 83; лише `TRUST_PROVIDERS`).
 
 OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює сервер. Адреса повернення одна на сервіс —
 `/accounts/СЕРВІС/callback` — і для підключення, і для входу. Разовий `state` — рядок `token` (sha256 рядка
@@ -24,6 +25,13 @@ OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює
 (`_number`): номер — лише постійний номер акаунта в сервісі; ім'я, пошта, фото, посилання на профіль і сам token не
 зберігаються, token відкидається одразу після запиту номера. Збій мережі, відповідь не 200 чи без номера — відмова.
 `key` — HMAC-SHA256 hex від `сервіс:номер` секретом `LINK_KEY`.
+Google (OpenID Connect, https://developers.google.com/identity/openid-connect/openid-connect, звірено 2027-01-01):
+scope лише `openid`; `nonce` — sha256 рядка `nonce:` + `state` (таблиця параметрів Google каже «Required»; зберігати
+його не треба — `state` повертається разом з кодом). Номер — `sub` з ID token відповіді token endpoint: документ
+дозволяє не перевіряти підпис, коли token прийшов прямо від Google через HTTPS в обмін на секрет програми («you can
+be confident that the token you receive really comes from Google and is valid»); сервер звіряє `iss`
+(`https://accounts.google.com` чи `accounts.google.com`), `aud` (ID програми) і `nonce`. Решту полів і access token
+відкинуто.
 - `link`: вітрина сесії мусить бути тією, що в рядку (немає сесії — `SIGNED_OUT`, як і для невідомого `state`;
   інша — `REFUSED`). Транзакція: рядок `account_link` (вітрина, сервіс, key, час) і подія `account.linked`
   (showcase, codes — сервіс, key) → `LINKED`; той самий акаунт уже в цієї вітрини — `LINKED` без події; в іншої —
@@ -35,14 +43,17 @@ OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює
   `passkey.Session`. Відмова — `FAILED` (agent) чи `passkey.Unsigned` з `next` (сторінки); нічого не записано.
 
 `unlink(вітрина, сервіс)` — рядок стерто й подія `account.unlinked` → `UNLINKED`; рядка немає — `ABSENT`; це
-останній спосіб входу (сервіс із `SIGNIN_PROVIDERS`, інших таких акаунтів і passkey у вітрини немає) — `LAST`, нічого
-не стерто. `unlink_all(tx, вітрина)` — те саме для всіх її рядків у транзакції видалення вітрини (картка 56).
+останній спосіб входу (сервіс із `SIGNIN_PROVIDERS`, Google теж, інших таких акаунтів і passkey у вітрини немає) —
+`LAST`, нічого не стерто. `unlink_all(tx, вітрина)` — те саме для всіх її рядків у транзакції видалення вітрини (картка 56).
 
 Адреси сервісів — з їхньої документації (посилання біля кожного, звірено 2026-12-29).
 """
 
+import base64
+import binascii
 import hashlib
 import hmac
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlencode
@@ -63,9 +74,10 @@ from vitryny.store import db
 
 Connection = psycopg.Connection[tuple[object, ...]]
 
-GITHUB, LINKEDIN, FACEBOOK, INSTAGRAM = "github", "linkedin", "facebook", "instagram"
-PROVIDERS = (GITHUB, LINKEDIN, FACEBOOK, INSTAGRAM)  # порядок рядків сторінки `/accounts` і `accounts` у `me`
-SIGNIN_PROVIDERS = (GITHUB, LINKEDIN, FACEBOOK)  # порядок кнопок входу (картка 80)
+GOOGLE, GITHUB, LINKEDIN, FACEBOOK, INSTAGRAM = "google", "github", "linkedin", "facebook", "instagram"
+PROVIDERS = (GOOGLE, GITHUB, LINKEDIN, FACEBOOK, INSTAGRAM)  # порядок рядків сторінки `/accounts` і `accounts` у `me`
+TRUST_PROVIDERS = (GITHUB, LINKEDIN, FACEBOOK, INSTAGRAM)  # ті, що дають довіру (`rep/trust.py`; Google — ні, картка 84)
+SIGNIN_PROVIDERS = (GOOGLE, GITHUB, LINKEDIN, FACEBOOK)  # порядок кнопок входу (картка 80; Google перший — картка 84)
 LINK_KIND = "link"  # kind token разового `state` підключення
 SIGNIN_KIND = "signin"  # kind token разового `state` входу (картка 80)
 STATE_LIFETIME = CODE_LIFETIME  # як код входу (RFC 6749, розділ 4.1.2: до 10 хвилин)
@@ -89,6 +101,8 @@ class _Service:
 
 
 _SERVICES = {
+    # Google OpenID Connect, authorization code: https://developers.google.com/identity/openid-connect/openid-connect
+    GOOGLE: _Service("google_client_id", "GOOGLE_CLIENT_SECRET", "https://accounts.google.com/o/oauth2/v2/auth", "openid"),
     # GitHub OAuth App, web application flow:
     # https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps
     GITHUB: _Service("github_client_id", "GITHUB_CLIENT_SECRET", "https://github.com/login/oauth/authorize", None),
@@ -114,6 +128,8 @@ _SERVICES = {
         "instagram_business_basic",
     ),
 }
+_GOOGLE_TOKEN = "https://oauth2.googleapis.com/token"
+_GOOGLE_ISSUERS = frozenset({"https://accounts.google.com", "accounts.google.com"})  # `iss` ID token Google
 _GITHUB_TOKEN = "https://github.com/login/oauth/access_token"
 _GITHUB_USER = "https://api.github.com/user"
 _LINKEDIN_TOKEN = "https://www.linkedin.com/oauth/v2/accessToken"
@@ -137,8 +153,9 @@ def available(provider: str) -> bool:
 
 
 def enabled() -> tuple[str, ...]:
-    """Ввімкнені сервіси (`available`) у порядку `PROVIDERS`: їх називає питання довіри в `topics` (картка 83)."""
-    return tuple(provider for provider in PROVIDERS if available(provider))
+    """Ввімкнені сервіси довіри (`available`) у порядку `TRUST_PROVIDERS`: їх називає питання довіри в `topics`
+    (картка 83); Google — ні (картка 84)."""
+    return tuple(provider for provider in TRUST_PROVIDERS if available(provider))
 
 
 def callback_path(provider: str) -> str:
@@ -204,21 +221,21 @@ def back(
     """Повернення від сервісу (див. опис модуля): підключення — `LINKED`, `TAKEN`, `REFUSED` чи `SIGNED_OUT`; вхід —
     `passkey.Created` (agent), `passkey.Session` (сторінки), `FAILED` чи `passkey.Unsigned`."""
     spent = _spend(state, provider, binding) if state is not None else None
-    if spent is None:
+    if spent is None or state is None:
         return REFUSED if owner is not None else SIGNED_OUT
     if spent.kind == LINK_KIND:
         if owner is None:
             return SIGNED_OUT
         if spent.showcase != owner.value or error or not code:
             return REFUSED
-        key = _key(provider, code)
+        key = _key(provider, code, state)
         return REFUSED if key is None else _link(owner, provider, key)
     flow = _pending_flow(spent)
     next_path = "" if spent.client is not None else spent.pending
     refused: Back = FAILED if spent.client is not None else passkey.Unsigned(next_path, False)
     if (spent.client is not None and flow is None) or error or not code:
         return refused
-    key = _key(provider, code)
+    key = _key(provider, code, state)
     if key is None:
         return refused
     entered = _enter(provider, key, flow, next_path)
@@ -232,13 +249,20 @@ def _authorize_url(provider: str, identifier: str, state: str) -> str:
         params["response_type"] = "code"
     if service.scope is not None:
         params["scope"] = service.scope
+    if provider == GOOGLE:
+        params["nonce"] = _nonce(state)
     return service.authorize + "?" + urlencode(params)
 
 
-def _key(provider: str, code: str) -> str | None:
+def _nonce(state: str) -> str:
+    """`nonce` запиту Google: sha256 hex рядка `nonce:` + `state` (ID token мусить повернути його ж)."""
+    return ids.digest("nonce:" + state)
+
+
+def _key(provider: str, code: str, state: str) -> str | None:
     """`key` акаунта за кодом сервісу: HMAC-SHA256 hex від `сервіс:номер` секретом `LINK_KEY`; не вдалося — None."""
     try:
-        number = _number(provider, code)
+        number = _number(provider, code, _nonce(state))
         return hmac.new(
             config.secret("LINK_KEY").encode("utf-8"), f"{provider}:{number}".encode(), hashlib.sha256
         ).hexdigest()
@@ -406,13 +430,28 @@ def _spend(state: str, provider: str, binding: str) -> _Spent | None:
     )
 
 
-def _number(provider: str, code: str) -> str:
-    """Постійний номер акаунта в сервісі за кодом; token живе лише тут. Не вдалося — `_Failed`."""
+def _number(provider: str, code: str, nonce: str) -> str:
+    """Постійний номер акаунта в сервісі за кодом; token живе лише тут. `nonce` — лише для Google. Не вдалося —
+    `_Failed`."""
     identifier = client_id(provider)
     secret = config.secret(_SERVICES[provider].secret)
     redirect = _redirect(provider)
     try:
         with httpx.Client(follow_redirects=False, trust_env=False, timeout=FETCH_SECONDS) as http:
+            if provider == GOOGLE:
+                answer = _json(
+                    http.post(
+                        _GOOGLE_TOKEN,
+                        data={
+                            "code": code,
+                            "client_id": identifier,
+                            "client_secret": secret,
+                            "redirect_uri": redirect,
+                            "grant_type": "authorization_code",
+                        },
+                    )
+                )
+                return _google_sub(_field(answer, "id_token"), identifier, nonce)
             if provider == GITHUB:
                 answer = _json(
                     http.post(
@@ -483,6 +522,25 @@ def _number(provider: str, code: str) -> str:
             return _field(answer, "user_id")
     except (httpx.HTTPError, OSError, ValueError):
         raise _Failed() from None
+
+
+def _google_sub(id_token: str, identifier: str, nonce: str) -> str:
+    """`sub` з ID token Google (JWT: три частини base64url через крапку; див. опис модуля — підпис не перевіряється).
+    `iss` не Google, `aud` не ця програма, `nonce` не той чи token не того виду — `_Failed`."""
+    parts = id_token.split(".")
+    if len(parts) != 3:
+        raise _Failed()
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (binascii.Error, ValueError):
+        raise _Failed() from None
+    if not isinstance(claims, dict):
+        raise _Failed()
+    if claims.get("iss") not in _GOOGLE_ISSUERS or claims.get("aud") != identifier:
+        raise _Failed()
+    if not isinstance(claims.get("nonce"), str) or not hmac.compare_digest(claims["nonce"], nonce):
+        raise _Failed()
+    return _field(claims, "sub")
 
 
 def _json(response: httpx.Response) -> dict[str, object]:

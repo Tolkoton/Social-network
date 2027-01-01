@@ -62,6 +62,9 @@ Docs/answers.md): `accounts.title`, `accounts.connect_*`, `accounts.connected`, 
 `login.continue_*` і `accounts.last` — дослівно з картки 80 (власник 2027-01-01: «Так, роби входи через GitHub,
 LinkedIn і Facebook»): кнопки входу через сервіс на `/authorize` і `/signin` (`pages/login.py: services`) і відмова
 відключити останній спосіб входу на `/accounts` (під нею — посилання `apps.title` на «Your apps»).
+`login.continue_google`, `accounts.name_google`, `accounts.connect_google` і `accounts.no_trust` — картка 84 (власник
+2027-01-01: «Вхід Google аккаунтом додай.»; про довіру — «Залишаю поки що так, як є.»): кнопка входу через Google
+(перша серед кнопок сервісів), рядок Google на `/accounts` і примітка під його назвою, що до довіри він не рахується.
 """
 
 WORDS: dict[str, str] = {
@@ -107,6 +110,7 @@ WORDS: dict[str, str] = {
     "login.adult": "You must be 18 or older. By creating a passkey you accept the {terms}. How we handle data: {privacy}.",
     "login.terms_link": "Terms",
     "login.privacy_link": "Privacy",
+    "login.continue_google": "Continue with Google",
     "login.continue_github": "Continue with GitHub",
     "login.continue_linkedin": "Continue with LinkedIn",
     "login.continue_facebook": "Continue with Facebook",
@@ -202,14 +206,17 @@ WORDS: dict[str, str] = {
     "refusal.fault.line": "Please try later.",
     "accounts.title": "Connected accounts",
     "apps.accounts": "Connected accounts",
+    "accounts.name_google": "Google",
     "accounts.name_github": "GitHub",
     "accounts.name_linkedin": "LinkedIn",
     "accounts.name_facebook": "Facebook",
     "accounts.name_instagram": "Instagram",
+    "accounts.connect_google": "Connect Google",
     "accounts.connect_github": "Connect GitHub",
     "accounts.connect_linkedin": "Connect LinkedIn",
     "accounts.connect_facebook": "Connect Facebook",
     "accounts.connect_instagram": "Connect Instagram (professional accounts only)",
+    "accounts.no_trust": "For signing in only: it doesn’t add to your trust.",
     "accounts.connected": "Connected",
     "accounts.unavailable": "Not available yet",
     "accounts.taken": "This account is already connected to another member.",

@@ -6,8 +6,8 @@
 Довіра (картка 55): `reputation` — свій бал з таблиці `trust` (`rep/trust.py: value`), який рахує нічна робота; рядка
 ще немає (вітрина новіша за останню ніч) — 0.
 
-Підключені акаунти (картка 74, `auth/accounts.py: linked`): `accounts` — сервіси (github, linkedin, facebook,
-instagram), без номерів і ключів; `accounts_url` — адреса сторінки `/accounts`, яку agent дає людині: OAuth сервісу
+Підключені акаунти (картка 74, `auth/accounts.py: linked`): `accounts` — сервіси (google, github, linkedin,
+facebook, instagram; google — лише вхід, довіри не дає, картка 84), без номерів і ключів; `accounts_url` — адреса сторінки `/accounts`, яку agent дає людині: OAuth сервісу
 проходить людина у своєму браузері під passkey, agent сам не може.
 """
 

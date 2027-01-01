@@ -6,7 +6,7 @@
 `listed` — те саме без підписок (Майстерня на сайті, картка 68). Теми — у порядку `TOPICS` (тема `w.reputation` з
 питанням довіри перша, картка 83), теми бази поза `TOPICS` — після, за кодом.
 Важелів немає (картка 73): числа питання — сталі `settings/start.py`. Сервіси в питанні довіри — ввімкнені
-(`services`, коди `auth/accounts.py: PROVIDERS`, що дає `available`): workshop не імпортує auth, тож їх передає той,
+(`services`, коди `auth/accounts.py: TRUST_PROVIDERS`, що дає `enabled`; Google довіри не дає, картка 84): workshop не імпортує auth, тож їх передає той,
 хто кличе (`mcp/topics.py`, `jobs/site/workshop.py`); жодного — текст `topic.question.reputation.closed`.
 
 `subscribe` замінює підписки вітрини набором тем (`all` — усі теми, що є зараз: нова тема сама не додається) і пише

@@ -3,7 +3,7 @@ Docs/architecture.md, «Підключені акаунти»). Посиланн
 
 `GET /accounts` без живої сесії — 302 на `/signin?next=/accounts`. Із сесією — 200, `frame.HEADERS`: заголовок
 `accounts.title`, рядок стану `#status`, список — рядок на кожен сервіс `auth/accounts.py: PROVIDERS` (назва
-жирним і стан): підключений — «Connected» і обведена кнопка «Disconnect» (aria-label «Disconnect {сервіс}»; форма
+жирним; сервіс не з `TRUST_PROVIDERS` — Google, картка 84 — під нею `accounts.no_trust`: лише для входу; тоді стан): підключений — «Connected» і обведена кнопка «Disconnect» (aria-label «Disconnect {сервіс}»; форма
 `POST /accounts/СЕРВІС/off`); не підключений — головна кнопка «Connect …» (Instagram — «Connect Instagram
 (professional accounts only)»: Meta відкриває стороннім сайтам лише професійні акаунти; форма `POST
 /accounts/СЕРВІС`); сервіс без ID програми в config — «Not available yet» без кнопки. Обидві форми — поле `form`
@@ -205,9 +205,12 @@ def _page(owner: Id, result: str | None) -> HTMLResponse:
 
 
 def _row(provider: str, connected: bool, sealed: str) -> list[str]:
-    """Рядок сервісу: назва, тоді «Connected» і «Disconnect», «Connect …» чи «Not available yet»."""
+    """Рядок сервісу: назва (для Google — ще «For signing in only…»), тоді «Connected» і «Disconnect», «Connect …» чи
+    «Not available yet»."""
     name = frame.word(f"accounts.name_{provider}")
     lines = [f'<li data-provider="{provider}"><p><strong>{name}</strong></p>']
+    if provider not in accounts.TRUST_PROVIDERS:
+        lines.append(f"<p>{frame.word('accounts.no_trust')}</p>")
     if connected:
         label = frame.word("apps.off_label", name=WORDS[f"accounts.name_{provider}"])
         lines += [

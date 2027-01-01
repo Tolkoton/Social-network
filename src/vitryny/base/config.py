@@ -18,8 +18,8 @@ SITE_INDEX_ON = "1"
 # Ключ IndexNow (https://www.indexnow.org/documentation): «a-z, A-Z, 0-9, and dashes», 8–128 знаків.
 _INDEXNOW_KEY = re.compile(r"[a-zA-Z0-9-]{8,128}")
 # Service account Cloud Scheduler (картка 47): адреса service account проєкту Google.
-# ID програм у сервісах підключених акаунтів (картка 74): GitHub, LinkedIn, Meta, Instagram.
-_PROVIDER_IDS = ("GITHUB_CLIENT_ID", "LINKEDIN_CLIENT_ID", "META_APP_ID", "INSTAGRAM_APP_ID")
+# ID програм у сервісах підключених акаунтів (картка 74): GitHub, LinkedIn, Meta, Instagram; з карткою 84 — Google.
+_PROVIDER_IDS = ("GOOGLE_CLIENT_ID", "GITHUB_CLIENT_ID", "LINKEDIN_CLIENT_ID", "META_APP_ID", "INSTAGRAM_APP_ID")
 _PROVIDER_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 _SCHEDULER_SA = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com")
 
@@ -53,6 +53,7 @@ class Settings:
     indexnow_key: str = ""
     scheduler_sa: str = ""
     # Підключені акаунти (картка 74): ID програм у сервісах; порожнє — підключення цього сервісу ще не ввімкнено.
+    google_client_id: str = ""  # картка 84: вхід через Google
     github_client_id: str = ""
     linkedin_client_id: str = ""
     meta_app_id: str = ""
@@ -81,7 +82,8 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
     (`ІМ'Я@ПРОЄКТ.iam.gserviceaccount.com`) чи порожнє (ендпойнт завжди 401); не за правилом — ConfigRefused.
     GITHUB_CLIENT_ID, LINKEDIN_CLIENT_ID, META_APP_ID (Facebook), INSTAGRAM_APP_ID (картка 74) — ID програм у сервісах
     (`[A-Za-z0-9._-]` до 128) чи порожнє (сторінка `/accounts` каже «Not available yet»); не за правилом —
-    ConfigRefused. Їхні секрети — `secret`.
+    ConfigRefused. Їхні секрети — `secret`. GOOGLE_CLIENT_ID (картка 84) — те саме правило; порожнє — кнопки
+    «Continue with Google» немає.
     """
     base_url = environ.get("BASE_URL", "")
     database_url = environ.get("DATABASE_URL", "")
@@ -142,6 +144,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
         site_index=site_index == SITE_INDEX_ON,
         indexnow_key=indexnow_key,
         scheduler_sa=scheduler_sa,
+        google_client_id=providers["GOOGLE_CLIENT_ID"],
         github_client_id=providers["GITHUB_CLIENT_ID"],
         linkedin_client_id=providers["LINKEDIN_CLIENT_ID"],
         meta_app_id=providers["META_APP_ID"],
@@ -153,6 +156,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Settings:
 _SECRETS = frozenset(
     {
         "SIGNING_KEY",
+        "GOOGLE_CLIENT_SECRET",
         "GITHUB_CLIENT_SECRET",
         "LINKEDIN_CLIENT_SECRET",
         "META_APP_SECRET",
@@ -166,7 +170,7 @@ def secret(name: str, environ: Mapping[str, str] = os.environ) -> str:
     """Значення секрету зі змінної середовища (на Cloud Run її ставить Secret Manager, локально — `vn`).
 
     Лише назви з переліку (SIGNING_KEY; з карткою 74 — GITHUB_CLIENT_SECRET, LINKEDIN_CLIENT_SECRET, META_APP_SECRET,
-    INSTAGRAM_APP_SECRET, LINK_KEY); невідома назва чи порожнє значення — ConfigRefused без значення.
+    INSTAGRAM_APP_SECRET, LINK_KEY; з карткою 84 — GOOGLE_CLIENT_SECRET); невідома назва чи порожнє значення — ConfigRefused без значення.
     У Settings секрета немає, тож `vn about` його не друкує.
     """
     if name not in _SECRETS:

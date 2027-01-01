@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 import psycopg
 
 from vitryny.log.types import EventType
+from vitryny.rep.trust import TRUST_PROVIDERS
 from vitryny.rep.trust import compute as trust_compute
 
 Connection = psycopg.Connection[tuple[object, ...]]
@@ -57,7 +58,7 @@ _MET = frozenset({"yes", "no"})  # codes request.confirmed (картка 54)
 _REASON = "reason"  # призначення тексту підсумку (`meet/confirm.py: PURPOSE`)
 _DELETED = "deleted"  # стан вітрини й карток після showcase.deleted (картка 56)
 _REQUEST_EXPIRED = "expired"  # запит pending, коли одну зі сторін видалено (картка 56)
-_PROVIDERS = frozenset({"github", "linkedin", "facebook", "instagram"})  # codes account.linked (картка 74): сервіс
+_PROVIDERS = frozenset({"google", "github", "linkedin", "facebook", "instagram"})  # codes account.linked (74, 84): сервіс
 _LINK_KEY = re.compile(r"[0-9a-f]{64}")  # codes account.linked: key — HMAC-SHA256 hex
 
 
@@ -942,13 +943,16 @@ def _account_unlinked(state: State, event: Event) -> None:
 def _trust_computed(state: State, event: Event) -> None:
     """Нічна робота порахувала довіру (картка 55): showcase, refs і codes немає; nums — showcases і nonzero. Звірка з
     `rep/trust.py: compute` на даних журналу до цієї події: вітрини `active`, їхні підключені акаунти, знайомства
-    `confirmed` і лайки в них між двома вітринами `active`. nums мають збігтися з тим, що дав `compute`. Рядки trust:
+    `confirmed` і лайки в них між двома вітринами `active` (акаунти — лише сервісів `TRUST_PROVIDERS`: Google довіри
+    не дає, картка 84). nums мають збігтися з тим, що дав `compute`. Рядки trust:
     бал інший чи рядка немає — бал і `at` події; вітрин не `active` — стерто."""
     if event.showcase is not None or event.refs or event.codes:
         _bad(state, event, "showcase, refs чи codes є")
         return
     active = {number for number, found in state.showcases.items() if found.state == _CREATED_STATE}
-    accounts = Counter(showcase for showcase, _ in state.links if showcase in active)
+    accounts = Counter(
+        showcase for showcase, provider in state.links if showcase in active and provider in TRUST_PROVIDERS
+    )
     handshakes = [
         (request.from_showcase, request.to_showcase)
         for request in state.requests.values()

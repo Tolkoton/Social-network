@@ -2,7 +2,8 @@
 карток.
 
 Правило (власник 2026-12-28, Docs/answers.md):
-- довіру має вітрина з підключеним акаунтом (картка 74, `account_link`), а також вітрина, якій потиснув руку чи
+- довіру має вітрина з підключеним акаунтом (картка 74, `account_link`; лише `TRUST_PROVIDERS` — Google лише для
+  входу й довіри не дає, картка 84: власник 2027-01-01 «Залишаю поки що так, як є.»), а також вітрина, якій потиснув руку чи
   поставив лайк той, хто вже має довіру; ланцюжок рахується, доки нові вітрини перестануть додаватися;
 - бал = `REP_ACCOUNT` × підключені акаунти + `REP_HANDSHAKE` × рукостискання з тими, хто має довіру + `REP_LIKE` ×
   лайки від тих, хто має довіру; рукостискання й лайки від тих, у кого довіри немає, дають 0.
@@ -13,7 +14,7 @@
 пари a- підтвердженого знайомства (запит `confirmed`, картка 54), кожне знайомство — раз; `likes` — (хто, кому).
 Повертає бал кожної a-, що є у входах (0 — теж). Його ж кличе `ops/replay.py` на даних журналу.
 
-`inputs(tx)` — входи з бази: `account_link`, запити `confirmed` і лайки `confirmation` (лише в `confirmed`); вітрини
+`inputs(tx)` — входи з бази: `account_link` (сервіси `TRUST_PROVIDERS`), запити `confirmed` і лайки `confirmation` (лише в `confirmed`); вітрини
 не `active` (видалені, картка 56) не рахуються й довіри не передають.
 
 `write(tx)` — у транзакції нічної роботи (`jobs/night.py`): бал кожній вітрині `active` (немає у входах — 0), подія
@@ -42,6 +43,8 @@ ACTIVE = "active"  # стан вітрини, що рахується (`showcase
 CONFIRMED = "confirmed"  # стан запиту з рукостисканням (`meet/confirm.py: CONFIRMED`)
 COUNT_HI = 2**31 - 1
 TRUST_HI = 2**31 - 1  # `trust.value` — integer бази
+# Сервіси `account_link`, що дають довіру (як `auth/accounts.py: TRUST_PROVIDERS`; rep не імпортує auth). Google — ні.
+TRUST_PROVIDERS = ("github", "linkedin", "facebook", "instagram")
 
 
 class Broken(Exception):
@@ -110,8 +113,8 @@ def inputs(tx: Connection) -> Inputs:
     accounts: dict[str, int] = {}
     for showcase, count in tx.execute(
         "SELECT a.showcase, count(*) FROM account_link a JOIN showcase s ON s.id = a.showcase"
-        " WHERE s.state = %s GROUP BY a.showcase",
-        (ACTIVE,),
+        " WHERE s.state = %s AND a.provider = ANY(%s) GROUP BY a.showcase",
+        (ACTIVE, list(TRUST_PROVIDERS)),
     ).fetchall():
         if not isinstance(count, int):
             raise Broken("trust: рядок account_link не того виду")
