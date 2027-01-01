@@ -182,11 +182,11 @@ Agent Retrieval раніше називався Vector Search 2.0. У колек
 
 | Що | Адреса |
 | --- | --- |
-| Сайт | connectbyinterests.com; поки домену немає — адреса Firebase Hosting `….web.app` |
-| MCP server, вхід і сторінки під passkey | app.connectbyinterests.com; поки домену немає — dev `https://vitryny-dev-gsusfflfya-ey.a.run.app` |
-| Passkey | На весь домен connectbyinterests.com; поки домену немає — хост dev |
+| Сайт | connectbyinterests.com (Firebase Hosting `connectbyinterests`) |
+| MCP server, вхід і сторінки під passkey | app.connectbyinterests.com (Firebase Hosting з rewrite на сервіс `vitryny-dev`) |
+| Passkey | На весь домен connectbyinterests.com |
 
-Домен ще не куплено, власник купить його сам.
+Домен куплено й під'єднано 2027-01-01 (Docs/domain.md, deploy/004); профілі `dev` і `prod` ідуть на нього (картка 81).
 
 ### Що показує сайт
 
@@ -271,7 +271,7 @@ Agent Retrieval раніше називався Vector Search 2.0. У колек
 - IndexNow отримує кожну появу, зміну й зняття сторінки картки чи виду (`jobs/site/indexnow.py`), коли є `SITE_INDEX` і `INDEXNOW_KEY`; файл ключа лежить у корені сайту. Збій IndexNow випуску сайту не скасовує й не повторюється.
 - Розмічено лише те, що видно: WebSite і Organization на головній, BreadcrumbList на решті сторінок, ProfilePage на вітрині.
 - Сайт на домені подаємо в Google Search Console і Bing Webmaster Tools.
-- Кожна сторінка має `rel=canonical` на свою адресу від `SITE_URL`: після домену головна для Google — адреса на connectbyinterests.com, а не `….web.app`.
+- Кожна сторінка має `rel=canonical` на свою адресу від `SITE_URL`: головна для Google — адреса на connectbyinterests.com, а не `….web.app` Firebase.
 - llms.txt (`/llms.txt`, за https://llmstxt.org/) лежить, бо це дешево, але на нього не розраховуємо: назва, одне речення про мережу, абзац про те, що сторінки показують, розділ «Start here» (головна, `/join`, `/how-it-works`, Майстерня і її теми — назва посилання — `<h1>`) і посилання на сторінки видів з правилом `index`. Указівок для AI там немає.
 - MCP server мережі має запис в офіційному MCP Registry під назвою `com.connectbyinterests/mcp`.
 - Люди й боти отримують ту саму сторінку. Окремої версії чи інструкцій для AI немає, ключовими словами сторінки не напихаємо.
@@ -286,7 +286,7 @@ Agent Retrieval раніше називався Vector Search 2.0. У колек
 ### Що в пошук не йде
 
 - Пробна копія, сторінка входу, MCP server і всі сторінки під passkey мають `noindex`. robots.txt там нічого не забороняє, бо інакше робот не побачив би `noindex`.
-- Поки домену немає, сайт на `….web.app` теж увесь має `noindex` (перемикач `SITE_INDEX` вимкнено), IndexNow не надсилається. Індексацію вмикають уже на connectbyinterests.com, щоб Google не запам'ятав тимчасову адресу. Це вибір сесії з пропозиції; власник може сказати інакше.
+- Доки картка 70 не ввімкне індексацію, сайт теж увесь має `noindex` (перемикач `SITE_INDEX` вимкнено), IndexNow не надсилається. Індексацію вмикають уже на connectbyinterests.com, щоб Google не запам'ятав тимчасову адресу. Це вибір сесії з пропозиції; власник може сказати інакше.
 - Сторінки сайту не беруть `noindex` сторінок сервера. На сайті `noindex` ставлять лише ці правила і правила сторінок вітрини й виду.
 
 Сайт є лише англійською, текст учасника — мовою автора. Вітрина англійською — point of interest, у множині points of interest. Мережа — Connect by Interests.

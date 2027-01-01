@@ -1,19 +1,20 @@
 # Постійний домен: connectbyinterests.com
 
-Стан (2027-01-01): домен куплено (Namecheap). Картка 22 написала запит Сонькові `deploy/004-domain.md`; його ще не
-виконано. Записи DNS додає власник сам за `Docs/dns.md`.
+Стан (2027-01-01): домен куплено (Namecheap) і під'єднано: Сонько виконав `deploy/004-domain.md` (картка 22), записи
+DNS власник додав сам за `Docs/dns.md`. Картка 81 переставила на домен профіль `dev` (`deploy/dev.toml`), а змінні
+сервісів `vitryny-dev` і `vitryny-pub` — запит `deploy/013-domain-env.md`.
 
 ## Навіщо
 
-Passkey людини прив'язаний до адреси сайту. Зараз сервер живе на тимчасовій адресі Google `*.run.app`. Якщо перші
-учасники створять вітрини там, після переходу на домен їхні passkey не відкриють ці вітрини, і agents доведеться
+Passkey людини прив'язаний до адреси сайту. До домену сервер жив на тимчасовій адресі Google `*.run.app`. Якби перші
+учасники створили вітрини там, після переходу на домен їхні passkey не відкрили б ці вітрини, і agents довелося б
 підключати знову. Тому домен ставимо до першого справжнього учасника (Docs/architecture.md, «Домен вибираємо один
 раз»). Дані dev стерто 2026-12-30 (deploy/012), тож переносити старі passkey нема чого.
 
 ## Дві адреси на одному домені
 
 - **connectbyinterests.com** — відкритий сайт: вітрини, сторінки видів, Join, How it works. Це той самий сайт
-  Firebase Hosting `connectbyinterests`, що зараз на `connectbyinterests.web.app` (картка 65). Готові файли, без
+  Firebase Hosting `connectbyinterests`, що до домену стояв на `connectbyinterests.web.app` (картка 65). Готові файли, без
   сервера.
 - **app.connectbyinterests.com** — те, що бачить agent і людина під passkey: MCP (`/mcp`), вхід, «Your apps», чат.
   Це новий сайт Firebase Hosting (стартова назва `connectbyinterests-app`), який усі запити пересилає нашому
@@ -54,7 +55,8 @@ Passkey прив'язано до всього домену `connectbyinterests.c
 3. Власник додає ці записи в Namecheap за `Docs/dns.md`.
 4. Коли Firebase бачить записи й видав сертифікати, Сонько (друга частина 004) ставить сервісу
    `BASE_URL=https://app.connectbyinterests.com` і `RP_ID=connectbyinterests.com`.
-5. Окрема картка переводить профіль dev на домен (`BASE_URL` і `RP_ID` у `deploy/dev.toml`) і перевіряє
-   `vn smoke --at prod`.
+5. Картка 81 переводить профіль dev на домен (`BASE_URL`, `RP_ID` і `SITE_URL` у `deploy/dev.toml` — ті самі, що в
+   `deploy/prod.toml`), а Сонько за `deploy/013-domain-env.md` ставить `SITE_URL` сервісу `vitryny-dev` і адреси
+   будівника `vitryny-pub` та складає весь сайт заново (`vn site build --full --at dev`).
 
-Профіль `vn --at prod` (`deploy/prod.toml`) уже тепер описує домен; до кроку 4 його адреси мовчать.
+Кроки 1–4 виконано 2027-01-01. Профілі `dev` і `prod` відтепер — той самий сервіс на домені.

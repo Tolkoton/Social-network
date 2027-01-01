@@ -4,7 +4,8 @@
 GCP_PROJECT = "vitryny-dev-481925"
 REGION = "europe-west3"
 ARMOR_IMAGE_LOCATION = "eu"
-BASE_URL = "https://vitryny-dev-gsusfflfya-ey.a.run.app"  # status.url з відповіді Сонька на 003
+BASE_URL = "https://app.connectbyinterests.com"  # домен з 2027-01-01, deploy/004 (ґ); раніше status.url з відповіді на 003
+RP_ID = "connectbyinterests.com"  # домен з 2027-01-01, deploy/004 (ґ)
 CLOUDSQL_INSTANCE = "vitryny-dev-481925:europe-west3:vitryny-dev"
 DB_NAME = "vitryny"
 DB_IAM_USER = "vitryny-run@vitryny-dev-481925.iam"  # лише Cloud Run (Connector з IAM); vn у середовище не ставить
@@ -16,7 +17,7 @@ EMBEDDING_MODEL = "gemini-embedding-001"  # Gemini Embedding 2 у europe-west3 �
 EMBEDDING_DIM = "3072"
 # Відкритий сайт (картка 65): сайт Firebase Hosting і його адреса; SITE_INDEX порожній — увесь сайт noindex (картка 70).
 SITE_ID = "connectbyinterests"
-SITE_URL = "https://connectbyinterests.web.app"
+SITE_URL = "https://connectbyinterests.com"  # домен з 2027-01-01, deploy/004 (ґ)
 # Нічна робота (картка 47): чий OIDC token приймає POST /jobs/night — service account Cloud Scheduler (deploy/005).
 SCHEDULER_SA = "vitryny-scheduler@vitryny-dev-481925.iam.gserviceaccount.com"
 
