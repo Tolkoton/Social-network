@@ -25,7 +25,7 @@ from vitryny.out.values import Day
 
 TERMS = ("operator", "age", "public", "agent", "conduct", "texts", "index", "remove", "leave")
 PRIVACY = ("operator", "ask", "keep", "where", "meaning", "copies", "cookies", "agent")
-ACCOUNTS = ("accounts", "accounts_off", "accounts_erase")
+ACCOUNTS = ("accounts", "accounts_off", "accounts_merge", "accounts_erase")  # accounts_merge — картка 89
 ACCOUNTS_ANCHOR = "connected-accounts"
 
 

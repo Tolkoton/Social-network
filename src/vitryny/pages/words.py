@@ -77,6 +77,10 @@ Google. Вони мають змерджитись в кінці, не може 
 незнайомим акаунтом (`choice.title`, `choice.line`; кнопки `choice.new` і `choice.add` — дослівно з картки) і сторінка
 «Sign in to add …» (`choice.add_title`, `choice.add_line`, відмови `choice.other_account`, `choice.unknown`; акаунт
 тим часом уже в іншого — `accounts.taken`); `{name}` — назва сервісу `accounts.name_*`. Поза двома кнопками — пропозиція.
+`merge.*` — картка 89 (власник 2027-01-01: «Вони мають змерджитись в кінці, не може бути куча аккаунтів, це капець.»):
+сторінка злиття двійника на `/accounts` (`pages/accounts.py: _twin`). Дослівно з картки — кнопки `merge.button`
+(«Merge into this one») і `merge.cancel` («Cancel») і відмова `merge.both`; решта — пропозиція. `{name}` — назва
+сервісу `accounts.name_*`, `{n}` — число.
 """
 
 WORDS: dict[str, str] = {
@@ -248,4 +252,18 @@ WORDS: dict[str, str] = {
     "choice.add_line": "Sign in the way you usually do. Then {name} will be added to your point of interest.",
     "choice.other_account": "Your point of interest already has another {name} account. Nothing was changed.",
     "choice.unknown": "We don’t know this {name} account either. Try another way.",
+    "merge.title": "This {name} account belongs to your other point of interest",
+    "merge.line": (
+        "Merge it into this one? Everything from the other one moves here, and you’ll sign in to this one with {name}"
+        " too. Your apps keep working."
+    ),
+    "merge.cards": "Cards: {n}",
+    "merge.apps": "Connected apps: {n}",
+    "merge.subscriptions": "Subscriptions: {n}",
+    "merge.ideas": "Ideas: {n}",
+    "merge.votes": "Votes: {n}",
+    "merge.button": "Merge into this one",
+    "merge.cancel": "Cancel",
+    "merge.both": "Both have a {name} account. Disconnect one first.",
+    "merge.done": "Merged. Everything is in this point of interest now.",
 }

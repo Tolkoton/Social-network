@@ -19,8 +19,9 @@
 IndexNow) — щоразу, з тим, що буде на сайті після запуску: ідуть лише з іншим hash; файла не стало — шлях прибрано.
 Майстерня (картка 68, `workshop.py`): сторінка теми — після подій `pub.workshop_change` у ній після `site.run.seq`
 (`idea.added`, `idea.argued`, `voting.opened`, `vote.cast`, `voting.closed`, `idea.accepted`, `idea.declined`,
-`setting.changed` її важеля), усі теми — після `text.erased` (і `text.removed`: оператор стер текст, картка 69) і
-`showcase.deleted`; `full` — усі. Тема — усі її сторінки (по `SEARCH_PAGE` ідей, картка 76): сторінки
+`setting.changed` її важеля), усі теми — після `text.erased` (і `text.removed`: оператор стер текст, картка 69),
+`showcase.deleted` і `showcase.merged` (картка 89: тоді ж — і всі картки вітрини, в яку злито, через `pub.change`);
+`full` — усі. Тема — усі її сторінки (по `SEARCH_PAGE` ідей, картка 76): сторінки
 перескладеної теми, яких цього разу не склалося, прибрано; `idea.withdrawn` (canary зняв свою ідею) — як `idea.added`. Знята оператором картка (`card.removed`, картка 69) — як знята власником. Головна, `/join`,
 `/how-it-works` (`about.py`), `/workshop`, `/report`, `/terms` і `/privacy` (картка 69, `legal.py`) тексту учасника
 не мають — складаються щоразу, як службові файли, але з

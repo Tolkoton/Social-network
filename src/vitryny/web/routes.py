@@ -224,6 +224,12 @@ async def accounts_off(request: Request) -> Response:
     return await run_in_threadpool(accounts.off, request, str(request.path_params["provider"]), body)
 
 
+async def accounts_merge(request: Request) -> Response:
+    """Злити двійника у вітрину сесії (картка 89): `/accounts` з підсумком, вхід `token` чи 404 `absence`."""
+    body = await read_capped(request, passkey.FORM_MAX)
+    return await run_in_threadpool(accounts.merge_twin, request, str(request.path_params["provider"]), body)
+
+
 async def delete_page(request: Request) -> Response:
     """Видалити себе (картка 56): без сесії — 302 на `/signin?next=/showcase/delete`, із сесією — підтвердження."""
     return await run_in_threadpool(delete.page, request)
@@ -459,6 +465,7 @@ ROUTES: list[BaseRoute] = [
     Route("/accounts/{provider}", accounts_connect, methods=["POST"]),
     Route("/accounts/{provider}/callback", accounts_callback, methods=["GET"]),
     Route("/accounts/{provider}/off", accounts_off, methods=["POST"]),
+    Route("/accounts/{provider}/merge", accounts_merge, methods=["POST"]),
     Route("/showcase/delete", delete_page, methods=["GET"]),
     Route("/showcase/delete/options", delete_options, methods=["POST"]),
     Route("/showcase/delete/{provider}", delete_confirm, methods=["POST"]),

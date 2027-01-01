@@ -3,7 +3,8 @@ GitHub, LinkedIn, Facebook чи Instagram і так показує, що вон�
 увійти (картка 80), а через Google (картка 84) — лише увійти: довіри Google не дає (власник 2027-01-01: «Залишаю поки
 що так, як є.»), тож його немає в `TRUST_PROVIDERS`, а `rep/trust.py` рахує лише їх. Кличе лише
 `pages/accounts.py` (сторінка `/accounts` під сесією сторінок, вхід і повернення від сервісу), `pages/login.py` (кнопки входу), `pages/delete.py`
-(`confirmable`, `delete_start` — картка 87), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), а `enabled` —
+(`confirmable`, `delete_start` — картка 87), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), `auth/merge.py`
+(`PROVIDERS`, картка 89), а `enabled` —
 `mcp/topics.py` і `jobs/site/workshop.py` (сервіси в питанні довіри, картка 83; лише `TRUST_PROVIDERS`).
 
 OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює сервер. Адреса повернення одна на сервіс —
@@ -35,8 +36,9 @@ be confident that the token you receive really comes from Google and is valid»)
 відкинуто.
 - `link`: вітрина сесії мусить бути тією, що в рядку (немає сесії — `SIGNED_OUT`, як і для невідомого `state`;
   інша — `REFUSED`). Транзакція: рядок `account_link` (вітрина, сервіс, key, час) і подія `account.linked`
-  (showcase, codes — сервіс, key) → `LINKED`; той самий акаунт уже в цієї вітрини — `LINKED` без події; в іншої —
-  `TAKEN`; у вітрини вже є інший акаунт цього сервісу — `REFUSED`.
+  (showcase, codes — сервіс, key) → `LINKED`; той самий акаунт уже в цієї вітрини — `LINKED` без події; в іншої
+  вітрини active — `Twin` (картка 89: свіжий вхід довів, що та вітрина теж цієї людини; далі сторінка злиття,
+  `auth/merge.py`), в іншої не active — `TAKEN`; у вітрини вже є інший акаунт цього сервісу — `REFUSED`.
 - `signin`: одна транзакція. `key` уже в `account_link` — це його вітрина (active; інакше відмова). Далі рівно те
   саме, що після passkey: для agent — одноразовий код (`auth/passkey.py: write_code`) → `passkey.Created`; для
   сторінок — сесія (`auth/session.py: issue`) → `passkey.Session`. Відмова — `Declined` (картка 85: сервіс, чи людина
@@ -184,6 +186,16 @@ class Declined:
 
 
 @dataclass(frozen=True)
+class Twin:
+    """Підключення: акаунт сервісу вже належить іншій вітрині `source` (active) — двійнику людини (картка 89). `key` —
+    той акаунт; нічого не записано."""
+
+    provider: str
+    key: str
+    source: Id
+
+
+@dataclass(frozen=True)
 class Confirmed:
     """Видалення вітрини `owner` підтверджено свіжим входом через її сервіс (картка 87)."""
 
@@ -232,9 +244,9 @@ class Unattached:
     service: tuple[str, bool] | None = None
 
 
-# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`), вхід через сервіс, незнайомий акаунт (картка 88),
-# підтвердження видалення чи невдале додавання (картка 88).
-Back = str | passkey.Created | passkey.Session | Declined | Confirmed | Unconfirmed | Unknown | Unattached
+# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`), двійник (картка 89), вхід через сервіс,
+# незнайомий акаунт (картка 88), підтвердження видалення чи невдале додавання (картка 88).
+Back = str | Twin | passkey.Created | passkey.Session | Declined | Confirmed | Unconfirmed | Unknown | Unattached
 # Підсумок `attach` і `create` (картка 88); None — печатка незнайомого акаунта вже не годиться.
 Attached = passkey.Created | passkey.Session | Unattached | Declined | None
 # Graph API Meta: поточна версія — v27.0 (https://developers.facebook.com/docs/graph-api/changelog, 2026-11-04).
@@ -429,7 +441,7 @@ def signin_start(
 def back(
     owner: Id | None, binding: str, provider: str, code: str | None, state: str | None, error: str | None
 ) -> Back:
-    """Повернення від сервісу (див. опис модуля): підключення — `LINKED`, `TAKEN`, `REFUSED` чи `SIGNED_OUT`; вхід —
+    """Повернення від сервісу (див. опис модуля): підключення — `LINKED`, `Twin`, `TAKEN`, `REFUSED` чи `SIGNED_OUT`; вхід —
     `passkey.Created` (agent), `passkey.Session` (сторінки) чи `Declined`; підтвердження видалення (картка 87) —
     `Confirmed`, `Unconfirmed` чи `SIGNED_OUT`. `error` — поле `error` повернення (None — його немає). Кожна невдача —
     рядок `failed`."""
@@ -727,11 +739,19 @@ def _enter(
     return passkey.Session(secret, next_path, owner)
 
 
-def _link(owner: Id, provider: str, key: str) -> str:
+def _link(owner: Id, provider: str, key: str) -> str | Twin:
     """Рядок `account_link` і `account.linked` для вітрини сесії: `LINKED`, `TAKEN` чи `REFUSED` (ці два — з рядком
-    `failed`)."""
+    `failed`); акаунт уже в іншої вітрини active — `Twin` з нею (картка 89)."""
     with db.connect() as conn, db.transaction(conn) as tx:
         result = _linked(tx, owner, provider, key, datetime.now(UTC))
+        if result == TAKEN:
+            holder = tx.execute(
+                "SELECT s.id FROM account_link a JOIN showcase s ON s.id = a.showcase"
+                " WHERE a.provider = %s AND a.key = %s AND s.state = %s",
+                (provider, key, _ACTIVE),
+            ).fetchone()
+            if holder is not None:
+                return Twin(provider, key, Id("a", str(holder[0])))
     return REFUSED if result == _ANOTHER else result
 
 

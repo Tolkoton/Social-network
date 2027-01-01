@@ -28,7 +28,9 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
 `/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає),
 `/accounts` (картка 74, `_accounts`: мітки в cookie, `form`, назві сервісу, `code`, `state`, `error` повернення від
-сервісу й невідомому полі, з сесією й без; доброго підключення немає) і
+сервісу й невідомому полі, з сесією й без; доброго підключення немає; картка 89, `_merge`: `POST
+/accounts/СЕРВІС/merge` з міткою в `merge`, невідомому полі й назві сервісу, з сесією й без, і з печаткою `form`
+замість `merge` — доброго злиття немає: сторінку злиття дає лише справжній сервіс) і
 `/showcase/delete/options` та `/showcase/delete` (картка 56, `_delete`: мітки в полях підписаної форми `form` і
 позначці `confirm`, у `ceremony`, `credential` і його полях, у cookie й невідомому полі, зі свіжим підписом і без
 сесії — кожен виклик відмова, доброго видалення немає; картка 87, `_delete_services`: `POST /showcase/delete/СЕРВІС`
@@ -933,6 +935,25 @@ def _accounts(state: _Run, apps: httpx.Response, session: dict[str, str]) -> str
     unknown = state.mark(target, "невідоме поле (назва)")
     state.send(target, "GET", callback, params={unknown: state.mark(target, "невідоме поле")}, headers=session)
     state.send(target, "GET", callback, params={"code": state.mark(target, "code (без сесії)"), "state": state.mark(target, "state (без сесії)")})
+    return _merge(state, session, form)
+
+
+def _merge(state: _Run, session: dict[str, str], form: str) -> str:
+    """Злиття двійника (картка 89): `POST /accounts/github/merge` і `/google/merge` з міткою в `merge` і невідомому
+    полі, з сесією й без, з печаткою `form` сторінки (не печатка злиття) замість `merge`, і з міткою замість сервісу.
+    Кожен виклик — відмова (сторінка входу `token` чи 404): печатку злиття дає лише повернення від справжнього
+    сервісу з акаунтом іншої вітрини, тож доброго злиття немає. На чому обірвався — рядок, інакше порожньо."""
+    target = "/accounts/СЕРВІС/merge"
+    for provider in ("github", "google"):
+        path = f"/accounts/{provider}/merge"
+        state.send(target, "POST", path, data={"merge": state.mark(target, "merge")}, headers=session)
+        unknown = state.mark(target, "невідоме поле (назва)")
+        state.send(target, "POST", path, data={"merge": form, unknown: state.mark(target, "невідоме поле")}, headers=session)
+        state.send(target, "POST", path, data={"merge": state.mark(target, "merge (без сесії)")})
+        sent = state.send(target, "POST", path, data={"merge": form}, headers=session)
+        if sent.status_code != 400:
+            return f"{path}: печатка `form` — не відмова 400"
+    state.send(target, "POST", "/accounts/" + state.mark(target, "сервіс") + "/merge", data={"merge": form}, headers=session)
     return ""
 
 

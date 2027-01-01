@@ -17,6 +17,14 @@ class EventType(StrEnum):
     # 74), вітрина — deleted; showcase: a-; refs: a-; nums — скільки чого: texts (стерто текстів і малюнків), cards,
     # tokens, passkeys, messages, subscriptions, requests, accounts (з картки 74). Тексту немає
     SHOWCASE_DELETED = "showcase.deleted"
+    # людина злила свого двійника (вітрину B, чий акаунт сервісу щойно довела свіжим входом) у вітрину сесії A
+    # (сторінка `/accounts`, картка 89, `auth/merge.py`): усе B — акаунти, passkey, token, тексти, картки, підписки,
+    # ідеї, аргументи, голоси, запити, чат і підтвердження — тепер A; подвійні підписки, аргументи й голоси лишились
+    # лише A, запити між A і B (з їхнім чатом і підтвердженнями) стерто; B — merged. showcase: a- A; refs — порядок
+    # сталий: a- B (з), a- A (у); nums — скільки чого перейшло: accounts, passkeys, tokens, texts, cards,
+    # subscriptions, ideas, arguments, votes, requests, messages, confirmations; dropped — подвійних прибрано; removed —
+    # запитів між A і B стерто
+    SHOWCASE_MERGED = "showcase.merged"
     # vn local backdate token зсунув last_seen token програми vn (refs: a-, k-) чи vn local backdate showcase —
     # created_at вітрини (refs: a-; codes: backdate.showcase) чи vn local backdate card — created_at і expires_at
     # картки (refs: c-; codes: backdate.card, картка 47); nums: days

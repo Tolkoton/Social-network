@@ -58,6 +58,7 @@ _MET = frozenset({"yes", "no"})  # codes request.confirmed (картка 54)
 _REASON = "reason"  # призначення тексту підсумку (`meet/confirm.py: PURPOSE`)
 _DELETED = "deleted"  # стан вітрини й карток після showcase.deleted (картка 56)
 _REQUEST_EXPIRED = "expired"  # запит pending, коли одну зі сторін видалено (картка 56)
+_MERGED = "merged"  # стан вітрини після showcase.merged (картка 89)
 _PROVIDERS = frozenset({"google", "github", "linkedin", "facebook", "instagram"})  # codes account.linked (74, 84): сервіс
 _LINK_KEY = re.compile(r"[0-9a-f]{64}")  # codes account.linked: key — HMAC-SHA256 hex
 
@@ -90,6 +91,7 @@ class Showcase:
     state: str
     created_at: datetime
     probe: bool = False  # перевірочна вітрина (ops.probe, картка 42)
+    merged_into: str | None = None  # куди злито (showcase.merged, картка 89)
 
 
 @dataclass
@@ -710,6 +712,100 @@ def _showcase_deleted(state: State, event: Event) -> None:
             _bad(state, event, f"nums.{name} не збігся")
 
 
+def _showcase_merged(state: State, event: Event) -> None:
+    """Людина злила двійника B у вітрину A (картка 89, `auth/merge.py`): showcase — A; refs — a- B, a- A. Обидві є,
+    різні й `active`, акаунтів того самого сервісу в обох немає. Запити між A і B — стерто з їхнім чатом,
+    підтвердженнями й лайками (`removed`); подвійні підписки, аргументи й голоси — лишаються лише A (`dropped`); усе
+    інше B — акаунти, тексти, картки, ідеї, запити, чат, підтвердження, лайки й пари з програмами (token не
+    відкликано) — тепер A. B — `merged`, куди — A. nums, які журнал може відтворити (без passkeys і tokens), мають
+    збігтися з тим, що змінено тут."""
+    sides = [ref for ref in event.refs if ref.startswith("a-")]
+    if event.showcase is None or len(sides) != 2 or sides[1] != event.showcase or sides[0] == sides[1]:
+        _bad(state, event, "showcase не A чи refs не B, A")
+        return
+    b, a = sides
+    source, owner = state.showcases.get(b), state.showcases.get(a)
+    if source is None or owner is None or source.state != _CREATED_STATE or owner.state != _CREATED_STATE:
+        _bad(state, event, "вітрини немає чи вона не active")
+        return
+    if {provider for showcase, provider in state.links if showcase == a} & {
+        provider for showcase, provider in state.links if showcase == b
+    }:
+        _bad(state, event, "в обох акаунт того самого сервісу")
+        return
+    between = {
+        number for number, found in state.requests.items() if {found.from_showcase, found.to_showcase} == {a, b}
+    }
+    for number in between:
+        del state.requests[number]
+    for words in [words for words, message in state.messages.items() if message.request in between]:
+        del state.messages[words]
+    for key in [key for key in state.confirmations if key[0] in between]:
+        del state.confirmations[key]
+    state.likes = {like for like in state.likes if like[0] not in between}
+    dropped = 0
+    counted: dict[str, int] = {}
+    for (showcase, provider) in [key for key in state.links if key[0] == b]:
+        state.links[(a, provider)] = state.links.pop((showcase, provider))
+        counted["accounts"] = counted.get("accounts", 0) + 1
+    for (showcase, client), connected in [item for item in state.pairs.items() if item[0][0] == b]:
+        del state.pairs[(showcase, client)]
+        state.pairs[(a, client)] = state.pairs.get((a, client), False) or connected
+    for text in state.texts.values():
+        if text.showcase == b:
+            text.showcase = a
+            counted["texts"] = counted.get("texts", 0) + 1
+    for card in state.cards.values():
+        if card.showcase == b:
+            card.showcase = a
+            counted["cards"] = counted.get("cards", 0) + 1
+    for idea in state.ideas.values():
+        if idea.showcase == b:
+            idea.showcase = a
+            counted["ideas"] = counted.get("ideas", 0) + 1
+    for (showcase, topic) in [key for key in state.subscriptions if key[0] == b]:
+        at = state.subscriptions.pop((showcase, topic))
+        if (a, topic) in state.subscriptions:
+            dropped += 1
+        else:
+            state.subscriptions[(a, topic)] = at
+            counted["subscriptions"] = counted.get("subscriptions", 0) + 1
+    for (idea_number, showcase, side) in [key for key in state.arguments if key[1] == b]:
+        argument = state.arguments.pop((idea_number, showcase, side))
+        if (idea_number, a, side) in state.arguments:
+            dropped += 1
+        else:
+            state.arguments[(idea_number, a, side)] = argument
+            counted["arguments"] = counted.get("arguments", 0) + 1
+    for (idea_number, showcase) in [key for key in state.votes if key[1] == b]:
+        vote = state.votes.pop((idea_number, showcase))
+        if (idea_number, a) in state.votes:
+            dropped += 1
+        else:
+            state.votes[(idea_number, a)] = vote
+            counted["votes"] = counted.get("votes", 0) + 1
+    for request in state.requests.values():
+        if b in (request.from_showcase, request.to_showcase):
+            request.from_showcase = a if request.from_showcase == b else request.from_showcase
+            request.to_showcase = a if request.to_showcase == b else request.to_showcase
+            counted["requests"] = counted.get("requests", 0) + 1
+    for words, message in list(state.messages.items()):
+        if message.showcase == b:
+            state.messages[words] = ChatMessage(message.request, a, message.at)
+            counted["messages"] = counted.get("messages", 0) + 1
+    for (number, showcase) in [key for key in state.confirmations if key[1] == b]:
+        state.confirmations[(number, a)] = state.confirmations.pop((number, showcase))
+        counted["confirmations"] = counted.get("confirmations", 0) + 1
+    state.likes = {(number, a if liker == b else liker) for number, liker in state.likes}
+    source.state = _MERGED
+    source.merged_into = a
+    counted.update(dropped=dropped, removed=len(between))
+    for name in ("accounts", "texts", "cards", "subscriptions", "ideas", "arguments", "votes", "requests", "messages",
+                 "confirmations", "dropped", "removed"):
+        if event.nums.get(name) != counted.get(name, 0):
+            _bad(state, event, f"nums.{name} не збігся")
+
+
 def _request_sent(state: State, event: Event) -> None:
     """Новий запит на знайомство (картка 51): refs — r-, c- відправника, c- отримувача, a- отримувача, h- тексту;
     codes — мова. Картка відправника — його й `active`, картка отримувача — вітрини a- і `active`; між цими картками
@@ -983,6 +1079,7 @@ HANDLERS: dict[str, Callable[[State, Event], None]] = {
     EventType.CLIENT_REGISTERED: _client_registered,
     EventType.CLIENT_DISCONNECTED: _disconnected,
     EventType.SHOWCASE_DELETED: _showcase_deleted,
+    EventType.SHOWCASE_MERGED: _showcase_merged,
     EventType.SHOWCASE_CREATED: _showcase_created,
     EventType.PASSKEY_ADDED: _nothing,
     EventType.TOKEN_ISSUED: _connected,
@@ -1065,15 +1162,18 @@ def _presence(table: str, known: set[str], live: set[str]) -> list[Diff]:
 
 def _showcases(conn: Connection, state: State) -> list[Diff]:
     live = {
-        str(row[0]): row[1:] for row in conn.execute("SELECT id, state, created_at, probe FROM showcase").fetchall()
+        str(row[0]): row[1:]
+        for row in conn.execute("SELECT id, state, created_at, probe, merged_into FROM showcase").fetchall()
     }
     diffs = _presence("showcase", set(state.showcases), set(live))
     for number, expected in sorted(state.showcases.items()):
         if number not in live:
             continue
-        live_state, created_at, probe = live[number]
+        live_state, created_at, probe, merged_into = live[number]
         if live_state != expected.state:
             diffs.append(Diff("showcase", number, "state"))
+        if merged_into != expected.merged_into:
+            diffs.append(Diff("showcase", number, "merged_into"))
         if probe is not expected.probe:
             diffs.append(Diff("showcase", number, "probe"))
         if not isinstance(created_at, datetime) or abs(created_at - expected.created_at) >= TIME_TOLERANCE:

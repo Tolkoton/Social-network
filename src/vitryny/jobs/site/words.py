@@ -5,7 +5,7 @@
 `join.heading`, `how.*`, `workshop.*`, `idea.*`, `llms.start` — з карткою 68 (`workshop.pages`, `workshop.previous`,
 `workshop.next`, `workshop.page` — з карткою 76; `join.*`, крім `join.heading`, і `how.connect.*`, `how.get.*` — з
 карткою 77); `site.contact`, `site.legal_updated`,
-`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69; `fact.trust` — з карткою 55; `privacy.accounts*` — з карткою 79; речення про вхід у `privacy.accounts` — з карткою 80): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
+`nav.terms`, `nav.privacy`, `report.*`, `legal.*`, `terms.*`, `privacy.*` — з карткою 69; `fact.trust` — з карткою 55; `privacy.accounts*` — з карткою 79 (`privacy.accounts_merge` — з карткою 89); речення про вхід у `privacy.accounts` — з карткою 80): власник 2026-12-27, «Добре, а що там черга рухається? Напишеш картки, кидай їх в продакшн, в
 чергу.» (Docs/answers.md). Сайт лише англійською, вітрина — point of interest, мережа — Connect by Interests.
 `{…}` — місця, які заповнює `jobs/site/frame.py: word` лише значеннями сервера (`Label`, `Code`, `Id`, `Day`, `Num`,
 кортеж `Label`, `frame.Word` — як `count.*` у `kind.lead`), екранованими. `month.1`…`month.12` і `date` — дата словами («27 December 2026»), `list.sep` —
@@ -280,6 +280,14 @@ WORDS: dict[str, str] = {
     "privacy.accounts_off": (
         "To disconnect one, tap “Disconnect” next to it on the same page. We then delete its record; only the log of"
         " actions keeps the code."
+    ),
+    # Картка 89: злиття двійника (`auth/merge.py`).
+    "privacy.accounts_merge": (
+        "If you connect an account that already belongs to your other point of interest, you can merge the two."
+        " Everything from the other one — connected accounts, passkeys, apps, texts, cards, subscriptions, ideas,"
+        " arguments and votes — then belongs to the one you’re signed in to, and the other one is closed for good."
+        " What both had, such as two votes for the same idea, is kept once; requests between the two are removed."
+        " The log keeps only numbers and codes."
     ),
     "privacy.accounts_erase": (
         "To erase all your data, including connected accounts, tap “Remove me from Connect by Interests” on the “Your"

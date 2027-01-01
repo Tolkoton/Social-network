@@ -30,8 +30,8 @@ in to add …» (`pages/session.py: adding`): passkey (`POST /signin`, печа�
 `GET /accounts/СЕРВІС/callback` — повернення від сервісу (`code`, `state` або `error`) і для підключення, і для входу
 (картка 80: одна адреса на сервіс). Сервіс не з переліку — 404 `absence`. Інакше `auth/accounts.py: back` з вітриною
 живої сесії (чи None) і рядком cookie. Підключення: без живої сесії чи `state` невідомий без сесії — 302 на вхід;
-підключено — 303 на `/accounts`; акаунт уже в іншої людини — сторінка 409 `data-code="taken"` і `accounts.taken` у
-`#status`; відмова, скасування чи збій — 400 `data-code="refused"` і `accounts.refused`. Вхід: agent — 303 на адресу
+підключено — 303 на `/accounts`; акаунт уже в іншої вітрини active — сторінка злиття (картка 89, нижче), не active —
+сторінка 409 `data-code="taken"` і `accounts.taken` у `#status`; відмова, скасування чи збій — 400 `data-code="refused"` і `accounts.refused`. Вхід: agent — 303 на адресу
 програми з `code`, `state` і `iss` (`pages/login.py: issued`), не вдалося — «Sign-in failed» (`login.rejected`, 400);
 сторінки — cookie сесії й 303 на `next` (`pages/session.py: signed`), не вдалося — сторінка входу 400
 `data-code="rejection"` з реченням про сервіс (картка 85, `pages/session.py: declined`). Agent, не вдалося (картка
@@ -51,6 +51,19 @@ in to add …» (`pages/session.py: adding`): passkey (`POST /signin`, печа�
 cookie сесії вже є — її рядок (жива сесія лишається), немає — новий разовий рядок (`ids.secret()`) у тій самій cookie
 (`pages/session.py: keep`; Firebase Hosting пропускає лише її), — і 303 на authorize сервісу.
 
+Двійник (картка 89, `auth/merge.py`): підключення з акаунтом, що вже належить іншій вітрині active (`Twin`), —
+не відмова, а сторінка злиття 200 (`_twin`, `<main data-code="merge" data-provider="СЕРВІС">`): заголовок
+`merge.title`, рядок `merge.line`, список — що переїде з тієї вітрини в цю (`merge.cards`, `merge.apps`,
+`merge.subscriptions`, `merge.ideas`, `merge.votes`; `auth/merge.py: preview`), тоді форма `POST
+/accounts/СЕРВІС/merge` з полем `merge` (печатка `SIGNING_KEY`: вітрина сесії, двійник, сервіс і `key` акаунта, діє
+`FORM_LIFETIME`, як печатка сторінки видалення) і головною кнопкою «Merge into this one» (`merge.button`) та обведеним
+посиланням «Cancel» (`merge.cancel`) на `/accounts`. У обох уже є акаунти того самого сервісу (різні) — сторінка
+`/accounts` 409 `data-code="both"` з `merge.both` у `#status` («Both have a {Service} account. Disconnect one
+first.»), нічого не змінено. `POST /accounts/СЕРВІС/merge` — форма рівно `merge`: сервіс не з переліку — 404
+`absence`; без живої сесії, печатка не годиться, не цієї вітрини чи не цього сервісу — сторінка входу `token`
+(`session.stale`); `auth/merge.py: merge` — злито: сторінка `/accounts` 200 `data-code="merged"` з `merge.done`;
+`Both` — 409 `both`, як вище; двійник уже не active чи акаунт уже не в нього — 400 `refused` (`accounts.refused`).
+
 `POST /accounts/СЕРВІС/off` — форма рівно `form`; ті самі 404 і `token`; `auth/accounts.py: unlink` — 303 на
 `/accounts`; сервіс не підключено — сторінка відмови 400 `absence`; це останній спосіб входу (картка 80: акаунт
 сервісу входу, інших таких і passkey немає) — сторінка 409 `data-code="last"`, у `#status` — `accounts.last` і під ним
@@ -64,7 +77,7 @@ from urllib.parse import urlsplit
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 
-from vitryny.auth import accounts, passkey
+from vitryny.auth import accounts, merge, passkey
 from vitryny.auth.flow import seal_payload, unseal_payload
 from vitryny.base import ids
 from vitryny.out.errors import ErrorCode
@@ -90,12 +103,15 @@ from vitryny.store import db
 
 PATH = "/accounts"
 _FORM = frozenset({"owner", "issued_at"})
+_MERGE = frozenset({"owner", "source", "provider", "key", "issued_at"})  # печатка форми злиття (картка 89)
+MERGED, BOTH = "merged", "both"  # підсумки злиття на сторінці (`data-code`)
 _BINDING = re.compile(r"[A-Za-z0-9_-]{43}")  # рядок cookie, придатний прив'язати `state` входу: як `ids.secret()`
 # Підсумок повернення від сервісу чи відключення → слово в `#status` і код відповіді.
 _SAID = {
     accounts.TAKEN: ("accounts.taken", 409),
     accounts.REFUSED: ("accounts.refused", 400),
     accounts.LAST: ("accounts.last", 409),
+    MERGED: ("merge.done", 200),
 }
 
 
@@ -292,11 +308,80 @@ def callback(request: Request, provider: str) -> Response:
         return delete.confirmed(result)
     if isinstance(result, accounts.Unconfirmed):
         return delete.unconfirmed(number, result) if number is not None else needed(delete.PATH)
+    if isinstance(result, accounts.Twin):
+        return _twin(number, result) if number is not None else needed(PATH)
     if result == accounts.SIGNED_OUT or number is None:
         return needed(PATH)
     if result == accounts.LINKED:
         return RedirectResponse(Link(PATH).url, status_code=303, headers=frame.HEADERS)
     return _page(number, result)
+
+
+def _twin(owner: Id, twin: accounts.Twin) -> HTMLResponse:
+    """Сторінка злиття (картка 89): що переїде з двійника в цю вітрину, «Merge into this one» і «Cancel»; у обох той
+    самий сервіс — `/accounts` 409 `both`; двійник уже не active — як досі, `taken`."""
+    shown = merge.preview(owner, twin.source)
+    if shown is None:
+        return _page(owner, accounts.TAKEN)
+    if isinstance(shown, merge.Both):
+        return _both(owner, shown)
+    name = WORDS[f"accounts.name_{twin.provider}"]
+    sealed = seal_payload(
+        {"owner": owner.value, "source": twin.source.value, "provider": twin.provider, "key": twin.key}
+    ).value
+    counts = (
+        ("merge.cards", shown.cards),
+        ("merge.apps", shown.agents),
+        ("merge.subscriptions", shown.subscriptions),
+        ("merge.ideas", shown.ideas),
+        ("merge.votes", shown.votes),
+    )
+    lines = [
+        f"<h1>{frame.word('merge.title', name=name)}</h1>",
+        f"<p>{frame.word('merge.line', name=name)}</p>",
+        "<ul>",
+        *(f"<li>{frame.word(key, n=str(value))}</li>" for key, value in counts),
+        "</ul>",
+        f'<form method="post" action="{PATH}/{twin.provider}/merge">',
+        f'<input type="hidden" name="merge" value="{_attr(sealed)}">',
+        '<p class="actions">',
+        f'<button type="submit" class="primary">{frame.word("merge.button")}</button>',
+        f'<a class="button secondary" href="{PATH}">{frame.word("merge.cancel")}</a>',
+        "</p>",
+        "</form>",
+    ]
+    main = f'<main data-code="merge" data-provider="{_attr(twin.provider)}">'
+    return HTMLResponse(frame.document("\n".join(lines) + "\n", main), headers=frame.HEADERS)
+
+
+def merge_twin(request: Request, provider: str, body: bytes) -> Response:
+    """`POST /accounts/СЕРВІС/merge` (картка 89): злити двійника з печатки у вітрину сесії — `/accounts` з підсумком;
+    вхід `token` чи 404 `absence`."""
+    if provider not in accounts.PROVIDERS:
+        return frame.refusal(ErrorCode.ABSENCE.value, "absence", 404)
+    owner = session(request)
+    fields = passkey.form_fields(body, ("merge",))
+    sealed = None if fields is None else unseal_payload(fields["merge"], _MERGE, FORM_LIFETIME)
+    if owner is None or sealed is None or sealed["owner"] != owner or sealed["provider"] != provider:
+        return stale(PATH)
+    source, key = sealed["source"], sealed["key"]
+    if not isinstance(source, str) or not isinstance(key, str):
+        return stale(PATH)
+    try:
+        twin = Id("a", source)
+    except ValueError:
+        return stale(PATH)
+    number = Id("a", owner)
+    result = merge.merge(number, twin, provider, key)
+    if isinstance(result, merge.Both):
+        return _both(number, result)
+    return _page(number, MERGED if result is not None else accounts.REFUSED)
+
+
+def _both(owner: Id, both: merge.Both) -> HTMLResponse:
+    """`/accounts` 409 `both` (картка 89): «Both have a {Service} account. Disconnect one first.»"""
+    line = frame.word("merge.both", name=WORDS[f"accounts.name_{both.provider}"])
+    return _page(owner, BOTH, (f"<p>{line}</p>", 409))
 
 
 def off(request: Request, provider: str, body: bytes) -> Response:
@@ -346,13 +431,16 @@ def _owner(request: Request, body: bytes) -> Id | None:
     return Id("a", owner)
 
 
-def _page(owner: Id, result: str | None) -> HTMLResponse:
-    """Сторінка; `result` — підсумок повернення від сервісу (`data-code` і слово в `#status`)."""
+def _page(owner: Id, result: str | None, line: tuple[str, int] | None = None) -> HTMLResponse:
+    """Сторінка; `result` — підсумок повернення від сервісу чи злиття (`data-code` і слово в `#status`); `line` —
+    готовий рядок `#status` і код відповіді замість слова з `_SAID` (картка 89: `merge.both` з назвою сервісу)."""
     with db.connect() as conn:
         connected = set(accounts.linked(conn, owner))
     sealed = _attr(seal_payload({"owner": owner.value}).value)
     said = _SAID.get(result) if result is not None else None
     status = f"<p>{frame.word(said[0])}</p>" if said is not None else ""
+    if line is not None:
+        status, said = line[0], (result or "", line[1])
     if result == accounts.LAST:
         status += f'<p class="alone"><a href="/agents">{frame.word("apps.title")}</a></p>'
     lines = [
