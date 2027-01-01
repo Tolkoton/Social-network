@@ -93,6 +93,24 @@
 
 Скільки діє вхід: **одна година від останньої дії** — пропозиція. Після входу людина повертається на ту саму сторінку. Зворотного відліку й попереджень наперед немає. Гайд: https://design.homeoffice.gov.uk/design-system/patterns/help-users-to/manage-service-timing-out
 
+## Незнайомий акаунт при вході (картка 88)
+
+Вхід через сервіс (на `/signin` і на сторінці входу agent) з акаунтом, якого ще немає в мережі: спершу сторінка вибору, тоді — нова вітрина чи вхід до своєї, щоб додати акаунт до неї. `{Service}` — назва сервісу (Google, GitHub, LinkedIn, Facebook). Дві кнопки — дослівно з картки 88 (власник 2027-01-01: «Має бути фактично дві опції: зробити нову херню з Google і зайти з Google. Вони мають змерджитись в кінці, не може бути куча аккаунтів»), решта — пропозиція.
+
+| Де | Слова | English | Звідки |
+| --- | --- | --- | --- |
+| Заголовок сторінки вибору | Ми ще не знаємо цього акаунта `{сервіс}` | We don’t know this `{Service}` account yet | пропозиція (`choice.title`) |
+| Під заголовком | Уже є в мережі? Додай `{сервіс}` до своєї вітрини — і входитимеш будь-яким способом. | Already a member? Add `{Service}` to your point of interest, and you’ll be able to sign in either way. | пропозиція (`choice.line`) |
+| Головна кнопка | Вперше тут? Створити мою вітрину з `{сервіс}` | New here? Create my point of interest with `{Service}` | картка 88 (`choice.new`) |
+| Друга кнопка (обведена) | У мене вже є — увійти, щоб додати до неї `{сервіс}` | I already have one — sign in to add `{Service}` to it | картка 88 (`choice.add`) |
+| Заголовок сторінки входу, щоб додати (далі — кнопки інших сервісів і «Sign in with a passkey», як на `/signin`) | Увійди, щоб додати `{сервіс}` | Sign in to add `{Service}` | пропозиція (`choice.add_title`) |
+| Під заголовком | Увійди так, як звичайно. Тоді `{сервіс}` додамо до твоєї вітрини. | Sign in the way you usually do. Then `{Service}` will be added to your point of interest. | пропозиція (`choice.add_line`) |
+| У вітрини вже інший акаунт цього сервісу (над кнопками, червона рамка) | У твоєї вітрини вже є інший акаунт `{сервіс}`. Нічого не змінено. | Your point of interest already has another `{Service}` account. Nothing was changed. | пропозиція (`choice.other_account`) |
+| Увійшли іншим сервісом, якого теж немає в мережі (там само) | Цього акаунта `{сервіс}` ми теж не знаємо. Спробуй інший спосіб. | We don’t know this `{Service}` account either. Try another way. | пропозиція (`choice.unknown`) |
+| Акаунт тим часом уже в іншого учасника (там само) | Цей акаунт уже підключено до іншого учасника. | This account is already connected to another member. | картка 74 (`accounts.taken`) |
+| Вхід passkey-ем чи іншим сервісом не вдався | ті самі рядки, що на `/signin` | the same lines as on `/signin` | картки 18, 85 |
+| Минув час (печатка старша за 10 хвилин чи інший браузер) | сторінка `/signin` «Час вийшов. Увійди знову.» | `/signin` page “Time’s up. Sign in again.” | як на `/signin` |
+
 ## «Мої програми» (у Docs — «Мої agents»)
 
 | Де | Слова | English | Звідки |

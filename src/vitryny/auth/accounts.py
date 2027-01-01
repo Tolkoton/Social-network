@@ -9,7 +9,7 @@ GitHub, LinkedIn, Facebook чи Instagram і так показує, що вон�
 OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює сервер. Адреса повернення одна на сервіс —
 `/accounts/СЕРВІС/callback` — і для підключення, і для входу. Разовий `state` — рядок `token` (sha256 рядка
 `ids.secret()`, `resource` — сервіс, `challenge` — sha256 cookie браузера, тож `state` годиться лише тому самому
-браузеру; діє `STATE_LIFETIME`); kind каже, що це. Подій немає: перехід до сервісу в журнал не йде. Сервіс без ID
+браузеру; діє `STATE_LIFETIME`); kind каже, що це (`link`, `signin`, `delete`, `attach` — картка 88). Подій немає: перехід до сервісу в журнал не йде. Сервіс без ID
 програми в config (`available`) — None.
 
 Підключення: `start(вітрина, сесія, сервіс)` — kind `link`, вітрина, `challenge` — sha256 рядка сесії сторінок;
@@ -37,12 +37,27 @@ be confident that the token you receive really comes from Google and is valid»)
   інша — `REFUSED`). Транзакція: рядок `account_link` (вітрина, сервіс, key, час) і подія `account.linked`
   (showcase, codes — сервіс, key) → `LINKED`; той самий акаунт уже в цієї вітрини — `LINKED` без події; в іншої —
   `TAKEN`; у вітрини вже є інший акаунт цього сервісу — `REFUSED`.
-- `signin`: одна транзакція. `key` уже в `account_link` — це його вітрина (active; інакше відмова); немає — нова
-  вітрина a-… (active, `user_handle` — новий `ids.secret()`, щоб потім додати passkey), подія `showcase.created`,
-  рядок `account_link` і `account.linked`. Далі рівно те саме, що після passkey: для agent — одноразовий код
-  (`auth/passkey.py: write_code`) → `passkey.Created`; для сторінок — сесія (`auth/session.py: issue`) →
-  `passkey.Session`. Відмова — `Declined` (картка 85: сервіс, чи людина скасувала, запит `/authorize`, що ще чекає,
-  чи `next` сторінок); нічого не записано.
+- `signin`: одна транзакція. `key` уже в `account_link` — це його вітрина (active; інакше відмова). Далі рівно те
+  саме, що після passkey: для agent — одноразовий код (`auth/passkey.py: write_code`) → `passkey.Created`; для
+  сторінок — сесія (`auth/session.py: issue`) → `passkey.Session`. Відмова — `Declined` (картка 85: сервіс, чи людина
+  скасувала, запит `/authorize`, що ще чекає, чи `next` сторінок); нічого не записано.
+- Незнайомий акаунт (картка 88; власник 2027-01-01: «Має бути фактично дві опції: зробити нову херню з Google і
+  зайти з Google. Вони мають змерджитись в кінці»): `key` немає в `account_link` — нічого не записано, `Unknown` з
+  печаткою `pending_seal` (`auth/flow.py: seal_payload`: сервіс, `key` — не номер, sha256 рядка cookie браузера,
+  свіжа печатка запиту `/authorize` для agent чи шлях `next` сторінок; діє `STATE_LIFETIME`; номер акаунта ніде не
+  зберігається). Печатку між кроками тримає лише сторінка (приховане поле); `pending_of` приймає її лише від того
+  самого cookie. Далі людина вибирає:
+  - `create(печатка, cookie)` — «New here?…»: як вхід до картки 88 — нова вітрина a-… (active, `user_handle` — новий
+    `ids.secret()`, щоб потім додати passkey), подія `showcase.created`, рядок `account_link` і `account.linked` в
+    одній транзакції з кодом чи сесією (акаунт тим часом уже має вітрину — просто вхід до неї);
+  - «I already have one…» — вхід до своєї вітрини passkey-ем (`auth/passkey.py: signin` з `adding` → `Proved`) чи
+    іншим сервісом (`signin_start` з `adding`: kind `attach`, печатка — у `pending` рядка; у `back` акаунт цього
+    сервісу мусить уже мати active вітрину, інакше `Unattached` з `choice.unknown`, рядок `choice`/`unknown_account`),
+    тоді `attach(вітрина, печатка, cookie)`: за правилами `link` (`_linked`) рядок `account_link` і `account.linked`
+    і в тій самій транзакції код для agent чи сесія сторінок. У вітрини вже інший акаунт цього сервісу —
+    `Unattached` з `choice.other_account`, акаунт тим часом уже в іншої — з `accounts.taken`, вітрина не active — без
+    речення; нічого не змінено (транзакцію відкочено). Запиту agent уже немає — `Declined` (`choice`/`flow_gone`);
+    печатка не годиться — None (сторінка входу «Time’s up…»).
 
 Причина відмови (картка 85). Кожна невдача підключення чи входу через сервіс — один рядок JSON у stdout (`failed`,
 як рядок MCP картки 08: `encode`, лише наші `Code` і `Num`): `account` — сервіс, `stage` — крок, `reason` — сталий
@@ -59,7 +74,9 @@ be confident that the token you receive really comes from Google and is valid»)
   token);
 - `user` (запит номера, не Google): `network`, `user_status`, `user_shape`, `number_missing`;
 - `id_token` (Google): `token_shape`, `id_token_iss`, `id_token_aud`, `id_token_nonce`, `number_missing`;
-- `link`: `taken`, `other_account` (у вітрини вже інший акаунт сервісу), `showcase_inactive`;
+- `link`: `taken`, `other_account` (у вітрини вже інший акаунт сервісу), `showcase_inactive` (і для `attach`, картка 88);
+- `choice` (картка 88): `seal` (печатка незнайомого акаунта не годиться: підпис, строк, cookie, сервіс), `flow_gone`,
+  `unknown_account` (вхід іншим сервісом, щоб додати, а його акаунта теж немає в мережі);
 - `enter`: `showcase_inactive`, `account_race` (той самий акаунт паралельно створив вітрину);
 - `delete` (картка 87): `other_account` (номер не той, що підключено до вітрини), `passkey` (у вітрини вже є passkey).
 Cloud Logging: `jsonPayload.account:*` (див. Docs/architecture.md, «Підключені акаунти»).
@@ -98,7 +115,7 @@ import psycopg
 from vitryny.auth import passkey, session
 from vitryny.auth.authorize import Flow
 from vitryny.auth.cimd import FETCH_SECONDS
-from vitryny.auth.flow import seal
+from vitryny.auth.flow import seal, seal_payload, unseal_payload
 from vitryny.auth.token import CODE_LIFETIME
 from vitryny.base import config, ids
 from vitryny.log.append import append
@@ -116,10 +133,12 @@ SIGNIN_PROVIDERS = (GOOGLE, GITHUB, LINKEDIN, FACEBOOK)  # порядок кно
 LINK_KIND = "link"  # kind token разового `state` підключення
 SIGNIN_KIND = "signin"  # kind token разового `state` входу (картка 80)
 DELETE_KIND = "delete"  # kind token разового `state` підтвердження видалення вітрини без passkey (картка 87)
+ATTACH_KIND = "attach"  # kind token разового `state` входу, щоб додати незнайомий акаунт до своєї вітрини (картка 88)
 STATE_LIFETIME = CODE_LIFETIME  # як код входу (RFC 6749, розділ 4.1.2: до 10 хвилин)
 LINKED, TAKEN, REFUSED = "linked", "taken", "refused"
 SIGNED_OUT = "signed_out"  # підключення без живої сесії (чи `state` невідомий): сторінка входу
 UNLINKED, ABSENT, LAST = "unlinked", "absent", "last"  # підсумки `unlink`
+_ANOTHER = "another"  # `_linked`: у вітрини вже інший акаунт цього сервісу (для `link` — `REFUSED`)
 # Коди поля `error`, які рядок журналу пише як є (картка 85): RFC 6749, 4.1.2.1 і 5.2; LinkedIn — скасування
 # (https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow); Google і GitHub —
 # `redirect_uri_mismatch`, GitHub — ще `bad_verification_code` та `incorrect_client_credentials`
@@ -146,6 +165,10 @@ OAUTH_ERRORS = frozenset(
 CANCELLED = frozenset({"access_denied", "user_cancelled_login", "user_cancelled_authorize"})  # людина скасувала
 _OTHER = "other"  # поле `error` не з `OAUTH_ERRORS`
 _ACTIVE = "active"
+# Печатка незнайомого акаунта між кроками (картка 88): сервіс, `key`, sha256 рядка cookie браузера, печатка запиту
+# `/authorize` (agent; інакше None) і шлях `next` (сторінки; інакше None).
+_PENDING = frozenset({"provider", "key", "binding", "flow", "next", "issued_at"})
+_KEY = frozenset("0123456789abcdef")
 
 
 @dataclass(frozen=True)
@@ -175,8 +198,45 @@ class Unconfirmed:
     cancelled: bool
 
 
-# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`), вхід через сервіс чи підтвердження видалення.
-Back = str | passkey.Created | passkey.Session | Declined | Confirmed | Unconfirmed
+@dataclass(frozen=True)
+class Unknown:
+    """Вхід через сервіс з акаунтом, якого немає в `account_link` (картка 88): нічого не записано; сервіс і печатка
+    `pending` для сторінки вибору («New here?…» чи «I already have one…»)."""
+
+    provider: str
+    pending: str
+
+
+@dataclass(frozen=True)
+class Pending:
+    """Печатка незнайомого акаунта годиться (картка 88): сервіс, `key`, для кого вхід (`for_agent`), запит
+    `/authorize`, що ще чекає (agent; None — уже ні), і шлях сторінок `next` (для agent — порожньо)."""
+
+    provider: str
+    key: str
+    for_agent: bool
+    flow: Flow | None
+    next: str
+
+
+@dataclass(frozen=True)
+class Unattached:
+    """Незнайомий акаунт не додано до вітрини (картка 88), нічого не змінено: печатка `pending` (та сама — спробувати
+    ще раз), його сервіс, речення для сторінки «Sign in to add…» (`said` — ключ `pages/words.py`, `{name}` — сервіс
+    `named`) чи невдалий вхід через інший сервіс (`service`: сервіс і чи людина скасувала)."""
+
+    pending: str
+    provider: str
+    said: str | None = None
+    named: str = ""
+    service: tuple[str, bool] | None = None
+
+
+# Підсумок `back`: рядок (`LINKED`, `TAKEN`, `REFUSED`, `SIGNED_OUT`), вхід через сервіс, незнайомий акаунт (картка 88),
+# підтвердження видалення чи невдале додавання (картка 88).
+Back = str | passkey.Created | passkey.Session | Declined | Confirmed | Unconfirmed | Unknown | Unattached
+# Підсумок `attach` і `create` (картка 88); None — печатка незнайомого акаунта вже не годиться.
+Attached = passkey.Created | passkey.Session | Unattached | Declined | None
 # Graph API Meta: поточна версія — v27.0 (https://developers.facebook.com/docs/graph-api/changelog, 2026-11-04).
 GRAPH_VERSION = "v27.0"
 
@@ -330,15 +390,24 @@ def delete_start(owner: Id, session: str, provider: str) -> str | None:
     return _authorize_url(provider, identifier, state)
 
 
-def signin_start(provider: str, binding: str, flow: str | None, next_path: str | None) -> str | None:
+def signin_start(
+    provider: str, binding: str, flow: str | None, next_path: str | None, adding: str | None = None
+) -> str | None:
     """Адреса authorize сервісу з новим `state` входу (картка 80): чекає запит `/authorize` (`flow` — печатка з
-    форми сторінки входу) чи сторінка `next_path`. `binding` — рядок cookie браузера. Сервіс не для входу, не
-    ввімкнено чи печатка не годиться — None."""
+    форми сторінки входу) чи сторінка `next_path`; `adding` — печатка незнайомого акаунта (картка 88: вхід, щоб
+    додати його до своєї вітрини; kind `attach`, печатка — у `pending`; сервіс — інший, ніж у печатці). `binding` —
+    рядок cookie браузера. Сервіс не для входу, не ввімкнено чи печатка не годиться — None."""
     identifier = client_id(provider) if provider in SIGNIN_PROVIDERS else ""
     if not identifier or not binding:
         return None
     client: str | None = None
-    if flow is not None:
+    kind = SIGNIN_KIND
+    if adding is not None:
+        waiting = pending_of(adding, binding)
+        if waiting is None or waiting.provider == provider:
+            return None
+        kind, pending = ATTACH_KIND, adding
+    elif flow is not None:
         opened = passkey.flow_of(flow)
         if opened is None:
             return None
@@ -352,7 +421,7 @@ def signin_start(provider: str, binding: str, flow: str | None, next_path: str |
         tx.execute(
             "INSERT INTO token (hash, kind, showcase, client, resource, challenge, redirect_uri, created_at,"
             " last_seen, calls, revoked_at, pending) VALUES (%s, %s, NULL, %s, %s, %s, NULL, %s, NULL, 0, NULL, %s)",
-            (ids.digest(state), SIGNIN_KIND, client, provider, ids.digest(binding), datetime.now(UTC), pending),
+            (ids.digest(state), kind, client, provider, ids.digest(binding), datetime.now(UTC), pending),
         )
     return _authorize_url(provider, identifier, state)
 
@@ -389,6 +458,8 @@ def back(
             return REFUSED
     if spent.kind == DELETE_KIND:
         return _confirm(owner, provider, spent, reason, code, state, error)
+    if spent.kind == ATTACH_KIND:
+        return _attach_back(binding, provider, spent, reason, code, state, error)
     # Запит agent — лише з `state`, що годиться цьому браузеру: чужий чи вже витрачений свіжої печатки не дає.
     flow = _pending_flow(spent) if spent.reason is None else None
     for_agent = spent.client is not None
@@ -400,10 +471,136 @@ def back(
         failed(provider, "return", reason or "code_missing", error=error)
         return refused
     try:
-        return _enter(provider, _key(provider, code, state), flow, next_path)
+        key = _key(provider, code, state)
+        entered = _enter(provider, key, flow, next_path, create=False)
     except _Failed as stopped:
         failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
         return refused
+    if entered is None:  # незнайомий акаунт (картка 88): вітрини не створено, далі — сторінка вибору
+        return Unknown(provider, pending_seal(provider, key, binding, flow, next_path))
+    return entered
+
+
+def pending_seal(provider: str, key: str, binding: str, flow: Flow | None, next_path: str) -> str:
+    """Печатка незнайомого акаунта (картка 88; `auth/flow.py: seal_payload`): сервіс, `key` (не номер), sha256 рядка
+    cookie браузера `binding`, свіжа печатка запиту `/authorize` (`seal`; agent) чи шлях `next` (сторінки)."""
+    payload: dict[str, object] = {
+        "provider": provider,
+        "key": key,
+        "binding": ids.digest(binding),
+        "flow": None if flow is None else seal(flow),
+        "next": next_path if flow is None else None,
+    }
+    return seal_payload(payload).value
+
+
+def pending_of(sealed: str, binding: str) -> Pending | None:
+    """Печатка незнайомого акаунта годиться (картка 88): підпис і рівно свій набір полів, не старша за
+    `STATE_LIFETIME`, видана цьому cookie браузера (`binding`), сервіс — з `SIGNIN_PROVIDERS`, `key` — hex sha256.
+    Запит `/authorize`, якого вже немає (`passkey.flow_of`), — `flow` None при `for_agent`. Не годиться — None."""
+    payload = unseal_payload(sealed, _PENDING, int(STATE_LIFETIME.total_seconds()))
+    if payload is None or not binding:
+        return None
+    provider, key, bound, flow, next_path = (payload[name] for name in ("provider", "key", "binding", "flow", "next"))
+    if not isinstance(provider, str) or provider not in SIGNIN_PROVIDERS:
+        return None
+    if not isinstance(key, str) or len(key) != 64 or not set(key) <= _KEY:
+        return None
+    if not isinstance(bound, str) or not hmac.compare_digest(bound, ids.digest(binding)):
+        return None
+    if isinstance(flow, str) and next_path is None:
+        return Pending(provider, key, True, passkey.flow_of(flow), "")
+    if flow is None and isinstance(next_path, str):
+        return Pending(provider, key, False, None, next_path)
+    return None
+
+
+def create(sealed: str, binding: str) -> Attached:
+    """«New here? Create my point of interest with …» (картка 88): нова вітрина для незнайомого акаунта з печатки —
+    як вхід до картки 88 (`_enter`; акаунт тим часом уже має вітрину — вхід до неї): код для agent чи сесія сторінок.
+    Печатка не годиться — None; запиту agent уже немає чи вхід не вдався — `Declined`."""
+    opened = pending_of(sealed, binding)
+    if opened is None:
+        return None
+    refused = Declined(opened.provider, False, opened.for_agent, opened.flow, opened.next)
+    if opened.for_agent and opened.flow is None:
+        failed(opened.provider, "choice", "flow_gone")
+        return refused
+    try:
+        return _enter(opened.provider, opened.key, opened.flow, opened.next, create=True)
+    except _Failed as stopped:
+        failed(opened.provider, stopped.stage, stopped.reason)
+        return refused
+
+
+def attach(owner: Id, sealed: str, binding: str) -> Attached:
+    """Вхід удався до вітрини `owner` (passkey чи інший сервіс; картка 88): незнайомий акаунт з печатки додається до
+    неї за правилами `link` і тоді, в тій самій транзакції, код для agent чи сесія сторінок. У неї вже інший акаунт
+    цього сервісу — `Unattached` з `choice.other_account`; акаунт тим часом уже в іншої вітрини — з `accounts.taken`;
+    вітрина не active — `Unattached` без речення; запиту agent уже немає — `Declined`. Нічого не змінено. Печатка не
+    годиться — None."""
+    opened = pending_of(sealed, binding)
+    if opened is None:
+        return None
+    provider = opened.provider
+    if opened.for_agent and opened.flow is None:
+        failed(provider, "choice", "flow_gone")
+        return Declined(provider, False, True, None, "")
+    code = ids.secret()
+    secret = ""
+    result = LINKED
+    with db.connect() as conn, db.transaction(conn) as tx:
+        now = datetime.now(UTC)
+        result = _linked(tx, owner, provider, opened.key, now)
+        if result != LINKED:
+            raise psycopg.Rollback()
+        if opened.flow is not None:
+            passkey.write_code(tx, code, owner, opened.flow, now)
+        else:
+            secret = session.issue(tx, owner, now)
+    if result == TAKEN:
+        return Unattached(sealed, provider, "accounts.taken")
+    if result == _ANOTHER:
+        return Unattached(sealed, provider, "choice.other_account", provider)
+    if result != LINKED:
+        return Unattached(sealed, provider)
+    if opened.flow is not None:
+        return passkey.Created(opened.flow.redirect_uri, Secret(code), opened.flow.state, owner)
+    return passkey.Session(secret, opened.next, owner)
+
+
+def _attach_back(
+    binding: str, provider: str, spent: "_Spent", reason: str | None, code: str | None, state: str, error: str | None
+) -> Back:
+    """Повернення kind `attach` (картка 88): вхід через інший сервіс, щоб додати незнайомий акаунт з печатки
+    (`pending` рядка) до своєї вітрини. Акаунт цього входу мусить уже мати вітрину (active) — тоді `attach`; немає —
+    `Unattached` з `choice.unknown`; невдалий вхід — `Unattached` з `service`; печатка вже не годиться — `Declined`
+    (сторінка входу)."""
+    opened = pending_of(spent.pending, binding)
+    if opened is None:
+        failed(provider, "choice", "seal")
+        return Declined(provider, False, False, None, "")
+    cancelled = reason == "provider_error" and error in CANCELLED
+    again = Unattached(spent.pending, opened.provider, service=(provider, cancelled))
+    if reason is not None or not code:
+        failed(provider, "return", reason or "code_missing", error=error)
+        return again
+    try:
+        key = _key(provider, code, state)
+    except _Failed as stopped:
+        failed(provider, stopped.stage, stopped.reason, stopped.status, stopped.error)
+        return again
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT s.id FROM account_link a JOIN showcase s ON s.id = a.showcase"
+            " WHERE a.provider = %s AND a.key = %s AND s.state = %s",
+            (provider, key, _ACTIVE),
+        ).fetchone()
+    if row is None:
+        failed(provider, "choice", "unknown_account")
+        return Unattached(spent.pending, opened.provider, "choice.unknown", provider)
+    attached = attach(Id("a", str(row[0])), spent.pending, binding)
+    return attached if attached is not None else Declined(provider, False, False, None, "")
 
 
 def _confirm(
@@ -476,12 +673,16 @@ def _pending_flow(spent: "_Spent") -> Flow | None:
     return flow if flow is not None and flow.client_id == spent.client else None
 
 
-def _enter(provider: str, key: str, flow: Flow | None, next_path: str) -> passkey.Created | passkey.Session:
-    """Вхід через сервіс в одній транзакції: вітрина акаунта `key` чи нова (з `account_link` і подіями), тоді код для
-    agent чи сесія сторінок. Вітрина не active чи той самий акаунт паралельно — `_Failed`, нічого не записано."""
+def _enter(
+    provider: str, key: str, flow: Flow | None, next_path: str, create: bool
+) -> passkey.Created | passkey.Session | None:
+    """Вхід через сервіс в одній транзакції: вітрина акаунта `key` чи (`create`, картка 88 — людина вибрала «New
+    here?…») нова з `account_link` і подіями, тоді код для agent чи сесія сторінок. Акаунта немає, а `create` — ні:
+    None, нічого не записано. Вітрина не active чи той самий акаунт паралельно — `_Failed`, нічого не записано."""
     code = ids.secret()
     secret = ""
     inactive = False
+    unknown = False
     try:
         with db.connect() as conn, db.transaction(conn) as tx:
             # Час — уже в транзакції: created_at вітрини й `at` її подій розходяться менш ніж на секунду (replay).
@@ -496,6 +697,9 @@ def _enter(provider: str, key: str, flow: Flow | None, next_path: str) -> passke
                     inactive = True
                     raise psycopg.Rollback()
                 owner = Id("a", str(row[0]))
+            elif not create:
+                unknown = True
+                raise psycopg.Rollback()
             else:
                 owner = Id("a", ids.new("a"))
                 tx.execute(
@@ -516,6 +720,8 @@ def _enter(provider: str, key: str, flow: Flow | None, next_path: str) -> passke
         raise _Failed("enter", "account_race") from None  # той самий акаунт щойно створив вітрину іншим входом
     if inactive:
         raise _Failed("enter", "showcase_inactive")
+    if unknown:
+        return None
     if flow is not None:
         return passkey.Created(flow.redirect_uri, Secret(code), flow.state, owner)
     return passkey.Session(secret, next_path, owner)
@@ -524,27 +730,32 @@ def _enter(provider: str, key: str, flow: Flow | None, next_path: str) -> passke
 def _link(owner: Id, provider: str, key: str) -> str:
     """Рядок `account_link` і `account.linked` для вітрини сесії: `LINKED`, `TAKEN` чи `REFUSED` (ці два — з рядком
     `failed`)."""
-    now = datetime.now(UTC)
     with db.connect() as conn, db.transaction(conn) as tx:
-        # Вітрина ще active: FOR SHARE чекає транзакцію видалення (`auth/delete.py` бере FOR UPDATE).
-        alive = tx.execute("SELECT state FROM showcase WHERE id = %s FOR SHARE", (owner.value,)).fetchone()
-        if alive is None or alive[0] != _ACTIVE:
-            failed(provider, "link", "showcase_inactive")
-            return REFUSED
-        row = tx.execute(
-            "INSERT INTO account_link (showcase, provider, key, at) VALUES (%s, %s, %s, %s)"
-            " ON CONFLICT DO NOTHING RETURNING showcase",
-            (owner.value, provider, key, now),
-        ).fetchone()
-        if row is not None:
-            append(tx, EventType.ACCOUNT_LINKED, showcase=owner, codes=(Code(provider), Code(key)))
-            return LINKED
-        holder = tx.execute(
-            "SELECT showcase FROM account_link WHERE provider = %s AND key = %s", (provider, key)
-        ).fetchone()
+        result = _linked(tx, owner, provider, key, datetime.now(UTC))
+    return REFUSED if result == _ANOTHER else result
+
+
+def _linked(tx: Connection, owner: Id, provider: str, key: str, now: datetime) -> str:
+    """Підключення в транзакції `tx` (`link` і, картка 88, `attach`): новий рядок `account_link` і `account.linked`
+    чи той самий акаунт уже в цієї вітрини — `LINKED`; акаунт в іншої — `TAKEN`; вітрина не active — `REFUSED`; у неї
+    вже інший акаунт цього сервісу — `_ANOTHER`. Кожна відмова — рядок `failed`."""
+    # Вітрина ще active: FOR SHARE чекає транзакцію видалення (`auth/delete.py` бере FOR UPDATE).
+    alive = tx.execute("SELECT state FROM showcase WHERE id = %s FOR SHARE", (owner.value,)).fetchone()
+    if alive is None or alive[0] != _ACTIVE:
+        failed(provider, "link", "showcase_inactive")
+        return REFUSED
+    row = tx.execute(
+        "INSERT INTO account_link (showcase, provider, key, at) VALUES (%s, %s, %s, %s)"
+        " ON CONFLICT DO NOTHING RETURNING showcase",
+        (owner.value, provider, key, now),
+    ).fetchone()
+    if row is not None:
+        append(tx, EventType.ACCOUNT_LINKED, showcase=owner, codes=(Code(provider), Code(key)))
+        return LINKED
+    holder = tx.execute("SELECT showcase FROM account_link WHERE provider = %s AND key = %s", (provider, key)).fetchone()
     if holder is None:
         failed(provider, "link", "other_account")  # у вітрини вже є інший акаунт цього сервісу
-        return REFUSED
+        return _ANOTHER
     if holder[0] == owner.value:
         return LINKED
     failed(provider, "link", "taken")
@@ -610,14 +821,14 @@ def _spend(state: str, provider: str, binding: str) -> _Spent | None:
         row = tx.execute(
             "SELECT kind, showcase, client, resource, challenge, created_at, pending, revoked_at FROM token"
             " WHERE hash = %s AND kind = ANY(%s) FOR UPDATE",
-            (ids.digest(state), [LINK_KIND, SIGNIN_KIND, DELETE_KIND]),
+            (ids.digest(state), [LINK_KIND, SIGNIN_KIND, DELETE_KIND, ATTACH_KIND]),
         ).fetchone()
         if row is None:
             return None
         kind, showcase, client, resource, challenge, created_at, pending, revoked_at = row
         if revoked_at is None:
             tx.execute("UPDATE token SET revoked_at = %s WHERE hash = %s", (now, ids.digest(state)))
-    if resource != provider or (kind == SIGNIN_KIND and not isinstance(pending, str)):
+    if resource != provider or (kind in (SIGNIN_KIND, ATTACH_KIND) and not isinstance(pending, str)):
         return None
     reason = None
     if revoked_at is not None:

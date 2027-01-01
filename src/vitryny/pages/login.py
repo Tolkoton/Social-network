@@ -180,12 +180,13 @@ def actions(sealed: str, base: str) -> list[str]:
     ]
 
 
-def services(field: str, value: str) -> list[str]:
+def services(field: str, value: str, skip: str | None = None) -> list[str]:
     """Кнопки «Continue with …» (картка 80): на кожен ввімкнений сервіс входу — форма `POST /signin/СЕРВІС` з
-    прихованим полем `field` = `value` (`flow` — печатка запиту authorize, `journey` — печатка шляху сторінок); немає — []."""
+    прихованим полем `field` = `value` (`flow` — печатка запиту authorize, `journey` — печатка шляху сторінок,
+    `adding` — печатка незнайомого акаунта, картка 88); `skip` — сервіс без кнопки (незнайомого акаунта); немає — []."""
     lines: list[str] = []
     for provider in accounts.SIGNIN_PROVIDERS:
-        if not accounts.available(provider):
+        if not accounts.available(provider) or provider == skip:
             continue
         lines += [
             f'<form method="post" action="/signin/{provider}">',

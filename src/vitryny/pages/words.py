@@ -72,6 +72,11 @@ LinkedIn і Facebook»): кнопки входу через сервіс на `/
 додай.»): червоні кнопки «Confirm with …» на `/showcase/delete` у вітрини без passkey (лише сервіси входу, підключені до
 неї; після невдачі — ті самі `login.service_*`) і кнопка «Add a passkey» на «Your apps», коли ключа ще немає
 («on another device» — лише коли він уже є).
+`choice.*` — картка 88 (власник 2027-01-01: «Має бути фактично дві опції: зробити нову херню з Google і зайти з
+Google. Вони мають змерджитись в кінці, не може бути куча аккаунтів»): сторінка вибору після входу через сервіс з
+незнайомим акаунтом (`choice.title`, `choice.line`; кнопки `choice.new` і `choice.add` — дослівно з картки) і сторінка
+«Sign in to add …» (`choice.add_title`, `choice.add_line`, відмови `choice.other_account`, `choice.unknown`; акаунт
+тим часом уже в іншого — `accounts.taken`); `{name}` — назва сервісу `accounts.name_*`. Поза двома кнопками — пропозиція.
 """
 
 WORDS: dict[str, str] = {
@@ -235,4 +240,12 @@ WORDS: dict[str, str] = {
     "accounts.taken": "This account is already connected to another member.",
     "accounts.refused": "Not connected.",
     "accounts.last": "This is your only way to sign in. Add a passkey first.",
+    "choice.title": "We don’t know this {name} account yet",
+    "choice.line": "Already a member? Add {name} to your point of interest, and you’ll be able to sign in either way.",
+    "choice.new": "New here? Create my point of interest with {name}",
+    "choice.add": "I already have one — sign in to add {name} to it",
+    "choice.add_title": "Sign in to add {name}",
+    "choice.add_line": "Sign in the way you usually do. Then {name} will be added to your point of interest.",
+    "choice.other_account": "Your point of interest already has another {name} account. Nothing was changed.",
+    "choice.unknown": "We don’t know this {name} account either. Try another way.",
 }

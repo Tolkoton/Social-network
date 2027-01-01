@@ -23,6 +23,10 @@ data-provider="СЕРВІС">` і реченням про сервіс над к
 cancelled.» чи «… didn’t work. Try again, or use another way below.»); кнопки всіх способів входу лишаються, скрипт
 речення про passkey на неї не ставить.
 
+`adding(сервіс, печатка, …)` (картка 88) — та сама сторінка для «Sign in to add …»: заголовок `choice.add_title`,
+рядок `choice.add_line`, кнопки інших сервісів з полем `adding` і печатка церемонії з `adding` (`auth/passkey.py:
+signin_ceremony`); `pages/accounts.py: signin` додає незнайомий акаунт до вітрини ключа.
+
 `stale(path)` — та сама сторінка 400 з `data-code="token"` для дії без живої сесії (картка 19, `POST /agents/off`).
 
 `forget(response)` — та сама відповідь зі знятою cookie (сторінка після видалення вітрини, картка 56).
@@ -46,6 +50,7 @@ from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Link
 from vitryny.pages import frame
 from vitryny.pages.login import said, services
+from vitryny.pages.words import WORDS
 
 HOME = "/agents"
 _NEXT = re.compile(r"/(?!/)[A-Za-z0-9._~/-]{0,200}")
@@ -128,6 +133,13 @@ def declined(target: str, provider: str, cancelled: bool) -> Response:
     return _page(next_path(target or None), ErrorCode.REJECTION.value, 400, (provider, cancelled))
 
 
+def adding(provider: str, sealed: str, status: int = 200, code: str | None = None, sentence: str = "") -> Response:
+    """Сторінка «Sign in to add {сервіс}» (картка 88): ті самі способи входу, що на `/signin` (passkey і кнопки інших
+    сервісів з полем `adding`), печатка незнайомого акаунта `sealed` — у печатці церемонії passkey і в полі `adding`.
+    `code` — `data-code` (скрипт скаже свій рядок), `sentence` — готовий HTML речення над кнопками (`role=alert`)."""
+    return _page(HOME, code, status, None, (provider, sealed, sentence))
+
+
 def keep(response: Response, value: str) -> Response:
     """Поставити cookie сесії `value` на відповідь (HttpOnly, Secure на https, SameSite=Lax, Path=/, без строку):
     рядок сесії після входу чи, для входу через сервіс (картка 80), разовий рядок браузера до повернення."""
@@ -147,17 +159,33 @@ def script() -> Response:
 
 
 def _page(
-    target: str, code: str | None, status: int, service: tuple[str, bool] | None = None
+    target: str,
+    code: str | None,
+    status: int,
+    service: tuple[str, bool] | None = None,
+    add: tuple[str, str, str] | None = None,
 ) -> HTMLResponse:
     """Сторінка входу з новою печаткою на `target`; `code` — у `data-code` (скрипт скаже свій рядок); `service` —
-    сервіс і чи людина скасувала (картка 85): речення `said` над кнопками й `data-provider`, рядка скрипта немає."""
-    ceremony = passkey.signin_ceremony(target)
+    сервіс і чи людина скасувала (картка 85): речення `said` над кнопками й `data-provider`, рядка скрипта немає.
+    `add` (картка 88) — сервіс незнайомого акаунта, його печатка й готове речення: заголовок `choice.add_title`,
+    рядок `choice.add_line`, кнопки інших сервісів з полем `adding`, печатка церемонії з `adding`."""
+    if add is None:
+        ceremony = passkey.signin_ceremony(target)
+        title, line = frame.word("signin.title"), frame.word("signin.line")
+        buttons, sentence = services("journey", journey_seal(target)), []
+    else:
+        provider, sealed, shown = add
+        name = WORDS[f"accounts.name_{provider}"]
+        ceremony = passkey.signin_ceremony(target, sealed)
+        title, line = frame.word("choice.add_title", name=name), frame.word("choice.add_line", name=name)
+        buttons, sentence = services("adding", sealed, provider), [shown] if shown else []
     lines = [
-        f"<h1>{frame.word('signin.title')}</h1>",
-        f"<p>{frame.word('signin.line')}</p>",
+        f"<h1>{title}</h1>",
+        f"<p>{line}</p>",
         '<p id="status" role="status" tabindex="-1"></p>',
         *([said(*service)] if service is not None else []),
-        *services("journey", journey_seal(target)),
+        *sentence,
+        *buttons,
         '<div id="actions" hidden>',
         f'<p><button type="button" id="signin" class="primary">{frame.word("login.existing")}</button></p>',
         "</div>",

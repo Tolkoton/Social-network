@@ -21,7 +21,9 @@ agent `canary-…` (реєстрація, authorize, passkey `ops/passkey.py`, `
 `/passkey/existing`; ключ — у тимчасовій теці, видаляється); вхід через сервіс (картка 80, `_services`:
 `POST /signin/github` і `POST /signin/google` (картка 84) з мітками у `flow`, `journey`, `next`, невідомому полі, cookie,
 `Origin` і назві сервісу, і повернення `/accounts/github/callback` і `/accounts/google/callback` без сесії з мітками в
-`code`, `state`, `error` і cookie; доброго входу немає); тим самим passkey — сторінки під ключем (картка 18):
+`code`, `state`, `error` і cookie; доброго входу немає; картка 88, `_choice`: `POST /signin/СЕРВІС/new` і `/add` з
+мітками в `pending`, невідомому полі, cookie, `Origin`, назві сервісу й кроку, і `POST /signin/СЕРВІС` з міткою в
+`adding` — доброї печатки без справжнього сервісу немає); тим самим passkey — сторінки під ключем (картка 18):
 `/signin` (мітка в `next`, невідомому полі, `ceremony`, `credential` і його полях), `/agents` (cookie з міткою, із
 сесією), `/passkey/add` (мітки в `ceremony`, `credential` і невідомому полі, з сесією й без, і добрий другий ключ) і
 `/agents/off` (картка 19: мітки в `client`, `form` і невідомому полі, з сесією й без; доброго вимкнення немає),
@@ -714,6 +716,28 @@ def _services(state: _Run, flow: str) -> None:
     target = "/signin/СЕРВІС"
     journey = found.group(1) if found is not None else state.mark(target, "journey (кнопок немає)")
     state.send(target, "POST", "/signin/" + state.mark(target, "сервіс"), data={"journey": journey}, headers=origin)
+    state.client.cookies.clear()
+    _choice(state, origin, name)
+
+
+def _choice(state: _Run, origin: dict[str, str], name: str) -> None:
+    """Незнайомий акаунт при вході (картка 88): `POST /signin/СЕРВІС/new` і `/add` з міткою в `pending`, невідомому
+    полі, cookie, `Origin`, назві сервісу й кроку; `POST /signin/СЕРВІС` з міткою в `adding`. Доброї печатки
+    `pending` без справжнього входу через сервіс немає, тож кожен виклик — відмова."""
+    for provider in ("github", "google"):
+        for how in ("new", "add"):
+            target = path = f"/signin/{provider}/{how}"
+            state.send(target, "POST", path, data={"pending": state.mark(target, "pending")}, headers=origin)
+            unknown = state.mark(target, "невідоме поле (назва)")
+            state.send(target, "POST", path, data={"pending": state.mark(target, "pending (з полем)"), unknown: state.mark(target, "невідоме поле")}, headers=origin)
+            state.send(target, "POST", path, data={"pending": state.mark(target, "pending (Origin)")}, headers={"Origin": "https://" + state.mark(target, "Origin") + ".invalid"})
+            state.send(target, "POST", path, data={"pending": state.mark(target, "pending (cookie)")}, headers={**origin, "Cookie": f"{name}={state.mark(target, 'cookie')}"})
+        target = path = f"/signin/{provider}"
+        state.send(target, "POST", path, data={"adding": state.mark(target, "adding")}, headers=origin)
+        state.send(target, "POST", path, data={"adding": state.mark(target, "adding (cookie)")}, headers={**origin, "Cookie": f"{name}={state.mark(target, 'cookie (adding)')}"})
+        target = "/signin/СЕРВІС/КРОК"
+        state.send(target, "POST", f"/signin/{provider}/" + state.mark(target, "крок"), data={"pending": state.mark(target, "pending")}, headers=origin)
+        state.send(target, "POST", "/signin/" + state.mark(target, "сервіс") + "/new", data={"pending": state.mark(target, "pending (сервіс)")}, headers=origin)
     state.client.cookies.clear()
 
 

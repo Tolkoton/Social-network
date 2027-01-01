@@ -15,6 +15,18 @@ Docs/architecture.md, «Підключені акаунти»). Посиланн
 що не годиться, — сторінка входу `data-code="token"` (`session.stale`); інакше `auth/accounts.py: start` — 303 на
 authorize сервісу, а сервіс не ввімкнено чи вже підключено — 303 на `/accounts`.
 
+Незнайомий акаунт (картка 88): вхід через сервіс з акаунтом, якого немає в мережі, вітрини не створює —
+повернення дає сторінку вибору 200 (`_choice`, `<main data-code="choice" data-provider="СЕРВІС">`): заголовок
+`choice.title`, рядок `choice.line`, головна кнопка «New here? Create my point of interest with …» (`POST
+/signin/СЕРВІС/new`) і обведена «I already have one — sign in to add … to it» (`POST /signin/СЕРВІС/add`); обидві
+форми — рівно поле `pending` (печатка `auth/accounts.py: pending_seal`), `Origin` — сервер (`choose`). Cookie
+браузера тут не знято: до неї прив'язано печатку. `new` — нова вітрина й далі як після входу; `add` — сторінка «Sign
+in to add …» (`pages/session.py: adding`): passkey (`POST /signin`, печатка церемонії з `adding` — `signin`) і кнопки
+інших сервісів з полем `adding` (`begin` → `_begin_adding`, той самий сервіс — ні). Вдалося — незнайомий акаунт у
+вітрині, тоді сесія й `next` чи код програмі; ні — та сама сторінка 400 з реченням (`_unattached`: `login.said` про
+інший сервіс, `choice.other_account`, `choice.unknown`, `accounts.taken` чи рядок скрипта за `data-code`). Печатка,
+що вже не годиться (строк `STATE_LIFETIME`, інший cookie), — сторінка входу `token` («Time’s up. Sign in again.»).
+
 `GET /accounts/СЕРВІС/callback` — повернення від сервісу (`code`, `state` або `error`) і для підключення, і для входу
 (картка 80: одна адреса на сервіс). Сервіс не з переліку — 404 `absence`. Інакше `auth/accounts.py: back` з вітриною
 живої сесії (чи None) і рядком cookie. Підключення: без живої сесії чи `state` невідомий без сесії — 302 на вхід;
@@ -59,8 +71,10 @@ from vitryny.out.errors import ErrorCode
 from vitryny.out.values import Id, Link
 from vitryny.pages import delete, frame, login
 from vitryny.pages.agents import FORM_LIFETIME
+from vitryny.pages.login import said
 from vitryny.pages.session import (
     HOME,
+    adding,
     cookie_name,
     declined,
     forget,
@@ -111,6 +125,9 @@ def begin(request: Request, provider: str, body: bytes) -> Response:
         return frame.refusal(ErrorCode.ABSENCE.value, "absence", 404)
     for_agent = passkey.form_fields(body, ("flow",))
     for_pages = None if for_agent is not None else passkey.form_fields(body, ("journey",))
+    for_adding = None if for_agent is not None or for_pages is not None else passkey.form_fields(body, ("adding",))
+    if for_adding is not None:
+        return _begin_adding(request, provider, for_adding["adding"])
     opened = journey_path(for_pages["journey"]) if for_pages is not None else None
     target = opened or HOME
     binding = request.cookies.get(cookie_name(), "")
@@ -139,6 +156,112 @@ def begin(request: Request, provider: str, body: bytes) -> Response:
     return keep(response, binding) if fresh else response
 
 
+def _begin_adding(request: Request, provider: str, sealed: str) -> Response:
+    """`POST /signin/СЕРВІС` з полем `adding` (картка 88, сторінка «Sign in to add …»): 303 на authorize іншого
+    сервісу; печатка незнайомого акаунта не годиться цьому cookie — сторінка входу `token`; форма з чужого сайту чи
+    той самий сервіс — та сама сторінка «Sign in to add …» 400 з реченням про сервіс."""
+    binding = request.cookies.get(cookie_name(), "")
+    waiting = accounts.pending_of(sealed, binding)
+    if waiting is None:
+        accounts.failed(provider, "start", "seal")
+        return stale(HOME)
+    ours = _same_origin(request)
+    url = accounts.signin_start(provider, binding, None, None, sealed) if ours else None
+    if url is None:
+        accounts.failed(provider, "start", "seal" if ours else "origin")
+        return adding(waiting.provider, sealed, 400, None, said(provider, False))
+    return RedirectResponse(url, status_code=303, headers=frame.HEADERS)
+
+
+def choose(request: Request, provider: str, how: str, body: bytes) -> Response:
+    """`POST /signin/СЕРВІС/new` і `POST /signin/СЕРВІС/add` (картка 88) — кнопки сторінки вибору: форма рівно
+    `pending` (печатка незнайомого акаунта цього сервісу й цього cookie браузера, `Origin` — сервер). `new` — нова
+    вітрина (`auth/accounts.py: create`), далі як після входу; `add` — сторінка «Sign in to add …». Сервіс не для входу
+    — 404 `absence`; форма, `Origin` чи печатка не годяться — сторінка входу `token` («Time’s up. Sign in again.»)."""
+    if provider not in accounts.SIGNIN_PROVIDERS or how not in ("new", "add"):
+        return frame.refusal(ErrorCode.ABSENCE.value, "absence", 404)
+    fields = passkey.form_fields(body, ("pending",))
+    binding = request.cookies.get(cookie_name(), "")
+    waiting = None if fields is None else accounts.pending_of(fields["pending"], binding)
+    if fields is None or waiting is None or waiting.provider != provider or not _same_origin(request):
+        accounts.failed(provider, "choice", "seal")
+        return stale(HOME)
+    if how == "add":
+        return adding(provider, fields["pending"])
+    return _attached(accounts.create(fields["pending"], binding), _live(request))
+
+
+def signin(request: Request, body: bytes) -> Response:
+    """`POST /signin` (картка 18): звичайний вхід passkey-ем — `pages/session.py: signed`; вхід зі сторінки «Sign in
+    to add …» (картка 88) — `auth/accounts.py: attach` до вітрини ключа, а не вдалося — та сама сторінка 400 з
+    кодом для скрипта."""
+    entered = passkey.signin(body)
+    if isinstance(entered, passkey.Proved):
+        binding = request.cookies.get(cookie_name(), "")
+        return _attached(accounts.attach(entered.showcase, entered.adding, binding), _live(request))
+    if isinstance(entered, passkey.Unsigned) and entered.adding:
+        waiting = accounts.pending_of(entered.adding, request.cookies.get(cookie_name(), ""))
+        if waiting is None:
+            return stale(HOME)
+        code = ErrorCode.ABSENCE if entered.missing else ErrorCode.REJECTION
+        return adding(waiting.provider, entered.adding, 400, code.value)
+    return signed(entered)
+
+
+def _attached(result: accounts.Attached, live: Id | None) -> Response:
+    """Підсумок `create` чи `attach` (картка 88): agent — 303 на адресу програми з кодом (без живої сесії `live`
+    разовий рядок браузера знято); сторінки — cookie сесії й 303 на `next`; `Unattached` — сторінка «Sign in to add …»
+    400 з реченням; `Declined` — як невдалий вхід через сервіс; печатка вже не годиться — сторінка входу `token`."""
+    if isinstance(result, passkey.Created):
+        return _unbound(login.issued(result), live)
+    if isinstance(result, passkey.Session):
+        return signed(result)
+    if isinstance(result, accounts.Declined):
+        return _declined(result)
+    if isinstance(result, accounts.Unattached):
+        return _unattached(result)
+    return stale(HOME)
+
+
+def _live(request: Request) -> Id | None:
+    """Вітрина живої сесії запиту чи None (тоді після входу agent разовий рядок браузера знімають, `_unbound`)."""
+    owner = session(request)
+    return None if owner is None else Id("a", owner)
+
+
+def _unattached(result: accounts.Unattached) -> Response:
+    """Сторінка «Sign in to add …» 400 з реченням: невдалий вхід через інший сервіс — `login.said`; інакше —
+    `result.said` (`{name}` — `result.named`) чи, без нього, речення про невдалий вхід passkey (`data-code`)."""
+    if result.service is not None:
+        return adding(result.provider, result.pending, 400, None, said(*result.service))
+    if result.said is None:
+        return adding(result.provider, result.pending, 400, ErrorCode.REJECTION.value)
+    named = WORDS[f"accounts.name_{result.named}"] if result.named else ""
+    line = frame.word(result.said, name=named) if result.named else frame.word(result.said)
+    return adding(result.provider, result.pending, 400, None, f'<p id="said" role="alert" tabindex="-1">{line}</p>')
+
+
+def _choice(result: accounts.Unknown) -> HTMLResponse:
+    """Сторінка вибору (картка 88): вхід через сервіс з акаунтом, якого ще немає в мережі. Заголовок `choice.title`,
+    рядок `choice.line`, головна кнопка `choice.new` (форма `POST /signin/СЕРВІС/new`) і обведена `choice.add` (форма
+    `POST /signin/СЕРВІС/add`); обидві форми — поле `pending` з печаткою незнайомого акаунта."""
+    name = WORDS[f"accounts.name_{result.provider}"]
+    sealed = _attr(result.pending)
+    lines = [
+        f"<h1>{frame.word('choice.title', name=name)}</h1>",
+        f"<p>{frame.word('choice.line', name=name)}</p>",
+    ]
+    for how, word, look in (("new", "choice.new", "primary"), ("add", "choice.add", "secondary")):
+        lines += [
+            f'<form method="post" action="/signin/{result.provider}/{how}">',
+            f'<input type="hidden" name="pending" value="{sealed}">',
+            f'<p><button type="submit" class="{look}">{frame.word(word, name=name)}</button></p>',
+            "</form>",
+        ]
+    main = f'<main data-code="choice" data-provider="{_attr(result.provider)}">'
+    return HTMLResponse(frame.document("\n".join(lines) + "\n", main), headers=frame.HEADERS)
+
+
 def callback(request: Request, provider: str) -> Response:
     """`GET /accounts/СЕРВІС/callback`: підключення — 303 на `/accounts`, вхід чи сторінка з підсумком; вхід через
     сервіс — 303 на адресу програми чи на `next` з cookie сесії, або сторінка відмови входу."""
@@ -161,6 +284,10 @@ def callback(request: Request, provider: str) -> Response:
         return signed(result)
     if isinstance(result, accounts.Declined):
         return _unbound(_declined(result), number)
+    if isinstance(result, accounts.Unknown):
+        return _choice(result)  # cookie браузера лишається: до неї прив'язано печатку незнайомого акаунта
+    if isinstance(result, accounts.Unattached):
+        return _unattached(result)
     if isinstance(result, accounts.Confirmed):
         return delete.confirmed(result)
     if isinstance(result, accounts.Unconfirmed):

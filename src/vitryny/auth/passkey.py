@@ -34,7 +34,9 @@ passkey з таким `credential_id` — `{"known": так|ні}`; ні лиш�
 `signin_ceremony(next)` — параметри входу для `GET /signin`: challenge і перевірена адреса повернення — у печатці
 (10 хвилин, свій набір ключів), у базі нічого. `signin` (`POST /signin`, форма рівно `ceremony` і `credential`) —
 та сама перевірка підпису, що в `existing` (`_verified`), і в одній транзакції новий `sign_count`, `backed_up` і
-сесія kind page (`auth/session.py: issue`); не вдалося — `Unsigned` з адресою повернення з печатки.
+сесія kind page (`auth/session.py: issue`); не вдалося — `Unsigned` з адресою повернення з печатки. Картка 88:
+`signin_ceremony(next, adding)` кладе в печатку (свій набір ключів) печатку незнайомого акаунта замість `next`; тоді
+`signin` сесії не видає — новий лічильник і `Proved` (вітрина ключа й `adding`) для `auth/accounts.py: attach`.
 `add_ceremony(вітрина)` — параметри ще одного ключа тієї самої вітрини: `user.id` — `showcase.user_handle`,
 `excludeCredentials` — її ключі; без `user_handle` — None. `add(вітрина, форма)` (`POST /passkey/add` із сесії) —
 печатка тієї самої вітрини, `verify_registration_response`, рядок passkey і `passkey.added` в одній транзакції.
@@ -109,6 +111,7 @@ _CEREMONY = frozenset({"challenge", "showcase", "user", "flow", "issued_at"})
 _CREDENTIAL_ID = re.compile(r"[A-Za-z0-9_-]{1,1366}")  # base64url до 1023 байтів (WebAuthn: id до 1023)
 _EXISTING = frozenset({"challenge", "flow", "issued_at"})  # інший набір: печатку створення сюди не підкласти
 _SIGNIN = frozenset({"challenge", "next", "issued_at"})  # вхід на сторінки під ключем (картка 18)
+_ADDING = frozenset({"challenge", "adding", "issued_at"})  # вхід, щоб додати незнайомий акаунт (картка 88)
 _ADD = frozenset({"challenge", "owner", "issued_at"})  # ще один ключ тієї самої вітрини (картка 18)
 _DELETE = frozenset({"challenge", "erase", "issued_at"})  # свіжий ключ для видалення вітрини (картка 56)
 _VIEW = frozenset({"challenge", "view", "issued_at"})  # картка у віконці MCP Apps (картка 57)
@@ -419,9 +422,11 @@ class Session:
     showcase: Id
 
 
-def signin_ceremony(next_path: str) -> Ceremony:
+def signin_ceremony(next_path: str, adding: str | None = None) -> Ceremony:
     """Параметри входу на сторінки під ключем (`GET /signin`): `allowCredentials` порожній, user verification
-    required; challenge і `next_path` (вже перевірений `pages/session.py`) — у печатці, у базі нічого."""
+    required; challenge і `next_path` (вже перевірений `pages/session.py`) — у печатці, у базі нічого. `adding` —
+    печатка незнайомого акаунта (картка 88, сторінка «Sign in to add …»): тоді в печатці вона замість `next` (свій
+    набір ключів)."""
     challenge = ids.secret()
     made = generate_authentication_options(
         rp_id=Host().name,
@@ -429,27 +434,45 @@ def signin_ceremony(next_path: str) -> Ceremony:
         allow_credentials=[],
         user_verification=UserVerificationRequirement.REQUIRED,
     )
-    sealed = seal_payload({"challenge": challenge, "next": next_path})
+    fields: dict[str, object] = {"challenge": challenge, "next": next_path}
+    if adding is not None:
+        fields = {"challenge": challenge, "adding": adding}
+    sealed = seal_payload(fields)
     return Ceremony(challenge, Host().name, int(made.timeout or 0), sealed.value)
 
 
 @dataclass(frozen=True)
 class Unsigned:
-    """Вхід на сторінки під ключем не вдався: куди мала повернути печатка (порожньо — печатки не розібрано) і чи
-    сервер не знає ключа (`absence`, інакше `rejection`)."""
+    """Вхід на сторінки під ключем не вдався: куди мала повернути печатка (порожньо — печатки не розібрано), чи
+    сервер не знає ключа (`absence`, інакше `rejection`) і печатка незнайомого акаунта (картка 88; порожньо — вхід
+    звичайний)."""
 
     next: str
     missing: bool
+    adding: str = ""
 
 
-def signin(body: bytes) -> Session | Unsigned:
+@dataclass(frozen=True)
+class Proved:
+    """Вхід passkey-ем, щоб додати незнайомий акаунт (картка 88), удався: вітрина ключа (лічильник уже пересунуто)
+    і печатка незнайомого акаунта — далі `auth/accounts.py: attach`."""
+
+    showcase: Id
+    adding: str
+
+
+def signin(body: bytes) -> Session | Unsigned | Proved:
     """`POST /signin` (форма рівно `ceremony` і `credential`): та сама перевірка, що в `existing`; добре — в одній
     транзакції новий `sign_count`, `backed_up` і сесія kind page (`auth/session.py: issue`). Інакше `Unsigned` з
     адресою повернення з печатки (щоб друга спроба повела туди само): рядка passkey немає — `missing`; вітрина не
-    active, поганий підпис, печатка чи форма — ні."""
+    active, поганий підпис, печатка чи форма — ні. Печатка з `adding` (картка 88): добре — новий лічильник і `Proved`
+    без сесії; не вдалося — `Unsigned` з тією самою `adding`."""
     fields = form_fields(body, ("ceremony", "credential"))
     if fields is None:
         return Unsigned("", False)
+    adding = unseal_payload(fields["ceremony"], _ADDING)
+    if adding is not None and isinstance(adding["adding"], str):
+        return _proved(fields["credential"], adding["challenge"], adding["adding"])
     ceremony = unseal_payload(fields["ceremony"], _SIGNIN)
     if ceremony is None or not isinstance(ceremony["next"], str):
         return Unsigned("", False)
@@ -466,6 +489,17 @@ def signin(body: bytes) -> Session | Unsigned:
     if not moved:
         return Unsigned(back, False)
     return Session(secret, back, verified.showcase)
+
+
+def _proved(credential: str, challenge: object, adding: str) -> Proved | Unsigned:
+    """Підпис ключа для `signin` з `adding` (картка 88): добре — новий `sign_count` і `backed_up` (поверх старого) і
+    `Proved`; інакше `Unsigned` з `adding`."""
+    verified = _verified(credential, challenge)
+    if not isinstance(verified, _Verified):
+        return Unsigned("", isinstance(verified, Missing), adding)
+    with db.connect() as conn, db.transaction(conn) as tx:
+        moved = _counted(tx, verified)
+    return Proved(verified.showcase, adding) if moved else Unsigned("", False, adding)
 
 
 @dataclass(frozen=True)

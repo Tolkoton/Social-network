@@ -166,9 +166,10 @@ async def signin_page(request: Request) -> Response:
 
 
 async def signin(request: Request) -> Response:
-    """Підпис passkey: 303 на `next` з cookie сесії або сторінка входу 400 (`absence`, `rejection`)."""
-    entered = await run_in_threadpool(passkey.signin, await request.body())
-    return await run_in_threadpool(page_session.signed, entered)
+    """Підпис passkey: 303 на `next` з cookie сесії або сторінка входу 400 (`absence`, `rejection`); зі сторінки
+    «Sign in to add …» (картка 88) — ще й незнайомий акаунт до вітрини ключа."""
+    body = await request.body()
+    return await run_in_threadpool(accounts.signin, request, body)
 
 
 async def apps_page(request: Request) -> Response:
@@ -197,6 +198,13 @@ async def signin_service(request: Request) -> Response:
     """Вхід через сервіс (картка 80): 303 на authorize сервісу, 404 `absence` чи сторінка відмови входу."""
     body = await read_capped(request, passkey.FORM_MAX)
     return await run_in_threadpool(accounts.begin, request, str(request.path_params["provider"]), body)
+
+
+async def signin_choice(request: Request) -> Response:
+    """Сторінка вибору незнайомого акаунта (картка 88): `new` — нова вітрина, `add` — «Sign in to add …»."""
+    body = await read_capped(request, passkey.FORM_MAX)
+    provider, how = str(request.path_params["provider"]), str(request.path_params["how"])
+    return await run_in_threadpool(accounts.choose, request, provider, how, body)
 
 
 async def accounts_connect(request: Request) -> Response:
@@ -443,6 +451,7 @@ ROUTES: list[BaseRoute] = [
     Route("/signin", signin_page, methods=["GET"]),
     Route("/signin", signin, methods=["POST"]),
     Route("/signin/{provider}", signin_service, methods=["POST"]),
+    Route("/signin/{provider}/{how}", signin_choice, methods=["POST"]),
     Route("/agents", apps_page, methods=["GET"]),
     Route("/agents/off", apps_off, methods=["POST"]),
     Route("/passkey/add", passkey_add, methods=["POST"]),
