@@ -1,7 +1,8 @@
 """Підключені акаунти (картка 74; Docs/architecture.md, «Підключені акаунти»): людина (вітрина a-…) підключає
 GitHub, LinkedIn, Facebook чи Instagram і так показує, що вона не бот; через GitHub, LinkedIn і Facebook можна й
 увійти (картка 80). Кличе лише `pages/accounts.py` (сторінка `/accounts` під сесією сторінок, вхід і повернення від
-сервісу), `pages/login.py` (кнопки входу), `mcp/me.py` (`linked`) і `auth/delete.py` (`unlink_all`).
+сервісу), `pages/login.py` (кнопки входу), `mcp/me.py` (`linked`), `auth/delete.py` (`unlink_all`), а `enabled` —
+`mcp/topics.py` і `jobs/site/workshop.py` (сервіси в питанні довіри, картка 83).
 
 OAuth 2.0 authorization code (RFC 6749, розділ 4.1), код обмінює сервер. Адреса повернення одна на сервіс —
 `/accounts/СЕРВІС/callback` — і для підключення, і для входу. Разовий `state` — рядок `token` (sha256 рядка
@@ -133,6 +134,11 @@ def client_id(provider: str) -> str:
 
 def available(provider: str) -> bool:
     return bool(client_id(provider))
+
+
+def enabled() -> tuple[str, ...]:
+    """Ввімкнені сервіси (`available`) у порядку `PROVIDERS`: їх називає питання довіри в `topics` (картка 83)."""
+    return tuple(provider for provider in PROVIDERS if available(provider))
 
 
 def callback_path(provider: str) -> str:

@@ -62,9 +62,11 @@ CARD_TERMS = (30, 90, 180)
 PAGE_SESSION_MINUTES = 60
 
 # Теми Майстерні: код і назва English (назви йдуть на сервер). Засів — `workshop/topics.py: seed` у `vn db migrate`.
+# Порядок — той, у якому теми віддають `topics` і Майстерня на сайті: питання довіри першим (власник 2027-01-01,
+# картка 83).
 TOPICS = {
-    "w.search": "Search",
     "w.reputation": "Reputation",
+    "w.search": "Search",
     "w.people": "Finding people",
     "w.showcases": "Points of interest and topics",
 }

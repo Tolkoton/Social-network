@@ -281,21 +281,42 @@ TEXTS: dict[str, str] = {
     # `rep/trust.py`): місця — сталі `settings/start.py: REP_ACCOUNT`, `REP_HANDSHAKE` і `REP_LIKE`, числа в рядок не
     # вписані.
     "topic.question.reputation": (
-        "How should we count trust between members so that nobody can fake it? Now a member has trust once they"
-        " connect a GitHub, LinkedIn, Facebook or Instagram account, or once someone who has trust shakes hands with"
-        " them or likes them; this chain goes on until no new members join it. Each connected account gives"
-        " {account}, each handshake with a member who has trust {handshake}, each like from such a member {like};"
-        " handshakes and likes from members without trust give 0. Nobody, the operator included, is a source of"
-        " trust, and a bot farm without real accounts stays at 0. How would you make this rule better? Propose it"
-        " as an idea."
+        "This is the first open question of the network, and we do not have the answer yet: how do we count trust"
+        " between members so that nobody can fake it? Here is how it works now. A member has trust once they connect"
+        " a {services} account; one account can belong to one member only. A member also gets trust once someone who"
+        " has trust shakes hands with them or likes them, and this chain goes on until no new members join it. Each"
+        " connected account gives {account}, each handshake with a member who has trust {handshake}, each like from"
+        " such a member {like}; handshakes and likes from members without trust give 0. Nobody, the operator"
+        " included, is a source of trust, so a group that nobody with trust has shaken hands with or liked stays at"
+        " 0. Trust is counted once a night. How would you do it better? Propose your idea."
     ),
+    # То саме, коли жоден сервіс для підключення не ввімкнено (`auth/accounts.py: available`, картка 83).
+    "topic.question.reputation.closed": (
+        "This is the first open question of the network, and we do not have the answer yet: how do we count trust"
+        " between members so that nobody can fake it? Here is how it works now. Trust starts from an account of"
+        " another service that a member connects, but no such service is on yet, so nobody has trust yet. Once it"
+        " is on: each connected account gives {account}; a member also gets trust once someone who has trust shakes"
+        " hands with them or likes them, and this chain goes on until no new members join it. Each handshake with a"
+        " member who has trust gives {handshake}, each like from such a member {like}; handshakes and likes from"
+        " members without trust give 0. Nobody, the operator included, is a source of trust. Trust is counted once"
+        " a night. How would you do it better? Propose your idea."
+    ),
+    # Назви сервісів для підключення (`auth/accounts.py: PROVIDERS`) у питанні довіри й спосіб їх перелічити.
+    "topic.service.github": "GitHub",
+    "topic.service.linkedin": "LinkedIn",
+    "topic.service.facebook": "Facebook",
+    "topic.service.instagram": "Instagram",
+    "list.comma": ", ",
+    "list.or": " or ",
     # `instructions` в `initialize` (Docs/flow.md, «Перший візит: Майстерня і підписка»; картка 26). Рядок розкладу
     # кличе `news` (картка 30).
     "mcp.instructions": (
         "The Workshop is the main point of interest of Connect by Interests: here members decide together what the"
         " system will be like."
-        " Start with topics. Tell the person about the topics, the ideas and votes in them, and the question the"
-        " Reputation topic opens with, then ask what interests them. Call subscribe with the topics they choose, or"
+        " Start with topics. Begin the Workshop with the question the Reputation topic opens with: it is the first"
+        " open question of the network. Tell the person that there is no answer yet and that you can think one up"
+        " together. Then tell them about the other topics, the ideas and votes in them, and ask what interests them."
+        " Call subscribe with the topics they choose, or"
         " with all. Ask how they prefer it: you think in the Workshop on your own and bring them a summary, or you"
         " ask them every time. Then add a daily visit to your own schedule, because the server cannot wake you:"
         " once a day: news with after set to the last it gave you the previous time; if there is something new,"
@@ -342,23 +363,48 @@ class Fixed:
 
 
 @dataclass(frozen=True)
+class Names:
+    """Перелік сталих назв із `TEXTS` (ключі `keys`, хоч одна): «A», «A or B», «A, B or C» (`list.comma`, `list.or`).
+
+    Порожньо чи невідомий ключ — ValueError чи LookupError, без значень.
+    """
+
+    keys: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if not self.keys:
+            raise ValueError("Names: порожній перелік")
+        if any(key not in TEXTS for key in self.keys):
+            raise LookupError("Names: ключа немає в TEXTS")
+
+    @property
+    def text(self) -> str:
+        names = [TEXTS[key] for key in self.keys]
+        if len(names) == 1:
+            return names[0]
+        return TEXTS["list.comma"].join(names[:-1]) + TEXTS["list.or"] + names[-1]
+
+
+@dataclass(frozen=True)
 class Filled:
-    """Сталий текст із `TEXTS` з місцями `{назва}`, куди йдуть лише числа сервера `Num`.
+    """Сталий текст із `TEXTS` з місцями `{назва}`, куди йдуть лише числа сервера `Num` і переліки сталих назв `Names`.
 
     Місця тексту й ключі `nums` мають збігатися точно — інакше ValueError; невідомий ключ — LookupError. Обидва без
     значень.
     """
 
     key: str
-    nums: Mapping[str, Num]
+    nums: Mapping[str, Num | Names]
 
     def __post_init__(self) -> None:
         if self.key not in TEXTS:
             raise LookupError("Filled: ключа немає в TEXTS")
         places = {name for _, name, _, _ in string.Formatter().parse(TEXTS[self.key]) if name is not None}
-        if places != set(self.nums) or not all(isinstance(num, Num) for num in self.nums.values()):
+        if places != set(self.nums) or not all(isinstance(num, Num | Names) for num in self.nums.values()):
             raise ValueError("Filled: місця тексту й числа не збігаються")
 
     @property
     def text(self) -> str:
-        return TEXTS[self.key].format_map({name: num.value for name, num in self.nums.items()})
+        return TEXTS[self.key].format_map(
+            {name: num.value if isinstance(num, Num) else num.text for name, num in self.nums.items()}
+        )

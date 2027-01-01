@@ -32,6 +32,7 @@ from datetime import UTC, date, datetime
 
 import psycopg
 
+from vitryny.auth import accounts
 from vitryny.human.storage import StorageFailed
 from vitryny.jobs.site import frame
 from vitryny.jobs.site.about import dated
@@ -72,7 +73,7 @@ def topic_base(path: str) -> str:
 
 def _topics(tx: Connection) -> list[dict[str, Value]]:
     found: list[dict[str, Value]] = []
-    for topic in workshop_topics.listed(tx):
+    for topic in workshop_topics.listed(tx, accounts.enabled()):
         if not isinstance(topic, dict):
             raise Broken("topics: тема не запис")
         found.append(topic)
@@ -113,7 +114,7 @@ def starts(tx: Connection) -> list[tuple[str, str]]:
 
 
 def paths(tx: Connection) -> dict[str, str]:
-    """Код теми → шлях її сторінки, за кодом."""
+    """Код теми → шлях її сторінки, у порядку `topics`."""
     return {_code(topic): topic_path(_code(topic)) for topic in _topics(tx)}
 
 
@@ -320,7 +321,7 @@ def _topic_pages(tx: Connection, topic: Mapping[str, Value], now: datetime, last
 def topic_pages(
     tx: Connection, topics: Iterable[str], day: date, lastmods: Mapping[str, tuple[date, str]]
 ) -> list[Page]:
-    """Усі сторінки тем `topics` (коди), що є в `pub.topic`, за кодом. Збій Cloud Storage — `StorageFailed`."""
+    """Усі сторінки тем `topics` (коди), що є в `pub.topic`, у порядку `topics`. Збій Cloud Storage — `StorageFailed`."""
     wanted = set(topics)
     row = tx.execute("SELECT now()").fetchone()
     now = row[0] if row is not None and isinstance(row[0], datetime) else datetime.now(UTC)

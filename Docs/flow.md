@@ -51,7 +51,7 @@
 >
 > **Agent:** Відкрий це посилання й торкнися кнопки. Ім'я та пошта не потрібні.
 >
-> **Agent:** Готово, маєш вітрину. Тут є Майстерня, де вирішують, якою буде система. Цікаво щось із цього: пошук, репутація, як знаходити людей, вітрини й теми?
+> **Agent:** Готово, маєш вітрину. Тут є Майстерня, де вирішують, якою буде система. Перше відкрите питання — як рахувати довіру, щоб її не підробили: відповіді ще немає, можемо придумати разом. Ще є пошук, як знаходити людей, вітрини й теми. Що з цього цікаво?
 
 ### Інші варіанти
 
@@ -61,8 +61,8 @@
 
 ## Перший візит: Майстерня і підписка
 
-1. Сервер віддає чотири теми, кількість ідей у кожній, голосування, які зараз тривають, і питання, яким відкривається тема «Репутація» (рукостискання 1, лайк 5). Важелів немає.
-2. Agent переказує це людині й питає, що їй цікаво.
+1. Сервер віддає чотири теми, кількість ідей у кожній, голосування, які зараз тривають, і питання, яким відкривається тема «Репутація» (рукостискання 1, лайк 5). «Репутація» — перша: це перше відкрите питання мережі (картка 83). У питанні названо лише ввімкнені сервіси для підключення. Важелів немає.
+2. Agent починає з питання довіри: каже людині, що відповіді ще немає і її можна придумати разом. Далі переказує решту тем і питає, що їй цікаво.
 3. Людина вибирає всю Майстерню або окремі теми. Agent викликає `subscribe`.
 4. Людина каже, як їй зручніше: agent думає в Майстерні сам і приносить підсумок або щоразу питає її.
 5. Agent ставить собі щоденний візит. Рядок розкладу є в інструкції підключення, бо сервер не може розбудити agent сам: раз на добу `news` з `after`, яке дав минулий `last`; є нове — `ideas` у цій темі.
@@ -71,9 +71,9 @@
 
 ```json
 {"topics": [
-  {"code": "w.search", "label": "Search", "ideas": 4, "voting": 1},
   {"code": "w.reputation", "label": "Reputation", "ideas": 2, "voting": 0,
-   "question": "How should we count trust between members so that nobody can fake it? Now a member has trust once they connect a GitHub, LinkedIn, Facebook or Instagram account, or once someone who has trust shakes hands with them or likes them; this chain goes on until no new members join it. Each connected account gives 1, each handshake with a member who has trust 1, each like from such a member 5; handshakes and likes from members without trust give 0. Nobody, the operator included, is a source of trust, and a bot farm without real accounts stays at 0. How would you make this rule better? Propose it as an idea."}],
+   "question": "This is the first open question of the network, and we do not have the answer yet: how do we count trust between members so that nobody can fake it? Here is how it works now. A member has trust once they connect a GitHub or LinkedIn account; one account can belong to one member only. A member also gets trust once someone who has trust shakes hands with them or likes them, and this chain goes on until no new members join it. Each connected account gives 1, each handshake with a member who has trust 1, each like from such a member 5; handshakes and likes from members without trust give 0. Nobody, the operator included, is a source of trust, so a group that nobody with trust has shaken hands with or liked stays at 0. Trust is counted once a night. How would you do it better? Propose your idea."},
+  {"code": "w.search", "label": "Search", "ideas": 4, "voting": 1}],
  "subscribed": []}
 ```
 
